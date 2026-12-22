@@ -43,14 +43,76 @@ else()
     set(EOSR_BUILD_ID "eosr ${EOSR_VERSION} (${EOSR_GIT_REV})")
 endif()
 
+# ---------------------------------------------------------------------------
+# eosr_mesh: the portable identity + authenticated-channel primitives.
+#
+# These are the pieces the manager's managed-session control plane reuses so it
+# authenticates peers with the exact same key-derived Noise XX identity the
+# in-game mesh uses, without pulling in the EOS interface implementations, the
+# tracer/runtime, or the flat ABI. The SDK links it transitively through
+# eosr_core; the manager links it directly. It must stay free of any GUI, EOS
+# interface, tracer, or socket-driver dependency (message_router — which does
+# touch those — deliberately stays in eosr_core). See adr/0001.
+# ---------------------------------------------------------------------------
+add_library(eosr_mesh STATIC
+    src/common/crypto.cpp
+    src/common/byte_buffer.cpp
+    src/common/log.cpp
+    src/core/identity.cpp
+    src/net/wire.cpp
+    src/net/secure_channel.cpp
+    src/net/peer_channel.cpp
+)
+target_include_directories(eosr_mesh PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/eos
+)
+target_compile_definitions(eosr_mesh PUBLIC EOS_BUILDING_SDK=1)
+# Monocypher is used only by src/common/crypto.cpp and does not leak through
+# crypto.h, so keep it a private link of this library.
+target_link_libraries(eosr_mesh PRIVATE monocypher)
+
+# Portable OS primitives the identity/handshake and both meshes rest on: the RNG the identity is
+# minted from, the module-path lookup, and the UDP/TCP sockets + interface enumeration. Sockets and
+# net_iface live here (not eosr_core) so the manager's managed-session transport can reuse them
+# without linking the SDK's game message_router. See adr/0003.
+if(WIN32)
+    target_sources(eosr_mesh PRIVATE
+        src/platform/rng_win32.cpp
+        src/platform/paths_win32.cpp
+        src/platform/socket_win32.cpp
+        src/platform/net_iface_win32.cpp
+    )
+    target_compile_definitions(eosr_mesh PRIVATE _WIN32_WINNT=0x0600)
+    # bcrypt is the identity RNG source; ws2_32 is Winsock; iphlpapi enumerates broadcast adapters.
+    target_link_libraries(eosr_mesh PUBLIC bcrypt ws2_32 iphlpapi)
+else()
+    target_sources(eosr_mesh PRIVATE
+        src/platform/rng_linux.cpp
+        src/platform/paths_linux.cpp
+        src/platform/socket_linux.cpp
+        src/platform/net_iface_linux.cpp
+    )
+    # paths_linux locates the loaded module through dladdr.
+    target_link_libraries(eosr_mesh PUBLIC ${CMAKE_DL_LIBS})
+endif()
+
+eosr_apply_warnings(eosr_mesh)
+
+# Linked into the shared library through eosr_core, so it must be position-
+# independent with a hidden symbol surface exactly like the core.
+set_target_properties(eosr_mesh PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
 # Portable, OS-agnostic core. Platform-specific code will live under src/platform/ and be
 # added per-OS in a later commit; nothing here touches an OS API directly.
 add_library(eosr_core STATIC
     src/common/ids.cpp
-    src/common/byte_buffer.cpp
-    src/common/log.cpp
     src/common/eos_names.cpp
-    src/common/crypto.cpp
     src/core/frame_result.cpp
     src/core/callback_manager.cpp
     src/common/json_writer.cpp
@@ -63,7 +125,6 @@ add_library(eosr_core STATIC
     src/core/config_file.cpp
     src/core/bootstrap_descriptor.cpp
     src/core/system_config_source.cpp
-    src/core/identity.cpp
     src/core/settings.cpp
     src/core/client.cpp
     src/core/platform.cpp
@@ -79,9 +140,6 @@ add_library(eosr_core STATIC
     src/interfaces/integratedplatform.cpp
     src/interfaces/friends.cpp
     src/interfaces/userinfo.cpp
-    src/net/wire.cpp
-    src/net/secure_channel.cpp
-    src/net/peer_channel.cpp
     src/net/message_router.cpp
 )
 
@@ -93,30 +151,16 @@ target_include_directories(eosr_core PUBLIC
 target_compile_definitions(eosr_core PUBLIC EOS_BUILDING_SDK=1)
 target_compile_definitions(eosr_core PRIVATE "EOSR_BUILD_ID=\"${EOSR_BUILD_ID}\"")
 
-# The crypto wrapper (src/common/crypto.cpp) is the only place the Monocypher API is used; link it
-# privately so the vendor header does not leak to the core's own consumers.
-target_link_libraries(eosr_core PRIVATE monocypher)
+# The identity, crypto, and authenticated-channel primitives now live in eosr_mesh; the core links
+# it publicly so every interface and the flat ABI keep resolving those symbols transitively. Only
+# eosr_mesh depends on Monocypher.
+target_link_libraries(eosr_core PUBLIC eosr_mesh)
 
-# All OS-specific code lives behind src/platform/; select the right implementation here.
+# All OS-specific code now lives in eosr_mesh (sockets, net_iface, rng, paths) and reaches eosr_core
+# transitively through the public link above; message_router.cpp uses those symbols. Only the
+# Windows API-level compile definition stays here for the sources eosr_core still compiles.
 if(WIN32)
-    target_sources(eosr_core PRIVATE
-        src/platform/socket_win32.cpp
-        src/platform/net_iface_win32.cpp
-        src/platform/rng_win32.cpp
-        src/platform/paths_win32.cpp
-    )
     target_compile_definitions(eosr_core PRIVATE _WIN32_WINNT=0x0600)
-    # iphlpapi enumerates the adapters discovery broadcasts to; bcrypt is the system random source
-    # the per-instance identity is minted from.
-    target_link_libraries(eosr_core PUBLIC ws2_32 iphlpapi bcrypt)
-else()
-    target_sources(eosr_core PRIVATE
-        src/platform/socket_linux.cpp
-        src/platform/net_iface_linux.cpp
-        src/platform/rng_linux.cpp
-        src/platform/paths_linux.cpp
-    )
-    target_link_libraries(eosr_core PUBLIC ${CMAKE_DL_LIBS})
 endif()
 
 eosr_apply_warnings(eosr_core)
@@ -275,10 +319,12 @@ if(BUILD_MANAGER)
         target_link_options(eosr_manager_cli PRIVATE -static -static-libgcc -static-libstdc++)
     endif()
 
-    # A GUI dependency in either SDK target is an architectural failure, not a packaging detail.
+    # A GUI dependency in any SDK target — including the shared mesh library the manager also
+    # links — is an architectural failure, not a packaging detail.
     get_target_property(eosr_core_links eosr_core LINK_LIBRARIES)
     get_target_property(eos_shared_links eos_shared LINK_LIBRARIES)
-    if("${eosr_core_links};${eos_shared_links}" MATCHES "(^|;)fltk(::|;|$)")
+    get_target_property(eosr_mesh_links eosr_mesh LINK_LIBRARIES)
+    if("${eosr_core_links};${eos_shared_links};${eosr_mesh_links}" MATCHES "(^|;)fltk(::|;|$)")
         message(FATAL_ERROR "FLTK must not link into the replacement SDK")
     endif()
 endif()
