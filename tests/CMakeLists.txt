@@ -296,8 +296,11 @@ if(BUILD_MANAGER)
         manager/test_configuration_conformance.cpp
         manager/test_instance_service.cpp
         manager/test_run_service.cpp
+        manager/test_manager_session.cpp
     )
     target_link_libraries(manager_tests PRIVATE eosr_manager_core eosr_core doctest)
+    target_compile_definitions(manager_tests PRIVATE
+        EOSR_SESSION_TEST_DIR="${CMAKE_CURRENT_BINARY_DIR}/manager-session-fixtures")
     add_test(NAME manager_tests COMMAND manager_tests)
 endif()
 

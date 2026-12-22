@@ -291,10 +291,16 @@ if(BUILD_MANAGER)
         src/manager/operation_log.cpp
         src/manager/run_service.cpp
         src/manager/ui_policy.cpp
+        src/manager/manager_session.cpp
+        src/manager/zip_writer.cpp
     )
     target_include_directories(eosr_manager_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(eosr_manager_core PRIVATE
         "EOSR_MANAGER_BUILD_ID=\"${EOSR_BUILD_ID}\"")
+    # The managed-session control plane authenticates peers with the same key-derived Noise XX
+    # identity the game mesh uses, reusing eosr_mesh's identity/channel/wire + socket primitives
+    # without pulling in the SDK's game message_router. See adr/0003.
+    target_link_libraries(eosr_manager_core PUBLIC eosr_mesh)
     eosr_apply_warnings(eosr_manager_core)
 
     add_library(eosr_manager_platform STATIC)
