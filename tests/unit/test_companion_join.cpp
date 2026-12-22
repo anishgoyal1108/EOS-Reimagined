@@ -540,12 +540,15 @@ TEST_CASE("a companion that hangs up takes its unanswered join with it") {
     pair p;
     p.guest.listen_for_lobbies();
     p.host.host_lobby(4, lobby_public);
+    // The host does not tick meanwhile, so nothing can answer the request.
+    const auto waiting = [&]() { return p.guest.sdk.lobby().requests().find(1) != 0; };
     {
         companion c(p.guest, p.host);
         const std::string candidate = c.candidate(p.guest, p.host);
         c.send_text(control::cmd_join, candidate);
-        p.guest.sdk.tick();
+        REQUIRE(run(p.guest, p.guest, waiting, 2000));
     }
+    REQUIRE(run(p.guest, p.guest, [&]() { return !waiting(); }, 2000));
     run(p.guest, p.host, []() { return false; }, 200);
     CHECK(p.guest.lobby_seen.count == 0);
 }
