@@ -740,3 +740,91 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     CHECK(trace.find(raw_user) == std::string::npos); // nor does the real id returned by the ABI
     CHECK(trace.find(raw_terminal_lobby) == std::string::npos);
 }
+
+// Attribute values and ids belong to the players: a traced run keeps its two files and no other copy.
+TEST_CASE("attribute calls and refused ids leave no extra file in the run directory") {
+    REQUIRE_FALSE(g_library_path.empty());
+
+    const std::string base = EOSR_PROBE_DIR;
+    const std::string data = base + "/data-lookups";
+    const std::string run = base + "/run-lookups";
+    REQUIRE(make_directories(data));
+    REQUIRE(make_directories(run));
+    const char* stray_files[] = {"/attr_debug.log", "/fromstring_null.log"};
+    remove_file(run + "/trace.jsonl");
+    remove_file(run + "/runtime.json");
+    for (std::size_t i = 0; i < sizeof(stray_files) / sizeof(stray_files[0]); i++) {
+        remove_file(run + stray_files[i]);
+    }
+
+    set_env("EOSR_DATA_DIR", data.c_str());
+    set_env("EOSR_RUN_DIR", run.c_str());
+    set_env("EOSR_TRACE", "full");
+    set_env("EOSR_INSTANCE_LABEL", "lookups");
+
+    dynamic_library lib;
+    REQUIRE(lib.open(g_library_path.c_str()));
+    RESOLVE(fn_initialize, EOS_Initialize);
+    RESOLVE(fn_shutdown, EOS_Shutdown);
+    RESOLVE(fn_create, EOS_Platform_Create);
+    RESOLVE(fn_release, EOS_Platform_Release);
+    RESOLVE(fn_from_string, EOS_ProductUserId_FromString);
+    RESOLVE(fn_copy_attribute, EOS_LobbyDetails_CopyAttributeByKey);
+    RESOLVE(fn_copy_member_attribute, EOS_LobbyDetails_CopyMemberAttributeByKey);
+    RESOLVE(fn_add_attribute, EOS_LobbyModification_AddAttribute);
+    RESOLVE(fn_add_member_attribute, EOS_LobbyModification_AddMemberAttribute);
+
+    EOS_InitializeOptions iopts = {};
+    iopts.ApiVersion = EOS_INITIALIZE_API_LATEST;
+    iopts.ProductName = "TraceProbe";
+    iopts.ProductVersion = "1.0.0";
+    REQUIRE(fn_initialize(&iopts) == EOS_EResult::EOS_Success);
+
+    EOS_Platform_Options popts = {};
+    popts.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;
+    popts.ProductId = "prod-abc";
+    popts.SandboxId = "sandbox-1";
+    popts.DeploymentId = "deploy-2";
+    popts.ClientCredentials.ClientId = "client";
+    popts.ClientCredentials.ClientSecret = "secret";
+    EOS_HPlatform platform = fn_create(&popts);
+    REQUIRE((platform != nullptr));
+
+    CHECK((fn_from_string(nullptr) != nullptr));
+    CHECK((fn_from_string(std::string(129, 'x').c_str()) == nullptr));
+
+    EOS_Lobby_AttributeData attribute = {};
+    attribute.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
+    attribute.Key = "map";
+    attribute.Value.AsUtf8 = "private-value";
+    attribute.ValueType = EOS_ELobbyAttributeType::EOS_AT_STRING;
+
+    EOS_LobbyModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.Attribute = &attribute;
+    CHECK(fn_add_attribute(nullptr, &add) != EOS_EResult::EOS_Success);
+    EOS_LobbyModification_AddMemberAttributeOptions add_member = {};
+    add_member.ApiVersion = EOS_LOBBYMODIFICATION_ADDMEMBERATTRIBUTE_API_LATEST;
+    add_member.Attribute = &attribute;
+    CHECK(fn_add_member_attribute(nullptr, &add_member) != EOS_EResult::EOS_Success);
+
+    EOS_Lobby_Attribute* copied = nullptr;
+    EOS_LobbyDetails_CopyAttributeByKeyOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST;
+    copy.AttrKey = "map";
+    CHECK(fn_copy_attribute(nullptr, &copy, &copied) != EOS_EResult::EOS_Success);
+    EOS_LobbyDetails_CopyMemberAttributeByKeyOptions copy_member = {};
+    copy_member.ApiVersion = EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYKEY_API_LATEST;
+    copy_member.AttrKey = "map";
+    CHECK(fn_copy_member_attribute(nullptr, &copy_member, &copied) != EOS_EResult::EOS_Success);
+
+    fn_release(platform);
+    REQUIRE(fn_shutdown() == EOS_EResult::EOS_Success);
+    lib.close();
+
+    CHECK_FALSE(slurp(run + "/trace.jsonl").empty());
+    for (std::size_t i = 0; i < sizeof(stray_files) / sizeof(stray_files[0]); i++) {
+        CAPTURE(stray_files[i]);
+        CHECK(slurp(run + stray_files[i]).empty());
+    }
+}

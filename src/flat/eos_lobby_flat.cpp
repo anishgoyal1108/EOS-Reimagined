@@ -6,10 +6,6 @@
 // register but never fire, so a game that uses them still runs.
 #include "eos_lobby.h"
 
-#include <cstdio>
-#include <fstream>
-#include <string>
-
 #include "common/eos_names.h"
 #include "common/ids.h"
 #include "core/platform.h"
@@ -18,24 +14,6 @@
 #include "interfaces/lobby.h"
 
 namespace {
-
-// DEBUG (temporary): capture which lobby/member attribute keys a game reads and which it sets, so we
-// can see the exact key RoR2 needs for the lobby->gameplay handoff and whether it syncs to a joiner.
-void dbg_attr(const std::string& line) {
-    const std::string& rd = eosr::global_tracer().run_directory();
-    if (rd.empty()) return;
-    std::ofstream f((rd + "/attr_debug.log").c_str(), std::ios::out | std::ios::app);
-    f << line << "\n";
-}
-std::string attr_value_str(const EOS_Lobby_AttributeData* d) {
-    if (d == 0) return "<null>";
-    if (d->ValueType == EOS_ELobbyAttributeType::EOS_AT_STRING)
-        return std::string("s:\"") + (d->Value.AsUtf8 ? d->Value.AsUtf8 : "") + "\"";
-    char buf[48];
-    std::snprintf(buf, sizeof(buf), "t%d:%lld", static_cast<int>(d->ValueType),
-                  static_cast<long long>(d->Value.AsInt64));
-    return buf;
-}
 
 eosr::sdk_lobby* resolve_lobby(eosr::sdk_platform* platform) {
     return (platform != 0 && platform->is_created()) ? &platform->lobby() : 0;
@@ -140,12 +118,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyAttributeByKey(EOS_HLobbyDeta
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_attribute_by_key(Handle, Options, OutAttribute)
         : EOS_EResult::EOS_InvalidParameters;
-    if (Options != 0)
-        dbg_attr(std::string("READ_LOBBY key=") + (Options->AttrKey ? Options->AttrKey : "?") +
-                 (result == EOS_EResult::EOS_Success
-                      ? " OK " + (OutAttribute && *OutAttribute ? attr_value_str((*OutAttribute)->Data)
-                                                               : std::string())
-                      : " MISSING"));
     return traced_out_result(eosr_trace, trace, result,
                              OutAttribute != 0 ? *OutAttribute : 0,
                              eosr::field_id::handle, eosr::label_kind::handle);
@@ -185,12 +157,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyMemberAttributeByKey(EOS_HLob
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_member_attribute_by_key(Handle, Options, OutAttribute)
         : EOS_EResult::EOS_InvalidParameters;
-    if (Options != 0)
-        dbg_attr(std::string("READ_MEMBER key=") + (Options->AttrKey ? Options->AttrKey : "?") +
-                 (result == EOS_EResult::EOS_Success
-                      ? " OK " + (OutAttribute && *OutAttribute ? attr_value_str((*OutAttribute)->Data)
-                                                               : std::string())
-                      : " MISSING"));
     return traced_out_result(eosr_trace, trace, result,
                              OutAttribute != 0 ? *OutAttribute : 0,
                              eosr::field_id::handle, eosr::label_kind::handle);
@@ -267,10 +233,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyModification_AddAttribute(EOS_HLobbyModif
     locked_lobby lobby = live_lobby();
     const EOS_EResult result = (lobby != 0)
         ? lobby->modification_add_attribute(Handle, Options) : EOS_EResult::EOS_InvalidParameters;
-    if (Options != 0 && Options->Attribute != 0)
-        dbg_attr(std::string("SET_LOBBY key=") +
-                 (Options->Attribute->Key ? Options->Attribute->Key : "?") + " " +
-                 attr_value_str(Options->Attribute));
     return eosr::traced_result(eosr_trace, result);
 }
 
@@ -280,10 +242,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyModification_AddMemberAttribute(EOS_HLobb
     const EOS_EResult result = (lobby != 0)
         ? lobby->modification_add_member_attribute(Handle, Options)
         : EOS_EResult::EOS_InvalidParameters;
-    if (Options != 0 && Options->Attribute != 0)
-        dbg_attr(std::string("SET_MEMBER key=") +
-                 (Options->Attribute->Key ? Options->Attribute->Key : "?") + " " +
-                 attr_value_str(Options->Attribute));
     return eosr::traced_result(eosr_trace, result);
 }
 

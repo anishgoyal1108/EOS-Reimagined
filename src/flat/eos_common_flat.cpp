@@ -2,8 +2,6 @@
 // id conversion/validation family. Ids are interned by the shared id_registry, so a given
 // string always resolves to the same handle pointer.
 #include <cstring>
-#include <fstream>
-#include <set>
 #include <string>
 
 #include "eos_common.h"
@@ -120,20 +118,6 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ProductUserId_FromString(const char* Pro
     std::string value;
     if (bounded_id_string(ProductUserIdString, value)) {
         result = eosr::id_registry::instance().get_product_user_id(value);
-    }
-    // DEBUG (temporary): capture the distinct strings a game fails to parse into a PUID, so we can
-    // see what RoR2 passes that our strict validation rejects (all-zero / wrong length / non-hex).
-    if (result == 0 && ProductUserIdString != 0 && ProductUserIdString[0] != '\0') {
-        static std::set<std::string> seen_null;
-        const std::string s(ProductUserIdString);
-        if (seen_null.insert(s).second) {
-            const std::string& rd = eosr::global_tracer().run_directory();
-            if (!rd.empty()) {
-                std::ofstream f((rd + "/fromstring_null.log").c_str(),
-                                std::ios::out | std::ios::app);
-                f << "len=" << s.size() << " val=\"" << s << "\"\n";
-            }
-        }
     }
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::puid);
 }
