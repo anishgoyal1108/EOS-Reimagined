@@ -176,6 +176,33 @@ bool socket::connect(const endpoint& addr) {
         || last_error_ == sock_error::is_connected;
 }
 
+connect_state socket::poll_connect() {
+    pollfd state;
+    state.fd = fd_of(handle_);
+    state.events = POLLOUT;
+    state.revents = 0;
+    const int ready = ::poll(&state, 1, 0);
+    if (ready < 0) {
+        last_error_ = map_errno(errno);
+        return connect_state::failed;
+    }
+    if (ready == 0) {
+        last_error_ = sock_error::in_progress;
+        return connect_state::pending;
+    }
+    int code = 0;
+    socklen_t len = sizeof(code);
+    if (getsockopt(fd_of(handle_), SOL_SOCKET, SO_ERROR, &code, &len) != 0) {
+        code = errno;
+    }
+    if (code != 0 || (state.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+        last_error_ = sock_error::other;
+        return connect_state::failed;
+    }
+    last_error_ = sock_error::none;
+    return connect_state::connected;
+}
+
 int socket::send(const u8* data, std::size_t len) {
     if (len > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
         last_error_ = sock_error::other;

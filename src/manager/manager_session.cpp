@@ -775,11 +775,10 @@ void manager_session::finish_dialing() {
 
     std::map<std::string, dialing_peer>::iterator it = dialing_.begin();
     for (; it != dialing_.end(); ++it) {
-        const bool ok = it->second.connection.connect(it->second.address);
-        const sock_error error = it->second.connection.last_error();
-        if (ok && (error == sock_error::none || error == sock_error::is_connected)) {
+        const connect_state state = it->second.connection.poll_connect();
+        if (state == connect_state::connected) {
             done.push_back(it->first);
-        } else if (!ok && error != sock_error::would_block && error != sock_error::in_progress) {
+        } else if (state == connect_state::failed) {
             failed.push_back(it->first);
         } else if (now - it->second.started_at > dial_timeout) {
             failed.push_back(it->first);

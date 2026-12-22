@@ -2,7 +2,9 @@
 
 #include <chrono>
 #include <limits>
+#include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -55,6 +57,23 @@ bool make_tcp_pair(socket& client, socket& server) {
     }
     endpoint peer;
     return listener.accept(server, peer);
+}
+
+bool open_listener(socket& listener, int backlog, endpoint& local) {
+    return listener.open_tcp() && listener.set_listener_options() &&
+           listener.bind(endpoint(ip_loopback, 0)) && listener.local_endpoint(local) &&
+           listener.listen(backlog);
+}
+
+connect_state wait_connect(socket& s, int timeout_ms) {
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    connect_state state = s.poll_connect();
+    while (state == connect_state::pending && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        state = s.poll_connect();
+    }
+    return state;
 }
 
 } // namespace
@@ -119,6 +138,60 @@ TEST_CASE("a loopback port has one listener at a time") {
     REQUIRE(second.open_tcp());
     REQUIRE(second.set_listener_options());
     CHECK_FALSE((second.bind(local) && second.listen(1)));
+    net_shutdown();
+}
+
+TEST_CASE("polling a connect to a listener reports it connected") {
+    REQUIRE(net_init());
+    socket listener;
+    endpoint local;
+    REQUIRE(open_listener(listener, 1, local));
+    socket client;
+    REQUIRE(client.open_tcp());
+    REQUIRE(client.set_nonblocking(true));
+    REQUIRE(client.connect(local));
+    CHECK(wait_connect(client, 1000) == connect_state::connected);
+    CHECK(client.last_error() == sock_error::none);
+    CHECK(client.poll_connect() == connect_state::connected);
+    net_shutdown();
+}
+
+TEST_CASE("polling a connect to a closed port reports it failed") {
+    REQUIRE(net_init());
+    socket listener;
+    endpoint local;
+    REQUIRE(open_listener(listener, 1, local));
+    listener.close();
+    socket client;
+    REQUIRE(client.open_tcp());
+    REQUIRE(client.set_nonblocking(true));
+    REQUIRE(client.connect(local));
+    CHECK(wait_connect(client, 5000) == connect_state::failed);
+    CHECK(client.last_error() == sock_error::other);
+    CHECK(client.poll_connect() == connect_state::failed);
+    net_shutdown();
+}
+
+TEST_CASE("polling a connect that nobody answers reports it pending") {
+    REQUIRE(net_init());
+    socket listener;
+    endpoint local;
+    REQUIRE(open_listener(listener, 1, local));
+    // A listener that never accepts stops answering once its backlog is full.
+    std::vector<socket> clients;
+    connect_state last = connect_state::connected;
+    while (clients.size() < 8 && last == connect_state::connected) {
+        socket client;
+        REQUIRE(client.open_tcp());
+        REQUIRE(client.set_nonblocking(true));
+        REQUIRE(client.connect(local));
+        last = wait_connect(client, 200);
+        CHECK(client.last_error() ==
+              (last == connect_state::pending ? sock_error::in_progress : sock_error::none));
+        clients.push_back(std::move(client));
+    }
+    CHECK(clients.size() > 1);
+    CHECK(last == connect_state::pending);
     net_shutdown();
 }
 

@@ -35,6 +35,13 @@ enum class sock_error {
     other
 };
 
+// How far a non-blocking connect has come.
+enum class connect_state {
+    pending,
+    connected,
+    failed
+};
+
 // Call once before using any socket (WSAStartup on Windows; a no-op elsewhere).
 bool net_init();
 void net_shutdown();
@@ -63,6 +70,8 @@ public:
     // Start a (non-blocking) connect. Returns true if it completed or is in progress; use
     // last_error() to tell which.
     bool connect(const endpoint& addr);
+    // Ask how a connect in progress is doing, without waiting. Winsock may refuse a second connect().
+    connect_state poll_connect();
 
     int send(const u8* data, std::size_t len);
     int recv(u8* data, std::size_t len);

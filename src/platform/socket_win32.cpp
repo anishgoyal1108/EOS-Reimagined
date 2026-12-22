@@ -153,6 +153,33 @@ bool socket::connect(const endpoint& addr) {
         || last_error_ == sock_error::is_connected;
 }
 
+connect_state socket::poll_connect() {
+    // select, not WSAPoll: older Windows versions never report a failed connect through WSAPoll.
+    fd_set writable;
+    fd_set failed;
+    FD_ZERO(&writable);
+    FD_ZERO(&failed);
+    FD_SET(sock_of(handle_), &writable);
+    FD_SET(sock_of(handle_), &failed);
+    timeval no_wait = {0, 0};
+    const int ready = ::select(0, 0, &writable, &failed, &no_wait);
+    if (ready == 0) {
+        last_error_ = sock_error::in_progress;
+        return connect_state::pending;
+    }
+    int code = 0;
+    int len = sizeof(code);
+    if (ready < 0 || FD_ISSET(sock_of(handle_), &failed) ||
+        ::getsockopt(sock_of(handle_), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&code),
+                     &len) != 0 ||
+        code != 0) {
+        last_error_ = sock_error::other;
+        return connect_state::failed;
+    }
+    last_error_ = sock_error::none;
+    return connect_state::connected;
+}
+
 int socket::send(const u8* data, std::size_t len) {
     if (len > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
         last_error_ = sock_error::other;
