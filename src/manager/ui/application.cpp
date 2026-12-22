@@ -305,52 +305,185 @@ void reset_configuration_controls(Fl_Widget*, void* value) {
     }
 }
 
+// Friendly label + one-line helper for each configuration key. The helper names the EOSR_*
+// override in parentheses; the raw eosr.json key is shown separately by the dialog.
+struct field_copy {
+    const char* label;
+    const char* helper;
+};
+
+field_copy copy_for(const std::string& key) {
+    field_copy c;
+    c.label = key.c_str();
+    c.helper = "";
+    if (key == "display_name") {
+        c.label = "Display name";
+        c.helper = "The name other LAN players see (EOSR_DISPLAY_NAME). "
+                   "Not your Steam or in-game nickname.";
+    } else if (key == "locale") {
+        c.label = "Language";
+        c.helper = "Language tag reported to games, e.g. en or pt-BR (EOSR_LOCALE). "
+                   "A locale the game sets itself wins.";
+    } else if (key == "instance_label") {
+        c.label = "Instance label (read-only)";
+        c.helper = "Diagnostic slug echoed into trace metadata; owned by the instance, "
+                   "not edited here (EOSR_INSTANCE_LABEL).";
+    } else if (key == "discovery_ports") {
+        c.label = "Discovery ports";
+        c.helper = "UDP port range for peer discovery. Every player must use the same "
+                   "range (EOSR_DISCOVERY_PORTS).";
+    } else if (key == "peer_seeds") {
+        c.label = "Peer seeds";
+        c.helper = "Optional IPv4 bootstrap peers for routed networks like Tailscale, "
+                   "one per line (EOSR_PEER_SEEDS).";
+    } else if (key == "enable_lan") {
+        c.label = "LAN networking";
+        c.helper = "Off brings the platform up with no peer network at all; everything "
+                   "local still works (EOSR_ENABLE_LAN).";
+    } else if (key == "log_level") {
+        c.label = "Log level";
+        c.helper = "EOS logger threshold sent to the game's log callback; meant for "
+                   "developers (EOSR_LOG_LEVEL).";
+    } else if (key == "trace_level") {
+        c.label = "Trace level";
+        c.helper = "Diagnostic trace sink: off, errors, lifecycle, or full. Full captures "
+                   "the most (EOSR_TRACE).";
+    } else if (key == "trace_dir") {
+        c.label = "Trace directory";
+        c.helper = "Where trace runs are written; a relative path resolves under the data "
+                   "directory (EOSR_TRACE_DIR).";
+    } else if (key == "trace_max_bytes") {
+        c.label = "Trace file cap (bytes)";
+        c.helper = "Per-file size before rotation. Clamped to 64 KiB..1 GiB "
+                   "(EOSR_TRACE_MAX_BYTES).";
+    } else if (key == "trace_max_rotated_files") {
+        c.label = "Rotated files kept";
+        c.helper = "How many rotated trace.N.jsonl files to keep. Clamped to 0..64 "
+                   "(EOSR_TRACE_MAX_ROTATED).";
+    } else if (key == "enable_overlay") {
+        c.label = "In-game overlay";
+        c.helper = "Accepted for compatibility but not honoured; there is no overlay to "
+                   "draw (EOSR_ENABLE_OVERLAY).";
+    } else if (key == "unlock_dlcs") {
+        c.label = "Unlock DLCs";
+        c.helper = "Accepted for compatibility but not honoured yet; Ecom is a stub "
+                   "(EOSR_UNLOCK_DLCS).";
+    }
+    return c;
+}
+
 bool configuration_dialog(manager_configuration& configuration, bool malformed,
                           bool& replace_confirmed) {
-    Fl_Double_Window window(720, 650, "Configure EOS Reimagined instance");
+    Fl_Double_Window window(760, 680, "Configure EOS Reimagined instance");
     window.color(canvas);
-    Fl_Box title(24, 16, 672, 28, "Instance configuration");
+    Fl_Box title(24, 16, 712, 28, "Instance configuration");
     title.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     title.labelfont(FL_HELVETICA_BOLD);
     title.labelsize(20);
     title.labelcolor(ink);
-    Fl_Box warning(24, 47, 672, 42,
+    Fl_Box warning(24, 47, 712, 42,
         "display_name is EOS Reimagined's network name; the game/Steam nickname is separate. "
         "EOSR_* variables override this file, and runtime.json is authoritative after launch.");
     warning.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     warning.labelcolor(muted);
     warning.labelsize(12);
-    Fl_Scroll scroll(20, 94, 680, 490);
-    scroll.box(FL_FLAT_BOX);
-    scroll.color(paper);
+
+    // One uncluttered group at a time. Groups map onto tabs: Identity+Language -> Basic,
+    // LAN -> Network, Diagnostics -> Diagnostics, Compatibility -> Compatibility.
+    Fl_Tabs tabs(20, 100, 720, 478);
+    tabs.box(FL_FLAT_BOX);
+    tabs.color(canvas);
+    tabs.selection_color(paper);
+    tabs.labelcolor(ink);
+    Fl_Group basic(20, 125, 720, 453, "  Basic  ");
+    basic.box(FL_FLAT_BOX);
+    basic.color(paper);
+    basic.labelcolor(ink);
+    basic.end();
+    Fl_Group network(20, 125, 720, 453, "  Network  ");
+    network.box(FL_FLAT_BOX);
+    network.color(paper);
+    network.labelcolor(ink);
+    network.end();
+    Fl_Group diagnostics(20, 125, 720, 453, "  Diagnostics  ");
+    diagnostics.box(FL_FLAT_BOX);
+    diagnostics.color(paper);
+    diagnostics.labelcolor(ink);
+    diagnostics.end();
+    Fl_Group compatibility(20, 125, 720, 453, "  Compatibility  ");
+    compatibility.box(FL_FLAT_BOX);
+    compatibility.color(paper);
+    compatibility.labelcolor(ink);
+    compatibility.end();
+    tabs.end();
+
+    const int cx = 40;               // left content margin inside a page
+    const int content_w = 680;       // usable content width inside a page
+    const int input_w = 420;
+
+    // "Four names" orientation panel on the Basic page.
+    basic.begin();
+    Fl_Box* panel = new Fl_Box(28, 133, 704, 118);
+    panel->box(FL_BORDER_BOX);
+    panel->color(canvas);
+    Fl_Box* panel_head = new Fl_Box(40, 141, 680, 20,
+        "The four names \xE2\x80\x94 this field sets #2, the network name");
+    panel_head->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    panel_head->labelfont(FL_HELVETICA_BOLD);
+    panel_head->labelcolor(petrol);
+    Fl_Box* panel_body = new Fl_Box(40, 163, 680, 82,
+        "1  Manager label \xE2\x80\x94 cosmetic; this instance's name inside the manager.\n"
+        "2  Display name (below) \xE2\x80\x94 the network name other LAN players see.\n"
+        "3  Effective runtime name \xE2\x80\x94 what runtime.json records after launch; "
+        "authoritative.\n"
+        "4  Game / Steam nickname \xE2\x80\x94 owned by the game, never edited here.");
+    panel_body->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    panel_body->labelcolor(muted);
+    panel_body->labelsize(12);
+    basic.end();
+
     std::vector<config_control> controls;
     const std::vector<configuration_field>& fields = configuration_fields();
-    int y = 108;
-    std::string last_group;
+    int y_basic = 133 + 118 + 14;    // below the panel
+    int y_network = 138;
+    int y_diag = 138;
+    int y_compat = 138;
     for (std::size_t i = 0; i < fields.size(); i++) {
-        if (fields[i].group != last_group) {
-            Fl_Box* group = new Fl_Box(34, y, 630, 24, fields[i].group.c_str());
-            group->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-            group->labelfont(FL_HELVETICA_BOLD);
-            group->labelcolor(petrol);
-            y += 29;
-            last_group = fields[i].group;
-        }
-        std::string label = fields[i].key;
-        if (fields[i].key == "display_name") label = "display_name  (EOSR network name)";
-        else if (fields[i].key == "instance_label")
-            label = "instance_label  (diagnostic slug)";
-        if (!fields[i].available) label += "  (unavailable in this SDK)";
-        Fl_Box* field_label = new Fl_Box(38, y, 238, 28, label.c_str());
-        field_label->copy_label(label.c_str());
-        field_label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        field_label->labelcolor(fields[i].available ? ink : muted);
+        const std::string& group = fields[i].group;
+        Fl_Group* target = &basic;
+        int* cursor = &y_basic;
+        if (group == "LAN") { target = &network; cursor = &y_network; }
+        else if (group == "Diagnostics") { target = &diagnostics; cursor = &y_diag; }
+        else if (group == "Compatibility") { target = &compatibility; cursor = &y_compat; }
+
+        target->begin();
+        const int y = *cursor;
+        const field_copy fc = copy_for(fields[i].key);
+
+        std::string friendly = fc.label;
+        if (!fields[i].available) friendly += "  (unavailable in this SDK)";
+        Fl_Box* head = new Fl_Box(cx, y, 340, 20);
+        head->copy_label(friendly.c_str());
+        head->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        head->labelfont(FL_HELVETICA_BOLD);
+        head->labelcolor(fields[i].available ? ink : muted);
+        Fl_Box* key_box = new Fl_Box(cx + 340, y, content_w - 340, 20);
+        const std::string key_text = "eosr.json: " + fields[i].key;
+        key_box->copy_label(key_text.c_str());
+        key_box->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
+        key_box->labelfont(FL_COURIER);
+        key_box->labelsize(11);
+        key_box->labelcolor(muted);
+
+        const int wy = y + 24;
+        int wh = 28;
         config_control control;
         control.field = fields[i];
         control.first = 0;
         control.second = 0;
         if (fields[i].kind == configuration_field_kind::boolean) {
-            Fl_Check_Button* input = new Fl_Check_Button(286, y, 350, 28, "Enabled");
+            wh = 26;
+            Fl_Check_Button* input = new Fl_Check_Button(cx, wy, 350, wh, "Enabled");
             bool value = false;
             if (fields[i].key == "enable_lan") value = configuration.enable_lan;
             else if (fields[i].key == "enable_overlay") value = configuration.enable_overlay;
@@ -358,7 +491,7 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
             input->value(value ? 1 : 0);
             control.first = input;
         } else if (fields[i].kind == configuration_field_kind::choice) {
-            Fl_Choice* input = new Fl_Choice(286, y, 350, 28);
+            Fl_Choice* input = new Fl_Choice(cx, wy, 260, wh);
             const std::string value = fields[i].key == "log_level" ? configuration.log_level :
                                                                          configuration.trace_level;
             if (fields[i].key == "log_level") input->add("off|fatal|err|warn|info|debug|trace");
@@ -366,20 +499,22 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
             input->value(choice_index(input, value));
             control.first = input;
         } else if (fields[i].kind == configuration_field_kind::port_range) {
-            Fl_Int_Input* first = new Fl_Int_Input(286, y, 165, 28);
-            Fl_Int_Input* last = new Fl_Int_Input(471, y, 165, 28);
+            Fl_Int_Input* first = new Fl_Int_Input(cx, wy, 150, wh);
+            Fl_Box* dash = new Fl_Box(cx + 156, wy, 24, wh, "to");
+            dash->labelcolor(muted);
+            Fl_Int_Input* last = new Fl_Int_Input(cx + 184, wy, 150, wh);
             first->value(std::to_string(configuration.discovery_first).c_str());
             last->value(std::to_string(configuration.discovery_last).c_str());
             control.first = first; control.second = last;
         } else if (fields[i].kind == configuration_field_kind::string_list) {
-            Fl_Multiline_Input* input = new Fl_Multiline_Input(286, y, 350, 58);
+            wh = 56;
+            Fl_Multiline_Input* input = new Fl_Multiline_Input(cx, wy, input_w, wh);
             input->value(join_seeds(configuration.peer_seeds).c_str());
             control.first = input;
-            y += 30;
         } else {
             Fl_Input* input = fields[i].kind == configuration_field_kind::integer ?
-                static_cast<Fl_Input*>(new Fl_Int_Input(286, y, 350, 28)) :
-                new Fl_Input(286, y, 350, 28);
+                static_cast<Fl_Input*>(new Fl_Int_Input(cx, wy, input_w, wh)) :
+                new Fl_Input(cx, wy, input_w, wh);
             std::string value;
             if (fields[i].key == "display_name") value = configuration.display_name;
             else if (fields[i].key == "locale") value = configuration.locale;
@@ -394,19 +529,29 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
             control.first = input;
         }
         if (!fields[i].available && control.first != 0) control.first->deactivate();
+
+        const int hy = wy + wh + 4;
+        Fl_Box* helper = new Fl_Box(cx, hy, content_w, 16);
+        helper->copy_label(fc.helper);
+        helper->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        helper->labelcolor(muted);
+        helper->labelsize(11);
+        target->end();
+
         controls.push_back(control);
-        y += 36;
+        *cursor = hy + 16 + 12;
     }
-    scroll.end();
+
     dialog_state state;
     state.window = &window;
     config_reset_state reset_state;
     reset_state.controls = &controls;
     reset_state.defaults = new_instance_configuration(
         configuration.display_name, configuration.instance_label, true);
-    Fl_Button reset(348, 602, 140, 32, "Reset form defaults");
-    Fl_Button cancel(500, 602, 92, 32, "Cancel");
-    Fl_Button save(604, 602, 92, 32, "Review Save");
+    window.begin();
+    Fl_Button reset(360, 624, 140, 32, "Reset form defaults");
+    Fl_Button cancel(524, 624, 100, 32, "Cancel");
+    Fl_Button save(636, 624, 100, 32, "Review Save");
     cancel.callback(cancel_dialog, &state);
     reset.callback(reset_configuration_controls, &reset_state);
     save.callback(accept_dialog, &state);
