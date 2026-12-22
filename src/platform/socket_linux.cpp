@@ -7,10 +7,13 @@
 
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+#include "common/log.h"
 
 namespace eosr {
 namespace platform {
@@ -22,6 +25,25 @@ static int fd_of(native_socket handle) {
 static bool set_close_on_exec(int fd) {
     const int flags = fcntl(fd, F_GETFD, 0);
     return flags >= 0 && fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == 0;
+}
+
+// Small frames must not wait for the acknowledgement of the one before. The kernel sizes the buffers.
+static bool set_tcp_options(int fd) {
+    const int value = 1;
+    return setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &value, sizeof(value)) == 0;
+}
+
+// The kernel never grows a UDP buffer by itself, and a game in a loading screen reads nothing.
+static void grow_udp_buffer(int fd, int name) {
+    const int wanted = 512 * 1024;
+    int current = 0;
+    socklen_t len = sizeof(current);
+    if (getsockopt(fd, SOL_SOCKET, name, &current, &len) == 0 && current >= wanted) {
+        return;
+    }
+    if (setsockopt(fd, SOL_SOCKET, name, &wanted, sizeof(wanted)) != 0) {
+        log_warn("net: a udp socket keeps its default buffer size");
+    }
 }
 
 static sock_error map_errno(int code) {
@@ -87,6 +109,8 @@ bool socket::open_udp() {
         close();
         return false;
     }
+    grow_udp_buffer(fd_of(handle_), SO_RCVBUF);
+    grow_udp_buffer(fd_of(handle_), SO_SNDBUF);
     last_error_ = sock_error::none;
     return true;
 }
@@ -97,7 +121,7 @@ bool socket::open_tcp() {
         last_error_ = map_errno(errno);
         return false;
     }
-    if (!set_close_on_exec(fd_of(handle_))) {
+    if (!set_close_on_exec(fd_of(handle_)) || !set_tcp_options(fd_of(handle_))) {
         last_error_ = map_errno(errno);
         close();
         return false;
@@ -150,7 +174,7 @@ bool socket::accept(socket& out, endpoint& peer) {
         last_error_ = map_errno(errno);
         return false;
     }
-    if (!set_close_on_exec(fd)) {
+    if (!set_close_on_exec(fd) || !set_tcp_options(fd)) {
         last_error_ = map_errno(errno);
         ::close(fd);
         return false;

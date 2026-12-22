@@ -56,6 +56,7 @@ public:
     socket(const socket&) = delete;
     socket& operator=(const socket&) = delete;
 
+    // Both set what a mesh socket needs: no delay for small TCP frames, room for a burst.
     bool open_udp();
     bool open_tcp();
     bool is_open() const { return handle_ != invalid_socket; }

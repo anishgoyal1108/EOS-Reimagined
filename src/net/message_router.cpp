@@ -1905,13 +1905,14 @@ void message_router::drain_datagrams() {
     for (std::size_t received = 0; received < max_datagrams_per_tick; ++received) {
         endpoint from;
         const int count = udp_.recv_from(temp, sizeof(temp), from);
-        if (count <= 0) {
+        if (count < 0 && udp_.last_error() == sock_error::would_block) {
             break;
         }
-        const std::size_t len = static_cast<std::size_t>(count);
-        if (len < 1) {
+        // Empty, oversized, or an error left by an earlier send: the next datagram may be fine.
+        if (count <= 0) {
             continue;
         }
+        const std::size_t len = static_cast<std::size_t>(count);
 
         // A sealed datagram is P2P gameplay data, and the key that opens it is the only thing that
         // says who sent it.

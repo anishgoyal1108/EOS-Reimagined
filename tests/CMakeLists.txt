@@ -25,6 +25,7 @@ add_executable(unit_tests
     unit/test_peer_channel.cpp
     unit/test_wire.cpp
     unit/test_socket.cpp
+    unit/test_socket_options.cpp
     unit/test_message_router.cpp
     unit/test_log.cpp
     unit/test_settings.cpp

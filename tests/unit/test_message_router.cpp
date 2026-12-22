@@ -1267,3 +1267,45 @@ TEST_CASE("router startup traces the exact discovery and TCP mesh ports") {
     CHECK(text.find(discovery) != std::string::npos);
     CHECK(text.find(mesh) != std::string::npos);
 }
+
+TEST_CASE("datagrams nobody can use do not hide the advertisement behind them") {
+    REQUIRE(platform::net_init());
+    message_router router;
+    REQUIRE(start_router(router, 56300));
+    platform::socket listener;
+    platform::endpoint mesh;
+    REQUIRE(listener.open_tcp());
+    REQUIRE(listener.bind(platform::endpoint(platform::ip_loopback, 0)));
+    REQUIRE(listener.local_endpoint(mesh));
+    REQUIRE(listener.listen(1));
+
+    net_advertise infos;
+    infos.product_user_id = "zzzz"; // above every derived id, so ours is the one that dials
+    infos.game_id = "test-game";
+    infos.tcp_port = mesh.port;
+    infos.udp_port = 1;
+    byte_writer payload;
+    serialize(payload, infos);
+    net_envelope hint;
+    hint.type_tag = static_cast<u16>(message_type::net_advertise);
+    hint.source_id = infos.product_user_id;
+    hint.game_id = infos.game_id;
+    hint.payload = payload.data();
+    byte_writer writer;
+    serialize(writer, hint);
+    std::vector<u8> datagram(1, 0x01);
+    datagram.insert(datagram.end(), writer.data().begin(), writer.data().end());
+
+    platform::socket stranger;
+    REQUIRE(stranger.open_udp());
+    const platform::endpoint discovery(platform::ip_loopback, router.discovery_port());
+    const std::vector<u8> oversized(8192, 0x01);
+    REQUIRE(stranger.send_to(datagram.data(), 0, discovery) == 0);
+    REQUIRE(stranger.send_to(oversized.data(), oversized.size(), discovery) == 8192);
+    REQUIRE(stranger.send_to(datagram.data(), datagram.size(), discovery) ==
+            static_cast<int>(datagram.size()));
+
+    router.cb_run_frame();
+    CHECK(router.dialing_peer_count() == 1);
+    platform::net_shutdown();
+}

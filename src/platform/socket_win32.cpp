@@ -6,6 +6,9 @@
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <mswsock.h>
+
+#include "common/log.h"
 
 namespace eosr {
 namespace platform {
@@ -36,6 +39,37 @@ static void fill_sockaddr(sockaddr_in& out, const endpoint& addr) {
 
 static endpoint endpoint_of(const sockaddr_in& addr) {
     return endpoint(net_to_host_32(addr.sin_addr.s_addr), net_to_host_16(addr.sin_port));
+}
+
+static void set_buffer_sizes(SOCKET s) {
+    const int wanted = 512 * 1024;
+    const char* value = reinterpret_cast<const char*>(&wanted);
+    if (::setsockopt(s, SOL_SOCKET, SO_RCVBUF, value, sizeof(wanted)) != 0 ||
+        ::setsockopt(s, SOL_SOCKET, SO_SNDBUF, value, sizeof(wanted)) != 0) {
+        log_warn("net: a socket keeps its default buffer size");
+    }
+}
+
+// Small frames must not wait for the acknowledgement of the one before, which can take 200 ms.
+static bool set_tcp_options(SOCKET s) {
+    const int value = 1;
+    if (::setsockopt(s, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&value),
+                     sizeof(value)) != 0) {
+        return false;
+    }
+    set_buffer_sizes(s);
+    return true;
+}
+
+static void set_udp_options(SOCKET s) {
+    set_buffer_sizes(s);
+    // By default a datagram sent to a closed port makes a later receive on this socket fail.
+    BOOL report_closed_ports = FALSE;
+    DWORD returned = 0;
+    if (::WSAIoctl(s, SIO_UDP_CONNRESET, &report_closed_ports, sizeof(report_closed_ports), 0, 0,
+                   &returned, 0, 0) != 0) {
+        log_warn("net: a udp socket still reports closed ports");
+    }
 }
 
 bool net_init() {
@@ -74,6 +108,7 @@ bool socket::open_udp() {
         last_error_ = map_wsa(WSAGetLastError());
         return false;
     }
+    set_udp_options(sock_of(handle_));
     last_error_ = sock_error::none;
     return true;
 }
@@ -82,6 +117,11 @@ bool socket::open_tcp() {
     handle_ = static_cast<native_socket>(::socket(AF_INET, SOCK_STREAM, 0));
     if (!is_open()) {
         last_error_ = map_wsa(WSAGetLastError());
+        return false;
+    }
+    if (!set_tcp_options(sock_of(handle_))) {
+        last_error_ = map_wsa(WSAGetLastError());
+        close();
         return false;
     }
     last_error_ = sock_error::none;
@@ -130,6 +170,11 @@ bool socket::accept(socket& out, endpoint& peer) {
     const SOCKET accepted = ::accept(sock_of(handle_), reinterpret_cast<sockaddr*>(&sa), &len);
     if (accepted == INVALID_SOCKET) {
         last_error_ = map_wsa(WSAGetLastError());
+        return false;
+    }
+    if (!set_tcp_options(accepted)) {
+        last_error_ = map_wsa(WSAGetLastError());
+        ::closesocket(accepted);
         return false;
     }
     out.close();
