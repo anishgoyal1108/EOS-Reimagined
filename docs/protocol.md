@@ -38,8 +38,8 @@ Separate records avoid duplicate JSON keys and make the two meanings of `port` u
 
 After discovery the lower derived Product User ID dials and the higher accepts. A peer seed with a
 port is dialed without discovery and with no expected ID, whichever ID is lower; that dial is
-repeated every two seconds while the peer proved there is not connected. The game's own address ends
-as `own_identity` and is not dialed again.
+repeated every two seconds while the peer proved there is not connected or is silent. The game's own
+address ends as `own_identity` and is not dialed again.
 
 Two connections can therefore exist for a moment, and the lower ID decides which one stays: it adopts
 the first whose key is proved and closes the others. The higher ID adopts a proved connection only
@@ -47,7 +47,15 @@ once a sealed frame has arrived on it, which the lower ID's advertisement on ado
 Every connection begins with standards-exact `Noise_XX_25519_ChaChaPoly_SHA256`. The Noise prologue
 binds the wire version and Product, Sandbox, and Deployment IDs, so a different version or title
 cannot finish the handshake. Both static keys are encrypted during XX and possession of each private
-key is proved. A second live connection for an already-adopted identity is refused.
+key is proved. A second connection for an already-adopted identity is refused while the first is live.
+
+A connection can die without either system noticing, for example when a machine loses power. A peer
+is silent when nothing has arrived from it for ten seconds and nothing waits to be read. The side
+that finds a connected peer silent dials it again, on its advertisement or at its configured address,
+and a new connection that proves the same key replaces the silent one: `peer_disconnected` for the
+old one reaches every listener before `peer_connected` for the new one. A higher ID whose old
+connection is not silent yet holds the new one until the old one ends, falls silent, or is heard from
+again, which refuses the new one. A silent peer nobody can reach leaves after the peer timeout.
 
 Handshake and transport messages use a four-byte big-endian length prefix. After `Split`, each TCP
 envelope is ChaCha20-Poly1305 sealed with the prefix as associated data and a strictly increasing

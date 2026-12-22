@@ -23,12 +23,15 @@ struct peer_events : i_run_network {
     std::vector<std::string> connected;
     std::vector<std::string> disconnected;
     std::vector<std::string> messages;
+    std::string order; // one letter per event: c for connected, d for disconnected
 
     bool on_network_message(const net_envelope& msg) {
         if (msg.type_tag == static_cast<u16>(message_type::peer_connected)) {
             connected.push_back(msg.source_id);
+            order += 'c';
         } else if (msg.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
             disconnected.push_back(msg.source_id);
+            order += 'd';
         } else {
             messages.push_back(msg.source_id);
         }
@@ -102,6 +105,29 @@ inline bool send_hello(instance& from, const std::string& to) {
     message.dest_id = to;
     message.payload = payload.data();
     return from.router.send(message);
+}
+
+// The discovery datagram of a game that answers to `id` and listens on `mesh_port`.
+inline std::vector<u8> advertisement_of(const std::string& id, const std::string& game_id,
+                                        u16 mesh_port) {
+    net_advertise infos;
+    infos.product_user_id = id;
+    infos.game_id = game_id;
+    infos.tcp_port = mesh_port;
+    infos.udp_port = 1;
+    byte_writer payload;
+    serialize(payload, infos);
+    net_envelope hint;
+    hint.type_tag = static_cast<u16>(message_type::net_advertise);
+    hint.source_id = id;
+    hint.game_id = game_id;
+    hint.payload = payload.data();
+    byte_writer writer;
+    serialize(writer, hint);
+    std::vector<u8> datagram;
+    datagram.push_back(0x01);
+    datagram.insert(datagram.end(), writer.data().begin(), writer.data().end());
+    return datagram;
 }
 
 } // namespace test

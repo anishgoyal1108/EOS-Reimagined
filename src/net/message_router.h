@@ -40,6 +40,8 @@ struct net_config {
     // How long a connect may take, and how long its far end then has to prove who it is.
     std::chrono::milliseconds dial_timeout;
     std::chrono::milliseconds handshake_timeout;
+    // How long a peer has to be silent before a new connection that proves its key replaces it.
+    std::chrono::milliseconds replace_after = std::chrono::milliseconds(10000);
 
     net_config();
 };
@@ -221,6 +223,8 @@ private:
         // its datagrams may be sent to -- nobody without the key could have been on the other end.
         platform::endpoint remote;
         std::chrono::steady_clock::time_point started_at;
+        // Set once only an older connection of the same peer keeps this one from being adopted.
+        std::chrono::steady_clock::time_point waiting_since;
     };
 
     // A peer we are dialing. The socket is non-blocking, so the connect is still in flight and we
@@ -288,6 +292,9 @@ private:
     std::string id_of_key(const u8* public_key) const;
     // Are we already on our way to this peer, dialing it or shaking hands with it?
     bool is_connecting_to(const std::string& id) const;
+    // Nothing heard for `replace_after`, and nothing waiting to be read either.
+    bool is_silent(peer& entry) const;
+    bool must_wait_for_older(handshaking_peer& entry) const;
 
     // Bring an authenticated connection into the mesh under the id its key derived. Refuses -- and
     // drops the connection -- when that id is already connected, so a second socket cannot take over

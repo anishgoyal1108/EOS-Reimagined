@@ -1099,12 +1099,13 @@ void message_router::dial_direct_peers() {
     for (std::size_t i = 0; i < direct_peers_.size(); i++) {
         direct_peer& target = direct_peers_[i];
         // Two peers can share one address, so the id proved there says whether it is connected.
-        if (peers_.find(target.proved_id) != peers_.end()) {
+        const std::map<std::string, peer>::iterator known = peers_.find(target.proved_id);
+        if (known != peers_.end() && !is_silent(known->second)) {
             target.failure_recorded = false;
             continue;
         }
         if (target.own_address || now - target.last_attempt < direct_dial_interval ||
-            is_dialing_directly(target.address)) {
+            is_dialing_directly(target.address) || is_connecting_to(target.proved_id)) {
             continue;
         }
         if (dialing_.size() >= max_dialing_peers || handshaking_.size() >= max_handshaking_peers ||
@@ -1293,8 +1294,18 @@ void message_router::drain_handshaking() {
             continue;
         }
 
+        // The peer is alive at the far end of this one, so a silent older connection is dead.
+        const std::map<std::string, peer>::iterator older = peers_.find(proved);
+        if (older != peers_.end() && !peer_drop_pending(proved) && is_silent(older->second)) {
+            drop_peer(proved, true, "replaced");
+        }
+
         // Both may have dialed: the lower id picks one, the higher waits for its first sealed frame.
         if (product_user_id_ > proved && !has_buffered_frame_work(entry.buffer)) {
+            i++;
+            continue;
+        }
+        if (must_wait_for_older(entry)) {
             i++;
             continue;
         }
@@ -1320,10 +1331,7 @@ bool message_router::adopt_peer(const std::string& id, socket connection,
         return false;
     }
     if (peers_.find(id) != peers_.end() || pending_peer_drops_.find(id) != pending_peer_drops_.end()) {
-        // Already connected or still retiring. Refuse a second connection under this id rather than
-        // replacing the live generation or announcing a new one before the old generation's cached
-        // messages and peer_disconnected event finish. The peer's next advertisement can establish
-        // a clean generation after that ordering barrier is gone.
+        // Connected and heard from, or its peer_disconnected has not reached every listener yet.
         net_reason("handshake", id, "duplicate_peer", true, true);
         return false;
     }
@@ -1370,14 +1378,36 @@ bool message_router::adopt_peer(const std::string& id, socket connection,
     return true;
 }
 
+bool message_router::is_silent(peer& entry) const {
+    return std::chrono::steady_clock::now() - entry.last_seen > config_.replace_after &&
+           entry.connection.bytes_available() == 0;
+}
+
+bool message_router::must_wait_for_older(handshaking_peer& entry) const {
+    const std::map<std::string, peer>::const_iterator older = peers_.find(entry.proved_id);
+    const bool leaving = pending_peer_drops_.find(entry.proved_id) != pending_peer_drops_.end();
+    // The lower id refuses a second connection beside a live one; adopt_peer does that.
+    if (!leaving && (older == peers_.end() || product_user_id_ < entry.proved_id)) {
+        return false;
+    }
+    if (entry.waiting_since == std::chrono::steady_clock::time_point()) {
+        entry.waiting_since = std::chrono::steady_clock::now();
+    }
+    // The lower id chose this one, so the older falls silent, unless another game uses the same key.
+    return leaving || older->second.last_seen <= entry.waiting_since;
+}
+
 bool message_router::is_connecting_to(const std::string& id) const {
+    if (id.empty()) {
+        return false;
+    }
     for (std::size_t i = 0; i < dialing_.size(); i++) {
         if (dialing_[i].expected_id == id) {
             return true;
         }
     }
     for (std::size_t i = 0; i < handshaking_.size(); i++) {
-        if (handshaking_[i].expected_id == id) {
+        if (handshaking_[i].expected_id == id || handshaking_[i].proved_id == id) {
             return true;
         }
     }
@@ -1416,12 +1446,13 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
     // An advertisement is a hint about where to look and nothing more. It cannot refresh a peer's
     // liveness -- that rests on frames the peer's key sealed -- and it cannot introduce anyone: all
     // it does is start a handshake that will decide for itself who is there.
-    if (peers_.find(infos.product_user_id) != peers_.end()) {
+    const std::map<std::string, peer>::iterator known = peers_.find(infos.product_user_id);
+    if (known != peers_.end() && !is_silent(known->second)) {
         return;
     }
 
-    // Both peers hear each other. The lower id dials, which saves a second connection.
-    if (product_user_id_ > infos.product_user_id) {
+    // Both hear each other, so only the lower id dials, but a silent peer is dialed by who notices.
+    if (product_user_id_ > infos.product_user_id && known == peers_.end()) {
         return;
     }
     if (is_connecting_to(infos.product_user_id)) {
@@ -1574,7 +1605,9 @@ void message_router::expire_handshaking() {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     std::size_t i = 0;
     while (i < handshaking_.size()) {
-        if (now - handshaking_[i].started_at > config_.handshake_timeout) {
+        const bool waiting =
+            handshaking_[i].waiting_since != std::chrono::steady_clock::time_point();
+        if (!waiting && now - handshaking_[i].started_at > config_.handshake_timeout) {
             record_connect_failure(handshaking_[i].expected_id, handshaking_[i].remote,
                                    handshaking_[i].direct, "timeout");
             handshaking_.erase(handshaking_.begin() + i);
