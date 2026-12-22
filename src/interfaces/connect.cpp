@@ -28,7 +28,8 @@ const callback_type_id cb_logout = 2;
 const callback_type_id cb_query_mappings = 3;
 const callback_type_id cb_login_status_changed = 4;
 const callback_type_id cb_auth_expiration = 5;
-const callback_type_id cb_stub = 6;
+const callback_type_id cb_result_only = 6;
+const callback_type_id cb_create_user = 7;
 
 bool version_ok(i32 version, i32 latest) {
     return version > 0 && version <= latest;
@@ -107,7 +108,11 @@ void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info
 }
 
 sdk_connect::sdk_connect(sdk_settings& settings, callback_manager& callbacks, message_router& network)
-    : settings_(settings), callbacks_(callbacks), network_(network), registered_(false) {
+    : settings_(settings),
+      callbacks_(callbacks),
+      network_(network),
+      device_id_exists_(false),
+      registered_(false) {
 }
 
 sdk_connect::~sdk_connect() {
@@ -141,6 +146,7 @@ void sdk_connect::emu_deinit() {
     local_users_.clear();
     peers_.clear();
     pending_status_changes_.clear();
+    device_id_exists_ = false;
     registered_ = false;
 }
 
@@ -186,21 +192,90 @@ void sdk_connect::login(const EOS_Connect_LoginOptions* options, void* client_da
     // one stable local ProductUserId derived from the profile key and this game's identifiers.
     EOS_ProductUserId self =
         id_registry::instance().get_product_user_id(settings_.product_user_id());
-    const bool was_logged_in = is_logged_in();
-    if (!deliver_login_result(EOS_EResult::EOS_Success, self, client_data, delegate)) {
+    // A completion dropped by callback backpressure must not leave a login the game was never told about.
+    if (deliver_login_result(EOS_EResult::EOS_Success, self, client_data, delegate)) {
+        enter_session(self);
+    }
+}
+
+void sdk_connect::enter_session(EOS_ProductUserId self) {
+    if (is_logged_in()) {
         return;
     }
+    local_users_.push_back(self);
+    status_transition change;
+    change.user = self;
+    change.previous = EOS_ELoginStatus::EOS_LS_NotLoggedIn;
+    change.current = EOS_ELoginStatus::EOS_LS_LoggedIn;
+    pending_status_changes_.push_back(change);
+    log_info("connect: logged in " + settings_.product_user_id());
+}
 
-    if (!was_logged_in) {
-        // Retain the completion before changing the observable login state. Callback backpressure
-        // drops the whole operation instead of leaving a login the game was never told about.
-        local_users_.push_back(self);
-        status_transition change;
-        change.user = self;
-        change.previous = EOS_ELoginStatus::EOS_LS_NotLoggedIn;
-        change.current = EOS_ELoginStatus::EOS_LS_LoggedIn;
-        pending_status_changes_.push_back(change);
-        log_info("connect: logged in " + settings_.product_user_id());
+void sdk_connect::create_device_id(const EOS_Connect_CreateDeviceIdOptions* options,
+                                   void* client_data,
+                                   EOS_Connect_OnCreateDeviceIdCallback delegate) {
+    EOS_EResult code = EOS_EResult::EOS_Success;
+    if (options == 0) {
+        code = EOS_EResult::EOS_InvalidParameters;
+    } else if (!version_ok(options->ApiVersion, EOS_CONNECT_CREATEDEVICEID_API_LATEST)) {
+        code = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (options->DeviceModel == 0) {
+        code = EOS_EResult::EOS_InvalidParameters;
+    } else if (device_id_exists_) {
+        code = EOS_EResult::EOS_DuplicateNotAllowed;
+    }
+    if (queue_result(code, client_data, reinterpret_cast<completion_delegate>(delegate),
+                     sizeof(EOS_Connect_CreateDeviceIdCallbackInfo)) &&
+        code == EOS_EResult::EOS_Success) {
+        device_id_exists_ = true;
+    }
+}
+
+void sdk_connect::delete_device_id(const EOS_Connect_DeleteDeviceIdOptions* options,
+                                   void* client_data,
+                                   EOS_Connect_OnDeleteDeviceIdCallback delegate) {
+    EOS_EResult code = EOS_EResult::EOS_Success;
+    if (options == 0) {
+        code = EOS_EResult::EOS_InvalidParameters;
+    } else if (!version_ok(options->ApiVersion, EOS_CONNECT_DELETEDEVICEID_API_LATEST)) {
+        code = EOS_EResult::EOS_IncompatibleVersion;
+    }
+    if (queue_result(code, client_data, reinterpret_cast<completion_delegate>(delegate),
+                     sizeof(EOS_Connect_DeleteDeviceIdCallbackInfo)) &&
+        code == EOS_EResult::EOS_Success) {
+        device_id_exists_ = false;
+    }
+}
+
+void sdk_connect::create_user(const EOS_Connect_CreateUserOptions* options, void* client_data,
+                              EOS_Connect_OnCreateUserCallback delegate) {
+    if (delegate == 0) {
+        return;
+    }
+    EOS_EResult code = EOS_EResult::EOS_Success;
+    if (options == 0) {
+        code = EOS_EResult::EOS_InvalidParameters;
+    } else if (!version_ok(options->ApiVersion, EOS_CONNECT_CREATEUSER_API_LATEST)) {
+        code = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (options->ContinuanceToken == 0) {
+        code = EOS_EResult::EOS_InvalidParameters;
+    }
+    // The continuance token is not looked at, like the credential of a login.
+    EOS_ProductUserId self =
+        code == EOS_EResult::EOS_Success
+            ? id_registry::instance().get_product_user_id(settings_.product_user_id())
+            : 0;
+
+    std::unique_ptr<frame_result> result(new frame_result());
+    EOS_Connect_CreateUserCallbackInfo* info = static_cast<EOS_Connect_CreateUserCallbackInfo*>(
+        result->create_callback(cb_create_user, sizeof(EOS_Connect_CreateUserCallbackInfo),
+                                reinterpret_cast<completion_delegate>(delegate)));
+    info->ResultCode = code;
+    info->ClientData = client_data;
+    info->LocalUserId = self;
+    result->set_done(true);
+    if (callbacks_.add_callback(this, std::move(result)) && self != 0) {
+        enter_session(self);
     }
 }
 
@@ -530,16 +605,21 @@ void sdk_connect::remove_notify_auth_expiration(EOS_NotificationId id) {
 
 void sdk_connect::queue_stub_result(void* client_data, completion_delegate delegate,
                                     std::size_t info_size) {
+    queue_result(EOS_EResult::EOS_NotImplemented, client_data, delegate, info_size);
+}
+
+bool sdk_connect::queue_result(EOS_EResult code, void* client_data, completion_delegate delegate,
+                               std::size_t info_size) {
     if (delegate == 0) {
-        return;
+        return false;
     }
     std::unique_ptr<frame_result> result(new frame_result());
-    void* payload = result->create_callback(cb_stub, info_size, delegate);
+    void* payload = result->create_callback(cb_result_only, info_size, delegate);
     common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
-    prefix->result_code = EOS_EResult::EOS_NotImplemented;
+    prefix->result_code = code;
     prefix->client_data = client_data;
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    return callbacks_.add_callback(this, std::move(result));
 }
 
 bool sdk_connect::cb_run_frame() {

@@ -231,15 +231,40 @@ EOS_DECLARE_FUNC(void) EOS_Connect_RemoveNotifyAuthExpiration(EOS_HConnect Handl
     }
 }
 
-// --- Deferred: async methods report NotImplemented so a caller never hangs ---
-
 EOS_DECLARE_FUNC(void) EOS_Connect_CreateUser(EOS_HConnect Handle, const EOS_Connect_CreateUserOptions* Options,
                                               void* ClientData, const EOS_Connect_OnCreateUserCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CreateUser",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_CreateUserCallbackInfo));
+    locked_connect connect = checked_connect(Handle);
+    if (connect != 0) {
+        connect->create_user(Options, ClientData, CompletionDelegate);
+    }
 }
+
+EOS_DECLARE_FUNC(void) EOS_Connect_CreateDeviceId(EOS_HConnect Handle, const EOS_Connect_CreateDeviceIdOptions* Options,
+                                                  void* ClientData, const EOS_Connect_OnCreateDeviceIdCallback CompletionDelegate) {
+    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CreateDeviceId",
+                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::call_mode::async);
+    locked_connect connect = checked_connect(Handle);
+    if (connect != 0) {
+        connect->create_device_id(Options, ClientData, CompletionDelegate);
+    }
+}
+
+EOS_DECLARE_FUNC(void) EOS_Connect_DeleteDeviceId(EOS_HConnect Handle, const EOS_Connect_DeleteDeviceIdOptions* Options,
+                                                  void* ClientData, const EOS_Connect_OnDeleteDeviceIdCallback CompletionDelegate) {
+    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_DeleteDeviceId",
+                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::call_mode::async);
+    locked_connect connect = checked_connect(Handle);
+    if (connect != 0) {
+        connect->delete_device_id(Options, ClientData, CompletionDelegate);
+    }
+}
+
+// --- Deferred: async methods report NotImplemented so a caller never hangs ---
 
 EOS_DECLARE_FUNC(void) EOS_Connect_LinkAccount(EOS_HConnect Handle, const EOS_Connect_LinkAccountOptions* Options,
                                                void* ClientData, const EOS_Connect_OnLinkAccountCallback CompletionDelegate) {
@@ -255,22 +280,6 @@ EOS_DECLARE_FUNC(void) EOS_Connect_UnlinkAccount(EOS_HConnect Handle, const EOS_
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
     stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_UnlinkAccountCallbackInfo));
-}
-
-EOS_DECLARE_FUNC(void) EOS_Connect_CreateDeviceId(EOS_HConnect Handle, const EOS_Connect_CreateDeviceIdOptions* Options,
-                                                  void* ClientData, const EOS_Connect_OnCreateDeviceIdCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CreateDeviceId",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_CreateDeviceIdCallbackInfo));
-}
-
-EOS_DECLARE_FUNC(void) EOS_Connect_DeleteDeviceId(EOS_HConnect Handle, const EOS_Connect_DeleteDeviceIdOptions* Options,
-                                                  void* ClientData, const EOS_Connect_OnDeleteDeviceIdCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_DeleteDeviceId",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_DeleteDeviceIdCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_TransferDeviceIdAccount(EOS_HConnect Handle, const EOS_Connect_TransferDeviceIdAccountOptions* Options,

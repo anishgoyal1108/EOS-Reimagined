@@ -49,6 +49,14 @@ public:
     void logout(const EOS_Connect_LogoutOptions* options, void* client_data,
                 EOS_Connect_OnLogoutCallback delegate);
 
+    // The profile key stands for the device, so neither call touches it.
+    void create_device_id(const EOS_Connect_CreateDeviceIdOptions* options, void* client_data,
+                          EOS_Connect_OnCreateDeviceIdCallback delegate);
+    void delete_device_id(const EOS_Connect_DeleteDeviceIdOptions* options, void* client_data,
+                          EOS_Connect_OnDeleteDeviceIdCallback delegate);
+    void create_user(const EOS_Connect_CreateUserOptions* options, void* client_data,
+                     EOS_Connect_OnCreateUserCallback delegate);
+
     i32 logged_in_users_count() const;
     EOS_ProductUserId logged_in_user_by_index(i32 index) const;
     EOS_ELoginStatus login_status(EOS_ProductUserId local_user_id) const;
@@ -129,6 +137,10 @@ private:
     EOS_EResult copy_external_account(EOS_ProductUserId target,
                                       EOS_Connect_ExternalAccountInfo** out) const;
     EOS_EResult mapping_result(const std::vector<EOS_ProductUserId>& targets) const;
+    // Queue a completion whose callback info holds nothing but the result and the client data.
+    bool queue_result(EOS_EResult code, void* client_data, completion_delegate delegate,
+                      std::size_t info_size);
+    void enter_session(EOS_ProductUserId self);
     bool deliver_login_result(EOS_EResult result_code, EOS_ProductUserId user, void* client_data,
                               EOS_Connect_OnLoginCallback delegate);
 
@@ -145,6 +157,7 @@ private:
     std::vector<status_transition> pending_status_changes_;
     // The players of each mapping query that waits for its callback.
     std::map<const frame_result*, std::vector<EOS_ProductUserId> > pending_mapping_queries_;
+    bool device_id_exists_;
     bool registered_;
 };
 

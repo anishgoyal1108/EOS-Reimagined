@@ -112,6 +112,7 @@ add_executable(integration_tests
     integration/main.cpp
     integration/test_bootstrap.cpp
     integration/test_connect_abi.cpp
+    integration/test_connect_identity_abi.cpp
     integration/test_empty_answers.cpp
     integration/test_lobby_abi.cpp
     integration/test_runtime_lifetime.cpp

@@ -35,6 +35,12 @@ Tier A (2020 source `eossdk_connect.*`). The **roster backbone**: owns the local
 ## 6. Async operations
 - **`Login`** (@`0x1800979b0`, 5.7 KB) — establishes local ProductUserId from `Credentials` (device id / external-account seed), inserts `_users[myself]`, advertises. `k_iCallback = EOS_Connect_LoginCallbackInfo`. Immediate-complete (no peer round-trip needed for self).
 - `Logout` (@`0x180099760`), `CreateUser` (@`0x180099dc0`), `LinkAccount` (@`0x18009a3a0`), `UnlinkAccount` (@`0x18009a910`), `CreateDeviceId` (@`0x18009ae80`), `DeleteDeviceId` (@`0x18009b440`), `TransferDeviceIdAccount` (@`0x18009b6a0`).
+- **Device id:** the profile key stands for the device, so `CreateDeviceId` makes no second key. A
+  device id exists from `CreateDeviceId` until `DeleteDeviceId` or the end of the platform; a second
+  create meanwhile is `EOS_DuplicateNotAllowed`. `DeleteDeviceId` never touches the key: the next
+  login is the same player. `Login` does not ask whether a device id was created.
+- **`CreateUser`** signs in the local user, as `Login` does. The continuance token must be there and
+  is not looked at; `Login` always finds the user and never hands one out.
 - **Mapping queries (networked)**: `QueryExternalAccountMappings` (@`0x18009bc10`), `QueryProductUserIdMappings` (@`0x18009c190`) — resolve remote peers, stash `res` in a pending map, reply on `Connect_Infos`.
 - A successful mapping query is a cache-readiness promise: a subsequent matching synchronous
   accessor must not return `EOS_NotFound`. The query looks again when its callback fires: a player

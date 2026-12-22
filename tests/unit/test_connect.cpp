@@ -111,6 +111,26 @@ net_envelope announcement_of(const std::string& peer) {
     return message;
 }
 
+int g_device_count;
+EOS_EResult g_device_result;
+void* g_device_client_data;
+
+template<class Info>
+void EOS_CALL on_device_id(const Info* info) {
+    g_device_count++;
+    g_device_result = info->ResultCode;
+    g_device_client_data = info->ClientData;
+}
+
+login_capture g_created;
+
+void EOS_CALL on_create_user(const EOS_Connect_CreateUserCallbackInfo* info) {
+    g_created.fired = true;
+    g_created.result = info->ResultCode;
+    g_created.user = info->LocalUserId;
+    g_created.client_data = info->ClientData;
+}
+
 // A fixture bundling the engine pieces sdk_connect depends on.
 struct connect_fixture {
     sdk_settings settings;
@@ -123,6 +143,36 @@ struct connect_fixture {
         reset_captures();
     }
     ~connect_fixture() { connect.emu_deinit(); }
+
+    EOS_EResult create_device_id(const EOS_Connect_CreateDeviceIdOptions* options) {
+        g_device_count = 0;
+        connect.create_device_id(options, this, on_device_id);
+        return device_answer();
+    }
+
+    EOS_EResult delete_device_id(const EOS_Connect_DeleteDeviceIdOptions* options) {
+        g_device_count = 0;
+        connect.delete_device_id(options, this, on_device_id);
+        return device_answer();
+    }
+
+    EOS_EResult device_answer() {
+        CHECK(g_device_count == 0);
+        callbacks.tick();
+        CHECK(g_device_count == 1);
+        CHECK((g_device_client_data == this));
+        return g_device_result;
+    }
+
+    login_capture create_user(const EOS_Connect_CreateUserOptions* options) {
+        std::memset(&g_created, 0, sizeof(g_created));
+        connect.create_user(options, this, on_create_user);
+        CHECK_FALSE(g_created.fired);
+        callbacks.tick();
+        CHECK(g_created.fired);
+        CHECK((g_created.client_data == this));
+        return g_created;
+    }
 
     void do_login(void* client_data) {
         EOS_Connect_Credentials credentials;
@@ -163,6 +213,97 @@ TEST_CASE("login derives the stable ProductUserId from settings") {
     EOS_ProductUserId expected =
         id_registry::instance().get_product_user_id(fx.settings.product_user_id());
     CHECK((g_login.user == expected));
+}
+
+TEST_CASE("a device id exists from its creation until it is deleted") {
+    connect_fixture fx;
+    EOS_Connect_CreateDeviceIdOptions create = {};
+    create.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
+    EOS_Connect_DeleteDeviceIdOptions remove = {};
+    remove.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
+
+    CHECK(fx.create_device_id(0) == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_InvalidParameters);
+    const std::string long_model(200, 'm');
+    create.DeviceModel = long_model.c_str();
+    create.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST + 1;
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_IncompatibleVersion);
+    create.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_Success);
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_DuplicateNotAllowed);
+
+    CHECK(fx.delete_device_id(0) == EOS_EResult::EOS_InvalidParameters);
+    remove.ApiVersion = 0;
+    CHECK(fx.delete_device_id(&remove) == EOS_EResult::EOS_IncompatibleVersion);
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_DuplicateNotAllowed);
+    remove.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
+    CHECK(fx.delete_device_id(&remove) == EOS_EResult::EOS_Success);
+    CHECK(fx.delete_device_id(&remove) == EOS_EResult::EOS_Success);
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_Success);
+}
+
+TEST_CASE("deleting the device id leaves the player and the session alone") {
+    connect_fixture fx;
+    const std::string key = fx.settings.profile().export_key();
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = g_login.user;
+
+    EOS_Connect_DeleteDeviceIdOptions remove = {};
+    remove.ApiVersion = EOS_CONNECT_DELETEDEVICEID_API_LATEST;
+    CHECK(fx.delete_device_id(&remove) == EOS_EResult::EOS_Success);
+    CHECK(fx.settings.profile().export_key() == key);
+    CHECK(fx.connect.login_status(self) == EOS_ELoginStatus::EOS_LS_LoggedIn);
+    fx.do_login(0);
+    fx.callbacks.tick();
+    CHECK((g_login.user == self));
+}
+
+TEST_CASE("a device id whose callback was dropped was not created") {
+    connect_fixture fx;
+    EOS_Connect_CreateDeviceIdOptions create = {};
+    create.ApiVersion = EOS_CONNECT_CREATEDEVICEID_API_LATEST;
+    create.DeviceModel = "PC Windows";
+    fx.callbacks.set_retention_limits(
+        0, callback_manager::default_notification_retention_limit());
+    fx.connect.create_device_id(&create, 0, on_device_id);
+    fx.callbacks.set_retention_limits(
+        1, callback_manager::default_notification_retention_limit());
+    CHECK(fx.create_device_id(&create) == EOS_EResult::EOS_Success);
+}
+
+TEST_CASE("creating a user signs in the local user") {
+    connect_fixture fx;
+    fx.connect.add_notify_login_status_changed(0, on_status);
+    EOS_Connect_CreateUserOptions options = {};
+    options.ApiVersion = EOS_CONNECT_CREATEUSER_API_LATEST;
+
+    login_capture got = fx.create_user(0);
+    CHECK(got.result == EOS_EResult::EOS_InvalidParameters);
+    CHECK((got.user == 0));
+    got = fx.create_user(&options);
+    CHECK(got.result == EOS_EResult::EOS_InvalidParameters);
+    CHECK((got.user == 0));
+    int token = 0;
+    options.ContinuanceToken = reinterpret_cast<EOS_ContinuanceToken>(&token);
+    options.ApiVersion = EOS_CONNECT_CREATEUSER_API_LATEST + 1;
+    CHECK(fx.create_user(&options).result == EOS_EResult::EOS_IncompatibleVersion);
+    CHECK(fx.connect.logged_in_users_count() == 0);
+    CHECK(g_status_count == 0);
+
+    options.ApiVersion = EOS_CONNECT_CREATEUSER_API_LATEST;
+    got = fx.create_user(&options);
+    CHECK(got.result == EOS_EResult::EOS_Success);
+    REQUIRE((got.user != 0));
+    CHECK(got.user->id_str == fx.settings.product_user_id());
+    CHECK(fx.connect.login_status(got.user) == EOS_ELoginStatus::EOS_LS_LoggedIn);
+    CHECK(g_status_count == 1);
+    fx.create_user(&options);
+    fx.do_login(0);
+    fx.callbacks.tick();
+    CHECK((g_login.user == got.user));
+    CHECK(fx.connect.logged_in_users_count() == 1);
+    CHECK(g_status_count == 1);
 }
 
 TEST_CASE("a logged-out status is reported for unknown users and before login") {
