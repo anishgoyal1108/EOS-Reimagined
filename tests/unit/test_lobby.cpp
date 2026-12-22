@@ -4198,6 +4198,216 @@ lobby_infos public_score_summary(const std::string& lobby_id, const std::string&
 
 } // namespace
 
+namespace {
+
+void add_host_lobby_attribute(lobby_fixture& fx, const std::string& lobby_id,
+                              EOS_ELobbyAttributeVisibility visibility) {
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    EOS_Lobby_AttributeData value = string_attr("stage", "two");
+    EOS_LobbyModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.Attribute = &value;
+    add.Visibility = visibility;
+    REQUIRE(fx.lobby.modification_add_attribute(modification, &add) == EOS_EResult::EOS_Success);
+    commit_host_modification(fx, modification);
+}
+
+} // namespace
+
+TEST_CASE("a kept details handle follows a joined lobby's members and attributes") {
+    lobby_fixture fx;
+    const std::string lobby_id(32, 'b');
+    const std::string owner_id(32, 'c');
+    const std::string newcomer_id(32, 'd');
+    lobby_infos infos = seed_joined_lobby(fx, lobby_id, owner_id);
+    EOS_HLobbyDetails details = fx.details_for(lobby_id);
+    EOS_LobbyDetails_GetMemberCountOptions members = {};
+    members.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST;
+    REQUIRE(fx.lobby.details_member_count(details, &members) == 2);
+    REQUIRE(fx.lobby.details_attribute_count(details) == 0);
+
+    session_attribute ready;
+    ready.key = "ready";
+    ready.value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_BOOLEAN);
+    ready.as_bool = true;
+    infos.members[0].attributes.push_back(ready);
+    session_attribute stage;
+    stage.key = "stage";
+    stage.value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_INT64);
+    stage.as_int64 = 2;
+    infos.attributes.push_back(stage);
+    lobby_member newcomer;
+    newcomer.user_id = newcomer_id;
+    infos.members.push_back(newcomer);
+    infos.available_slots = 1;
+    inject_lobby_infos(fx, infos, owner_id);
+    fx.callbacks.tick();
+
+    REQUIRE(fx.lobby.details_member_count(details, &members) == 3);
+    EOS_LobbyDetails_GetMemberByIndexOptions by_index = {};
+    by_index.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST;
+    by_index.MemberIndex = 2;
+    CHECK(fx.lobby.details_member_by_index(details, &by_index) ==
+          id_registry::instance().get_product_user_id(newcomer_id));
+
+    EOS_LobbyDetails_CopyMemberInfoOptions member_info = {};
+    member_info.ApiVersion = EOS_LOBBYDETAILS_COPYMEMBERINFO_API_LATEST;
+    member_info.TargetUserId = id_registry::instance().get_product_user_id(newcomer_id);
+    EOS_LobbyDetails_MemberInfo* member = 0;
+    CHECK(fx.lobby.details_copy_member_info(details, &member_info, &member) ==
+          EOS_EResult::EOS_Success);
+    release_lobby_details_member_info(member);
+
+    EOS_LobbyDetails_GetMemberAttributeCountOptions member_attributes = {};
+    member_attributes.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERATTRIBUTECOUNT_API_LATEST;
+    member_attributes.TargetUserId = id_registry::instance().get_product_user_id(owner_id);
+    CHECK(fx.lobby.details_member_attribute_count(details, &member_attributes) == 1);
+
+    EOS_LobbyDetails_CopyAttributeByKeyOptions by_key = {};
+    by_key.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST;
+    by_key.AttrKey = "stage";
+    EOS_Lobby_Attribute* copied = 0;
+    CHECK(fx.lobby.details_attribute_count(details) == 1);
+    REQUIRE(fx.lobby.details_copy_attribute_by_key(details, &by_key, &copied) ==
+            EOS_EResult::EOS_Success);
+    CHECK(copied->Data->Value.AsInt64 == 2);
+    release_lobby_attribute(copied);
+
+    EOS_LobbyDetails_Info* info = 0;
+    REQUIRE(fx.lobby.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+    CHECK(info->AvailableSlots == 1);
+    release_lobby_details_info(info);
+    fx.lobby.details_release(details);
+}
+
+TEST_CASE("a kept details handle follows a promoted owner") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string lobby_id =
+        join_over_fault_transport(host, client, faults, "kept-details-owner");
+    EOS_HLobbyDetails on_host = host.details_for(lobby_id);
+    EOS_HLobbyDetails on_client = client.details_for(lobby_id);
+    EOS_LobbyDetails_GetLobbyOwnerOptions owner = {};
+    owner.ApiVersion = EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST;
+    REQUIRE(host.lobby.details_get_lobby_owner(on_host, &owner) == host.me());
+    REQUIRE(client.lobby.details_get_lobby_owner(on_client, &owner) == host.me());
+
+    EOS_Lobby_PromoteMemberOptions promote = {};
+    promote.ApiVersion = EOS_LOBBY_PROMOTEMEMBER_API_LATEST;
+    promote.LobbyId = lobby_id.c_str();
+    promote.LocalUserId = host.me();
+    promote.TargetUserId = client.me();
+    host.lobby.promote_member(&promote, 0, on_promote);
+    const lobby_fault_transport::ticket handoff =
+        faults.next(message_type::lobby_infos, host.settings.product_user_id(),
+                    client.settings.product_user_id());
+    REQUIRE(handoff != 0);
+    REQUIRE(faults.deliver(handoff));
+    host.callbacks.tick();
+    client.callbacks.tick();
+
+    CHECK(host.lobby.details_get_lobby_owner(on_host, &owner) == client.me());
+    CHECK(client.lobby.details_get_lobby_owner(on_client, &owner) == client.me());
+    host.lobby.details_release(on_host);
+    client.lobby.details_release(on_client);
+}
+
+TEST_CASE("a kept details handle falls back to its copy once the lobby is destroyed") {
+    lobby_fixture fx;
+    const std::string lobby_id = create_joinable_lobby(fx, "kept-details-destroyed");
+    EOS_HLobbyDetails details = fx.details_for(lobby_id);
+    add_host_lobby_attribute(fx, lobby_id, EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC);
+    CHECK(fx.lobby.details_attribute_count(details) == 1);
+    add_host_lobby_attribute(fx, lobby_id, EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE);
+    CHECK(fx.lobby.details_attribute_count(details) == 1);
+
+    EOS_LobbyDetails_CopyAttributeByIndexOptions first = {};
+    first.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYINDEX_API_LATEST;
+    EOS_Lobby_Attribute* copied = 0;
+    REQUIRE(fx.lobby.details_copy_attribute_by_index(details, &first, &copied) ==
+            EOS_EResult::EOS_Success);
+    CHECK(copied->Visibility == EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE);
+    release_lobby_attribute(copied);
+
+    EOS_Lobby_DestroyLobbyOptions destroy = {};
+    destroy.ApiVersion = EOS_LOBBY_DESTROYLOBBY_API_LATEST;
+    destroy.LobbyId = lobby_id.c_str();
+    destroy.LocalUserId = fx.me();
+    fx.lobby.destroy_lobby(&destroy, 0, on_simple);
+    fx.callbacks.tick();
+    REQUIRE(g_simple_result == EOS_EResult::EOS_Success);
+
+    CHECK(fx.lobby.details_attribute_count(details) == 0);
+    EOS_LobbyDetails_Info* info = 0;
+    REQUIRE(fx.lobby.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+    CHECK(std::string(info->LobbyId) == lobby_id);
+    release_lobby_details_info(info);
+    fx.lobby.details_release(details);
+}
+
+TEST_CASE("a kept details handle follows the local player's private attributes") {
+    lobby_fixture fx;
+    const std::string lobby_id = create_joinable_lobby(fx, "kept-details-private-member");
+    EOS_HLobbyDetails details = fx.details_for(lobby_id);
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    EOS_Lobby_AttributeData value = string_attr("token", "secret");
+    EOS_LobbyModification_AddMemberAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDMEMBERATTRIBUTE_API_LATEST;
+    add.Attribute = &value;
+    add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE;
+    REQUIRE(fx.lobby.modification_add_member_attribute(modification, &add) ==
+            EOS_EResult::EOS_Success);
+    commit_host_modification(fx, modification);
+
+    EOS_LobbyDetails_CopyMemberAttributeByKeyOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYKEY_API_LATEST;
+    copy.TargetUserId = fx.me();
+    copy.AttrKey = "token";
+    EOS_Lobby_Attribute* copied = 0;
+    REQUIRE(fx.lobby.details_copy_member_attribute_by_key(details, &copy, &copied) ==
+            EOS_EResult::EOS_Success);
+    CHECK(copied->Visibility == EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE);
+    release_lobby_attribute(copied);
+    fx.lobby.details_release(details);
+}
+
+TEST_CASE("a kept details handle shows a rejoined lobby only once the join is complete") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    const std::string lobby_id =
+        join_over_fault_transport(host, client, faults, "kept-details-rejoin");
+    EOS_HLobbyDetails details = client.details_for(lobby_id);
+
+    EOS_Lobby_LeaveLobbyOptions leave = {};
+    leave.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST;
+    leave.LobbyId = lobby_id.c_str();
+    leave.LocalUserId = client.me();
+    client.lobby.leave_lobby(&leave, 0, on_leave);
+    const lobby_fault_transport::ticket request =
+        faults.next(message_type::lobby_leave, client_id, owner_id);
+    REQUIRE(request != 0);
+    REQUIRE(faults.deliver(request));
+    const lobby_fault_transport::ticket response =
+        faults.next(message_type::lobby_leave_response, owner_id, client_id);
+    REQUIRE(response != 0);
+    REQUIRE(faults.deliver(response));
+    client.callbacks.tick();
+
+    add_host_lobby_attribute(host, lobby_id, EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC);
+    join_by_id_capture joined;
+    REQUIRE(begin_join_awaiting_ack(host, client, faults, lobby_id, joined) != 0);
+    CHECK(client.lobby.details_attribute_count(details) == 0);
+    complete_join_ack(host, client, faults);
+    client.callbacks.tick();
+    REQUIRE(joined.result == EOS_EResult::EOS_Success);
+    CHECK(client.lobby.details_attribute_count(details) == 1);
+    client.lobby.details_release(details);
+}
+
 TEST_CASE("an existing local details handle sees a committed owner member update") {
     lobby_fixture fx;
     const std::string lobby_id = fx.host(
@@ -4329,11 +4539,11 @@ TEST_CASE("an existing local details handle sees a committed owner member update
     fx.lobby.remove_notify(note);
 }
 
-TEST_CASE("a live local details handle cannot cross same-id lobby recreation") {
+TEST_CASE("a kept details handle follows a lobby recreated under its id") {
     lobby_fixture fx;
     const std::string lobby_id = "same-id-live-details";
     create_joinable_lobby(fx, "live-details-first", lobby_id.c_str());
-    EOS_HLobbyDetails stale = fx.details_for(lobby_id);
+    EOS_HLobbyDetails kept = fx.details_for(lobby_id);
 
     EOS_LobbyModification_AddMemberAttributeOptions add = {};
     add.ApiVersion = EOS_LOBBYMODIFICATION_ADDMEMBERATTRIBUTE_API_LATEST;
@@ -4350,7 +4560,7 @@ TEST_CASE("a live local details handle cannot cross same-id lobby recreation") {
     copy.TargetUserId = fx.me();
     copy.AttrKey = "player_count";
     EOS_Lobby_Attribute* copied = 0;
-    REQUIRE(fx.lobby.details_copy_member_attribute_by_key(stale, &copy, &copied) ==
+    REQUIRE(fx.lobby.details_copy_member_attribute_by_key(kept, &copy, &copied) ==
             EOS_EResult::EOS_Success);
     CHECK(std::string(copied->Data->Value.AsUtf8) == "old-membership");
     release_lobby_attribute(copied);
@@ -4373,12 +4583,11 @@ TEST_CASE("a live local details handle cannot cross same-id lobby recreation") {
             EOS_EResult::EOS_Success);
     commit_host_modification(fx, modification);
 
-    // The stale handle's original snapshot had no value. Its old-membership live overlay is gone,
-    // and the epoch guard must prevent it from borrowing the replacement's value.
-    copied = reinterpret_cast<EOS_Lobby_Attribute*>(1);
-    CHECK(fx.lobby.details_copy_member_attribute_by_key(stale, &copy, &copied) ==
-          EOS_EResult::EOS_NotFound);
-    CHECK(copied == 0);
+    copied = 0;
+    REQUIRE(fx.lobby.details_copy_member_attribute_by_key(kept, &copy, &copied) ==
+            EOS_EResult::EOS_Success);
+    CHECK(std::string(copied->Data->Value.AsUtf8) == "new-membership");
+    release_lobby_attribute(copied);
 
     EOS_HLobbyDetails fresh = fx.details_for(lobby_id);
     copied = 0;
@@ -4387,7 +4596,7 @@ TEST_CASE("a live local details handle cannot cross same-id lobby recreation") {
     CHECK(std::string(copied->Data->Value.AsUtf8) == "new-membership");
     release_lobby_attribute(copied);
     fx.lobby.details_release(fresh);
-    fx.lobby.details_release(stale);
+    fx.lobby.details_release(kept);
 }
 
 TEST_CASE("authoritative Lobby publication retries coalesce to the newest snapshot") {

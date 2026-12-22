@@ -327,12 +327,10 @@ private:
         std::vector<session_attribute> private_lobby_attributes;
         std::vector<session_attribute> private_member_attributes;
         std::string local_user;
-        // EOS keeps a directly-copied local details handle coherent with member changes committed
-        // to that same local membership. Search-result handles remain immutable snapshots.
-        u64 local_membership_epoch;
+        std::string live_lobby_id; // empty for search results and UI events, which stay snapshots
         bool by_accept; // copied from a UI event, so JoinLobby tells the host the join was accepted
 
-        details_object() : local_membership_epoch(0), by_accept(false) {}
+        details_object() : by_accept(false) {}
     };
 
     struct pending_join;
@@ -344,10 +342,11 @@ private:
     bool authority_available(const lobby& entry) const;
     lobby_member* find_member(lobby_infos& infos, const std::string& user_id);
     bool is_local_user(EOS_ProductUserId user) const;
-    bool details_member_attribute_view(
-        const details_object& object, const std::string& target,
-        const std::vector<session_attribute>*& public_attributes,
-        const std::vector<session_attribute>*& private_attributes) const;
+    const lobby* details_live_lobby(const details_object& object) const;
+    const lobby_infos* details_infos(void* handle) const;
+    const std::vector<session_attribute>* details_private_lobby_attributes(void* handle) const;
+    const std::vector<session_attribute>* details_private_member_attributes(
+        void* handle, const std::string& target) const;
 
     void send_to(const std::string& peer, message_type type, const byte_writer& payload);
     bool publish_to(const std::string& peer, message_type type, const byte_writer& payload,

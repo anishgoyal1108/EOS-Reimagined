@@ -662,42 +662,38 @@ bool sdk_lobby::is_local_user(EOS_ProductUserId user) const {
            user->id_str == settings_.product_user_id();
 }
 
-bool sdk_lobby::details_member_attribute_view(
-    const details_object& object, const std::string& target,
-    const std::vector<session_attribute>*& public_attributes,
-    const std::vector<session_attribute>*& private_attributes) const {
-    public_attributes = 0;
-    private_attributes = 0;
-    const lobby_member* member = find_member_const(object.infos.members, target);
-    if (member == 0) {
-        return false;
-    }
-    public_attributes = &member->attributes;
-    if (target != object.local_user) {
-        return true;
-    }
-    private_attributes = &object.private_member_attributes;
+const sdk_lobby::lobby* sdk_lobby::details_live_lobby(const details_object& object) const {
+    const lobby* entry = object.live_lobby_id.empty() ? 0 : find_lobby(object.live_lobby_id);
+    return entry != 0 && is_game_visible(*entry) ? entry : 0;
+}
 
-    // A handle copied directly from a local lobby follows only that local user's committed member
-    // record. The membership epoch and incarnation prevent a stale handle from borrowing state
-    // after leave/destroy plus same-id recreation. Search-result handles have epoch zero and keep
-    // their original remote snapshot.
-    if (object.local_membership_epoch == 0 || object.local_user != settings_.product_user_id()) {
-        return true;
+const lobby_infos* sdk_lobby::details_infos(void* handle) const {
+    const details_object* object = details_.find(handle);
+    if (object == 0) {
+        return 0;
     }
-    const lobby* entry = find_lobby(object.infos.lobby_id);
-    if (entry == 0 || !is_game_visible(*entry) ||
-        entry->local_membership_epoch != object.local_membership_epoch ||
-        entry->infos.incarnation != object.infos.incarnation ||
-        entry->local_user != object.local_user) {
-        return true;
+    const lobby* live = details_live_lobby(*object);
+    return live != 0 ? &live->infos : &object->infos;
+}
+
+const std::vector<session_attribute>* sdk_lobby::details_private_lobby_attributes(
+    void* handle) const {
+    const details_object* object = details_.find(handle);
+    if (object == 0) {
+        return 0;
     }
-    const lobby_member* current = find_member_const(entry->infos.members, target);
-    if (current != 0) {
-        public_attributes = &current->attributes;
-        private_attributes = &entry->private_member_attributes;
+    const lobby* live = details_live_lobby(*object);
+    return live != 0 ? &live->private_lobby_attributes : &object->private_lobby_attributes;
+}
+
+const std::vector<session_attribute>* sdk_lobby::details_private_member_attributes(
+    void* handle, const std::string& target) const {
+    const details_object* object = details_.find(handle);
+    if (object == 0 || target != object->local_user) {
+        return 0;
     }
-    return true;
+    const lobby* live = details_live_lobby(*object);
+    return live != 0 ? &live->private_member_attributes : &object->private_member_attributes;
 }
 
 bool sdk_lobby::validate_network_lobby(const lobby_infos& infos, bool search_summary) const {
@@ -3336,7 +3332,7 @@ void sdk_lobby::join_lobby(const EOS_Lobby_JoinLobbyOptions* options, void* clie
                    EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
-    const lobby_infos& target = details->infos;
+    const lobby_infos& target = *details_infos(options->LobbyDetailsHandle);
     if (find_lobby(target.lobby_id) != 0) {
         deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
                    reinterpret_cast<completion_delegate>(delegate), client_data,
@@ -3758,7 +3754,7 @@ EOS_EResult sdk_lobby::copy_lobby_details_handle(
     copy->private_lobby_attributes = entry->private_lobby_attributes;
     copy->private_member_attributes = entry->private_member_attributes;
     copy->local_user = entry->local_user;
-    copy->local_membership_epoch = entry->local_membership_epoch;
+    copy->live_lobby_id = entry->infos.lobby_id;
     *out = reinterpret_cast<EOS_HLobbyDetails>(details_.add(std::move(copy)));
     return EOS_EResult::EOS_Success;
 }
@@ -4300,12 +4296,12 @@ EOS_EResult sdk_lobby::details_copy_info(void* handle,
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_COPYINFO_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    details_object* object = details_.find(handle);
-    if (object == 0 || options == 0) {
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     std::unique_ptr<details_info_holder> holder(new details_info_holder());
-    fill_details_info(*holder, object->infos);
+    fill_details_info(*holder, *infos);
     EOS_LobbyDetails_Info* info = &holder->info;
     {
         std::lock_guard<std::mutex> lock(g_info_mutex);
@@ -4321,11 +4317,11 @@ EOS_ProductUserId sdk_lobby::details_get_lobby_owner(
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_GETLOBBYOWNER_API_LATEST)) {
         return 0;
     }
-    const details_object* object = details_.find(handle);
-    if (object == 0 || object->infos.owner_id.empty()) {
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || infos->owner_id.empty()) {
         return 0;
     }
-    return id_registry::instance().get_product_user_id(object->infos.owner_id);
+    return id_registry::instance().get_product_user_id(infos->owner_id);
 }
 
 u32 sdk_lobby::details_attribute_count(
@@ -4334,10 +4330,10 @@ u32 sdk_lobby::details_attribute_count(
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_GETATTRIBUTECOUNT_API_LATEST)) {
         return 0;
     }
-    const details_object* object = details_.find(handle);
-    return (object != 0)
-               ? static_cast<u32>(object->infos.attributes.size() +
-                                  object->private_lobby_attributes.size())
+    const lobby_infos* infos = details_infos(handle);
+    return (infos != 0)
+               ? static_cast<u32>(infos->attributes.size() +
+                                  details_private_lobby_attributes(handle)->size())
                : 0;
 }
 
@@ -4353,19 +4349,21 @@ EOS_EResult sdk_lobby::details_copy_attribute_by_index(
                     EOS_LOBBYDETAILS_COPYATTRIBUTEBYINDEX_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    details_object* object = details_.find(handle);
-    if (object == 0 || options == 0) {
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    const std::size_t public_count = object->infos.attributes.size();
+    const std::size_t public_count = infos->attributes.size();
     if (options->AttrIndex < public_count) {
-        return emit_attribute(object->infos.attributes[options->AttrIndex], out);
+        return emit_attribute(infos->attributes[options->AttrIndex], out);
     }
     const std::size_t private_index = options->AttrIndex - public_count;
-    if (private_index >= object->private_lobby_attributes.size()) {
+    const std::vector<session_attribute>* private_attributes =
+        details_private_lobby_attributes(handle);
+    if (private_index >= private_attributes->size()) {
         return EOS_EResult::EOS_NotFound;
     }
-    return emit_attribute(object->private_lobby_attributes[private_index], out);
+    return emit_attribute((*private_attributes)[private_index], out);
 }
 
 EOS_EResult sdk_lobby::details_copy_attribute_by_key(
@@ -4379,13 +4377,13 @@ EOS_EResult sdk_lobby::details_copy_attribute_by_key(
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    details_object* object = details_.find(handle);
-    if (object == 0 || options == 0 || options->AttrKey == 0) {
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options == 0 || options->AttrKey == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    const session_attribute* attribute = find_attribute(object->infos.attributes, options->AttrKey);
+    const session_attribute* attribute = find_attribute(infos->attributes, options->AttrKey);
     if (attribute == 0) {
-        attribute = find_attribute(object->private_lobby_attributes, options->AttrKey);
+        attribute = find_attribute(*details_private_lobby_attributes(handle), options->AttrKey);
     }
     if (attribute == 0) {
         return EOS_EResult::EOS_NotFound;
@@ -4399,8 +4397,8 @@ u32 sdk_lobby::details_member_count(void* handle,
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST)) {
         return 0;
     }
-    const details_object* object = details_.find(handle);
-    return (object != 0) ? static_cast<u32>(object->infos.members.size()) : 0;
+    const lobby_infos* infos = details_infos(handle);
+    return (infos != 0) ? static_cast<u32>(infos->members.size()) : 0;
 }
 
 EOS_ProductUserId sdk_lobby::details_member_by_index(
@@ -4409,12 +4407,12 @@ EOS_ProductUserId sdk_lobby::details_member_by_index(
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST)) {
         return 0;
     }
-    const details_object* object = details_.find(handle);
-    if (object == 0 || options->MemberIndex >= object->infos.members.size()) {
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options->MemberIndex >= infos->members.size()) {
         return 0;
     }
     return id_registry::instance().get_product_user_id(
-        object->infos.members[options->MemberIndex].user_id);
+        infos->members[options->MemberIndex].user_id);
 }
 
 EOS_EResult sdk_lobby::details_copy_member_info(
@@ -4428,20 +4426,20 @@ EOS_EResult sdk_lobby::details_copy_member_info(
         !version_ok(options->ApiVersion, EOS_LOBBYDETAILS_COPYMEMBERINFO_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    details_object* object = details_.find(handle);
-    if (object == 0 || options == 0 ||
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options == 0 ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     const std::string target = options->TargetUserId->id_str;
-    for (std::size_t i = 0; i < object->infos.members.size(); i++) {
-        if (object->infos.members[i].user_id != target) {
+    for (std::size_t i = 0; i < infos->members.size(); i++) {
+        if (infos->members[i].user_id != target) {
             continue;
         }
         std::unique_ptr<member_info_holder> holder(new member_info_holder());
         holder->info.ApiVersion = EOS_LOBBYDETAILS_MEMBERINFO_API_LATEST;
         holder->info.UserId = id_registry::instance().get_product_user_id(target);
-        holder->info.Platform = static_cast<EOS_OnlinePlatformType>(object->infos.members[i].platform);
+        holder->info.Platform = static_cast<EOS_OnlinePlatformType>(infos->members[i].platform);
         holder->info.bAllowsCrossplay = EOS_TRUE;
         EOS_LobbyDetails_MemberInfo* info = &holder->info;
         {
@@ -4461,19 +4459,19 @@ u32 sdk_lobby::details_member_attribute_count(
                     EOS_LOBBYDETAILS_GETMEMBERATTRIBUTECOUNT_API_LATEST)) {
         return 0;
     }
-    const details_object* object = details_.find(handle);
-    if (object == 0 ||
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return 0;
     }
     const std::string target = options->TargetUserId->id_str;
-    const std::vector<session_attribute>* public_attributes = 0;
-    const std::vector<session_attribute>* private_attributes = 0;
-    if (!details_member_attribute_view(*object, target, public_attributes,
-                                       private_attributes)) {
+    const lobby_member* member = find_member_const(infos->members, target);
+    if (member == 0) {
         return 0;
     }
-    return static_cast<u32>(public_attributes->size() +
+    const std::vector<session_attribute>* private_attributes =
+        details_private_member_attributes(handle, target);
+    return static_cast<u32>(member->attributes.size() +
                             (private_attributes != 0 ? private_attributes->size() : 0));
 }
 
@@ -4489,21 +4487,21 @@ EOS_EResult sdk_lobby::details_copy_member_attribute_by_index(
                     EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYINDEX_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    details_object* object = details_.find(handle);
-    if (object == 0 || options == 0 ||
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options == 0 ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     const std::string target = options->TargetUserId->id_str;
-    const std::vector<session_attribute>* public_attributes = 0;
-    const std::vector<session_attribute>* private_attributes = 0;
-    if (!details_member_attribute_view(*object, target, public_attributes,
-                                       private_attributes)) {
+    const lobby_member* member = find_member_const(infos->members, target);
+    if (member == 0) {
         return EOS_EResult::EOS_NotFound;
     }
-    const std::size_t public_count = public_attributes->size();
+    const std::vector<session_attribute>* private_attributes =
+        details_private_member_attributes(handle, target);
+    const std::size_t public_count = member->attributes.size();
     if (options->AttrIndex < public_count) {
-        return emit_attribute((*public_attributes)[options->AttrIndex], out);
+        return emit_attribute(member->attributes[options->AttrIndex], out);
     }
     const std::size_t private_index = options->AttrIndex - public_count;
     if (private_attributes == 0 || private_index >= private_attributes->size()) {
@@ -4524,20 +4522,20 @@ EOS_EResult sdk_lobby::details_copy_member_attribute_by_key(
                     EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYKEY_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    details_object* object = details_.find(handle);
-    if (object == 0 || options == 0 ||
+    const lobby_infos* infos = details_infos(handle);
+    if (infos == 0 || options == 0 ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId) ||
         options->AttrKey == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     const std::string target = options->TargetUserId->id_str;
-    const std::vector<session_attribute>* public_attributes = 0;
-    const std::vector<session_attribute>* private_attributes = 0;
-    if (!details_member_attribute_view(*object, target, public_attributes,
-                                       private_attributes)) {
+    const lobby_member* member = find_member_const(infos->members, target);
+    if (member == 0) {
         return EOS_EResult::EOS_NotFound;
     }
-    const session_attribute* attribute = find_attribute(*public_attributes, options->AttrKey);
+    const std::vector<session_attribute>* private_attributes =
+        details_private_member_attributes(handle, target);
+    const session_attribute* attribute = find_attribute(member->attributes, options->AttrKey);
     if (attribute == 0 && private_attributes != 0) {
         attribute = find_attribute(*private_attributes, options->AttrKey);
     }

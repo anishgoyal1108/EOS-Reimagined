@@ -909,9 +909,7 @@ TEST_CASE("the shared library exposes the complete Lobby symbol census and drive
     CHECK(copied_attribute->Visibility == EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC);
     fn_attribute_release(copied_attribute);
 
-    // Exercise the removal wrappers through the DLL, restore public discoverability, and prove a
-    // fresh details snapshot observes only the committed deltas. The original details handle
-    // remains alive below to retain its independent snapshot/lifetime coverage.
+    // The removals cross the DLL; the kept handle and a fresh one both see what was committed.
     EOS_HLobbyModification cleanup_modification = 0;
     REQUIRE(fn_open_modification(lobby, &open_options, &cleanup_modification) ==
             EOS_EResult::EOS_Success);
@@ -953,6 +951,8 @@ TEST_CASE("the shared library exposes the complete Lobby symbol census and drive
     REQUIRE(fn_copy_details(lobby, &details_options, &cleaned_details) ==
             EOS_EResult::EOS_Success);
     REQUIRE((cleaned_details != 0));
+    CHECK(fn_attribute_count(details, &attribute_count_options) == 0);
+    CHECK(fn_member_attribute_count(details, &member_attribute_count_options) == 0);
     CHECK(fn_attribute_count(cleaned_details, &attribute_count_options) == 0);
     CHECK(fn_member_attribute_count(cleaned_details, &member_attribute_count_options) == 0);
     copied_attribute = reinterpret_cast<EOS_Lobby_Attribute*>(1);
