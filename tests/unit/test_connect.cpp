@@ -256,7 +256,10 @@ TEST_CASE("query product user id mappings completes with success") {
     EOS_Connect_QueryProductUserIdMappingsOptions options = {};
     options.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
     options.LocalUserId = self;
+    options.ProductUserIds = &self;
+    options.ProductUserIdCount = 1;
     fx.connect.query_product_user_id_mappings(&options, 0, on_query);
+    CHECK(g_query_count == 0); // all Connect queries complete through Tick
     fx.callbacks.tick();
 
     CHECK(g_query_count == 1);
@@ -268,7 +271,7 @@ TEST_CASE("query product user id mappings completes with success") {
 // EOS_NotFound leaves that PlatformID key null and makes the lobby UI throw every frame.
 TEST_CASE("a successful self mapping query exposes a stable external account") {
     connect_fixture fx;
-    fx.settings.set_username("Anish");
+    fx.settings.set_username("Alice");
     fx.do_login(0);
     fx.callbacks.tick();
 
@@ -298,9 +301,273 @@ TEST_CASE("a successful self mapping query exposes a stable external account") {
     REQUIRE(info != 0);
     CHECK(info->ProductUserId == self);
     CHECK(info->AccountIdType == EOS_EExternalAccountType::EOS_EAT_EPIC);
-    CHECK(std::string(info->AccountId) == self->id_str);
-    CHECK(std::string(info->DisplayName) == "Anish");
+    // The account is derived from the ProductUserId and never repeats it.
+    CHECK(std::string(info->AccountId).size() == 32);
+    CHECK(std::string(info->AccountId) != self->id_str);
+    CHECK(std::string(info->DisplayName) == "Alice");
     release_connect_external_account_info(info);
+}
+
+TEST_CASE("mapping query exposes one owned Epic account for each known product user") {
+    connect_fixture fx;
+    fx.settings.set_username("LocalPlayer");
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+
+    connect_infos peer;
+    peer.product_user_id = "0123456789abcdef0123456789abcdef";
+    peer.display_name = "RemotePlayer";
+    byte_writer writer;
+    serialize(writer, peer);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::connect_response);
+    envelope.source_id = peer.product_user_id;
+    envelope.payload = writer.data();
+    REQUIRE(fx.connect.on_network_message(envelope));
+    EOS_ProductUserId peer_id =
+        id_registry::instance().get_product_user_id(peer.product_user_id);
+
+    EOS_ProductUserId targets[] = { self, peer_id };
+    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.ProductUserIds = targets;
+    query.ProductUserIdCount = 2;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    CHECK(g_query_count == 0);
+
+    EOS_Connect_GetProductUserExternalAccountCountOptions count = {};
+    count.ApiVersion = EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST;
+    count.TargetUserId = self;
+    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
+
+    EOS_Connect_CopyProductUserExternalAccountByIndexOptions by_index = {};
+    by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST;
+    by_index.TargetUserId = self;
+    by_index.ExternalAccountInfoIndex = 0;
+    EOS_Connect_ExternalAccountInfo* before_tick =
+        reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &before_tick) ==
+          EOS_EResult::EOS_NotFound);
+    CHECK((before_tick == 0));
+
+    fx.callbacks.tick();
+    CHECK(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_Success);
+    CHECK(fx.connect.product_user_external_account_count(&count) == 1);
+
+    const std::size_t allocation_baseline =
+        connect_external_account_info_count_for_testing();
+    EOS_Connect_ExternalAccountInfo* local_info = 0;
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &local_info) ==
+          EOS_EResult::EOS_Success);
+    REQUIRE((local_info != 0));
+    CHECK(connect_external_account_info_count_for_testing() == allocation_baseline + 1);
+    CHECK(local_info->ApiVersion == EOS_CONNECT_EXTERNALACCOUNTINFO_API_LATEST);
+    CHECK((local_info->ProductUserId == self));
+    REQUIRE((local_info->DisplayName != 0));
+    CHECK(std::string(local_info->DisplayName) == "LocalPlayer");
+    REQUIRE((local_info->AccountId != 0));
+    const std::string local_account = local_info->AccountId;
+    CHECK(local_account.size() == 32);
+    CHECK(local_account != fx.settings.username());
+    CHECK(local_account != self->id_str);
+    CHECK(local_info->AccountIdType == EOS_EExternalAccountType::EOS_EAT_EPIC);
+    CHECK(local_info->LastLoginTime == EOS_CONNECT_TIME_UNDEFINED);
+    release_connect_external_account_info(local_info);
+    CHECK(connect_external_account_info_count_for_testing() == allocation_baseline);
+
+    // RoR2 enumerates until NotFound. The genuine SDK's settled burst is index 0 success/release,
+    // followed by index 1 NotFound; returning NotFound at index 0 triggers its retry loop.
+    by_index.ExternalAccountInfoIndex = 1;
+    EOS_Connect_ExternalAccountInfo* enumeration_end =
+        reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &enumeration_end) ==
+          EOS_EResult::EOS_NotFound);
+    CHECK((enumeration_end == 0));
+
+    count.TargetUserId = peer_id;
+    CHECK(fx.connect.product_user_external_account_count(&count) == 1);
+    by_index.TargetUserId = peer_id;
+    by_index.ExternalAccountInfoIndex = 0;
+    EOS_Connect_ExternalAccountInfo* peer_info = 0;
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &peer_info) ==
+          EOS_EResult::EOS_Success);
+    REQUIRE((peer_info != 0));
+    REQUIRE((peer_info->AccountId != 0));
+    const std::string peer_account = peer_info->AccountId;
+    CHECK(peer_account.size() == 32);
+    CHECK(peer_account != local_account);
+    CHECK(peer_account != peer.display_name);
+    REQUIRE((peer_info->DisplayName != 0));
+    CHECK(std::string(peer_info->DisplayName) == peer.display_name);
+    release_connect_external_account_info(peer_info);
+
+    EOS_Connect_GetProductUserIdMappingOptions mapping = {};
+    mapping.ApiVersion = EOS_CONNECT_GETPRODUCTUSERIDMAPPING_API_LATEST;
+    mapping.LocalUserId = self;
+    mapping.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    mapping.TargetProductUserId = peer_id;
+    char account_buffer[64] = {};
+    int32_t account_length = 4;
+    CHECK(fx.connect.get_product_user_id_mapping(&mapping, account_buffer, &account_length) ==
+          EOS_EResult::EOS_LimitExceeded);
+    CHECK(account_length == 33);
+    account_length = static_cast<int32_t>(sizeof(account_buffer));
+    CHECK(fx.connect.get_product_user_id_mapping(&mapping, account_buffer, &account_length) ==
+          EOS_EResult::EOS_Success);
+    CHECK(std::string(account_buffer) == peer_account);
+    CHECK(account_length == 33);
+
+    EOS_Connect_CopyProductUserExternalAccountByAccountTypeOptions by_type = {};
+    by_type.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYACCOUNTTYPE_API_LATEST;
+    by_type.TargetUserId = peer_id;
+    by_type.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    EOS_Connect_ExternalAccountInfo* type_info = 0;
+    CHECK(fx.connect.copy_product_user_external_account_by_account_type(&by_type, &type_info) ==
+          EOS_EResult::EOS_Success);
+    REQUIRE((type_info != 0));
+    CHECK(std::string(type_info->AccountId) == peer_account);
+    release_connect_external_account_info(type_info);
+
+    EOS_Connect_CopyProductUserExternalAccountByAccountIdOptions by_id = {};
+    by_id.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYACCOUNTID_API_LATEST;
+    by_id.TargetUserId = peer_id;
+    by_id.AccountId = peer_account.c_str();
+    EOS_Connect_ExternalAccountInfo* id_info = 0;
+    CHECK(fx.connect.copy_product_user_external_account_by_account_id(&by_id, &id_info) ==
+          EOS_EResult::EOS_Success);
+    REQUIRE((id_info != 0));
+    release_connect_external_account_info(id_info);
+
+    EOS_Connect_CopyProductUserInfoOptions user_info_options = {};
+    user_info_options.ApiVersion = EOS_CONNECT_COPYPRODUCTUSERINFO_API_LATEST;
+    user_info_options.TargetUserId = peer_id;
+    EOS_Connect_ExternalAccountInfo* user_info = 0;
+    CHECK(fx.connect.copy_product_user_info(&user_info_options, &user_info) ==
+          EOS_EResult::EOS_Success);
+    REQUIRE((user_info != 0));
+    release_connect_external_account_info(user_info);
+    CHECK(connect_external_account_info_count_for_testing() == allocation_baseline);
+}
+
+TEST_CASE("mapping copies reject invalid unknown and disconnected product users") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+
+    EOS_ProductUserId unknown =
+        id_registry::instance().get_product_user_id("fedcba9876543210fedcba9876543210");
+    EOS_Connect_CopyProductUserExternalAccountByIndexOptions by_index = {};
+    by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST;
+    by_index.TargetUserId = unknown;
+    EOS_Connect_ExternalAccountInfo* out =
+        reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
+          EOS_EResult::EOS_NotFound);
+    CHECK((out == 0));
+
+    by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST + 1;
+    out = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
+          EOS_EResult::EOS_IncompatibleVersion);
+    CHECK((out == 0));
+
+    by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST;
+    by_index.TargetUserId = reinterpret_cast<EOS_ProductUserId>(0xdeadbeef);
+    out = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK((out == 0));
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, 0) ==
+          EOS_EResult::EOS_InvalidParameters);
+
+    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.ProductUserIds = &unknown;
+    query.ProductUserIdCount = 1;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    CHECK(g_query_count == 0);
+    fx.callbacks.tick();
+    CHECK(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_NotFound);
+
+    reset_captures();
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST + 1;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    CHECK(g_query_count == 0);
+    fx.callbacks.tick();
+    CHECK(g_query_result == EOS_EResult::EOS_IncompatibleVersion);
+
+    connect_infos peer;
+    peer.product_user_id = "0123456789abcdef0123456789abcdef";
+    peer.display_name = "DepartingPeer";
+    byte_writer writer;
+    serialize(writer, peer);
+    net_envelope announcement;
+    announcement.type_tag = static_cast<u16>(message_type::connect_response);
+    announcement.source_id = peer.product_user_id;
+    announcement.payload = writer.data();
+    REQUIRE(fx.connect.on_network_message(announcement));
+    EOS_ProductUserId peer_id =
+        id_registry::instance().get_product_user_id(peer.product_user_id);
+
+    reset_captures();
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.ProductUserIds = &peer_id;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    fx.callbacks.tick();
+    REQUIRE(g_query_result == EOS_EResult::EOS_Success);
+    EOS_Connect_GetProductUserExternalAccountCountOptions count = {};
+    count.ApiVersion = EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST;
+    count.TargetUserId = peer_id;
+    CHECK(fx.connect.product_user_external_account_count(&count) == 1);
+
+    net_envelope disconnected;
+    disconnected.type_tag = static_cast<u16>(message_type::peer_disconnected);
+    disconnected.source_id = peer.product_user_id;
+    REQUIRE(fx.connect.on_network_message(disconnected));
+    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
+    by_index.TargetUserId = peer_id;
+    out = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
+    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
+          EOS_EResult::EOS_NotFound);
+    CHECK((out == 0));
+}
+
+TEST_CASE("mapping query backpressure retains neither pending targets nor cache state") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+
+    fx.callbacks.set_retention_limits(
+        1, callback_manager::default_notification_retention_limit());
+    reset_captures();
+    // Occupy the single retained-callback slot without changing login state.
+    fx.connect.login(0, 0, on_login);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+
+    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.ProductUserIds = &self;
+    query.ProductUserIdCount = 1;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    CHECK(g_query_count == 0);
+    CHECK(fx.connect.pending_mapping_query_count_for_testing() == 0);
+
+    EOS_Connect_GetProductUserExternalAccountCountOptions count = {};
+    count.ApiVersion = EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST;
+    count.TargetUserId = self;
+    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
+    fx.callbacks.tick();
+    CHECK(g_query_count == 0); // the dropped query never fires later
+    CHECK(fx.connect.pending_mapping_query_count_for_testing() == 0);
+    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
 }
 
 TEST_CASE("a peer announcement adds the peer to the roster") {
@@ -322,8 +589,8 @@ TEST_CASE("a peer announcement adds the peer to the roster") {
     CHECK(fx.connect.on_network_message(envelope));
     CHECK(fx.connect.known_peer_count() == 1);
 
-    // The authenticated ProductUserId is also the stable account alias on our emulated EPIC
-    // provider. This gives games a non-null cross-peer PlatformID without trusting a payload id.
+    // An authenticated roster entry is not itself a completed mapping query. The copy cache remains
+    // NotFound until QueryProductUserIdMappings settles; the display name is never used as an id.
     EOS_ProductUserId peer_id = id_registry::instance().get_product_user_id(peer.product_user_id);
     EOS_Connect_GetProductUserIdMappingOptions options = {};
     options.ApiVersion = EOS_CONNECT_GETPRODUCTUSERIDMAPPING_API_LATEST;
@@ -333,9 +600,49 @@ TEST_CASE("a peer announcement adds the peer to the roster") {
 
     char buffer[64];
     int32_t length = static_cast<int32_t>(sizeof(buffer));
+    CHECK(fx.connect.get_product_user_id_mapping(&options, buffer, &length) == EOS_EResult::EOS_NotFound);
+
+    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.LocalUserId = options.LocalUserId;
+    query.ProductUserIds = &peer_id;
+    query.ProductUserIdCount = 1;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    fx.callbacks.tick();
+    REQUIRE(g_query_result == EOS_EResult::EOS_Success);
+    length = static_cast<int32_t>(sizeof(buffer));
     REQUIRE(fx.connect.get_product_user_id_mapping(&options, buffer, &length) ==
             EOS_EResult::EOS_Success);
-    CHECK(std::string(buffer) == peer.product_user_id);
+    CHECK(std::string(buffer) != peer.display_name);
+
+    // The reverse lookup answers with the same player, and only for an account it has handed out.
+    EOS_Connect_GetExternalAccountMappingsOptions reverse = {};
+    reverse.ApiVersion = EOS_CONNECT_GETEXTERNALACCOUNTMAPPING_API_LATEST;
+    reverse.LocalUserId = options.LocalUserId;
+    reverse.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    reverse.TargetExternalUserId = buffer;
+    CHECK((fx.connect.external_account_mapping(&reverse) == peer_id));
+    reverse.TargetExternalUserId = "ffffffffffffffffffffffffffffffff";
+    CHECK((fx.connect.external_account_mapping(&reverse) == 0));
+}
+
+TEST_CASE("a peer announcement with trailing bytes is rejected") {
+    connect_fixture fx;
+    connect_infos peer;
+    peer.product_user_id = "0123456789abcdef0123456789abcdef";
+    peer.display_name = "RemotePlayer";
+
+    byte_writer writer;
+    serialize(writer, peer);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::connect_response);
+    envelope.source_id = peer.product_user_id;
+    envelope.payload = writer.data();
+    envelope.payload.push_back(0xa5);
+
+    CHECK(fx.connect.on_network_message(envelope));
+    CHECK_FALSE(fx.connect.is_known_peer(peer.product_user_id));
+    CHECK(fx.connect.known_peer_count() == 0);
 }
 
 TEST_CASE("the roster ignores our own looped-back announcement") {
@@ -416,6 +723,64 @@ TEST_CASE("login rejects malformed credentials without logging in") {
         creds.Type = static_cast<EOS_EExternalCredentialType>(9999);
         expect_rejected(options, &creds);
     }
+}
+
+TEST_CASE("callback backpressure does not transition Connect login or logout state") {
+    connect_fixture fx;
+    fx.callbacks.set_retention_limits(
+        1, callback_manager::default_notification_retention_limit());
+    const EOS_NotificationId note = fx.connect.add_notify_login_status_changed(0, on_status);
+    REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
+
+    // Retain one invalid completion so the valid login is the drop-newest callback.
+    fx.connect.login(0, 0, on_login);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+    fx.do_login(0);
+    EOS_ProductUserId self =
+        id_registry::instance().get_product_user_id(fx.settings.product_user_id());
+    CHECK(fx.connect.logged_in_users_count() == 0);
+    CHECK(fx.connect.login_status(self) == EOS_ELoginStatus::EOS_LS_NotLoggedIn);
+    CHECK(g_status_count == 0);
+    CHECK_FALSE(g_login.fired);
+
+    fx.callbacks.tick();
+    CHECK(g_login.fired); // only the retained invalid request fired
+    CHECK(g_login.result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fx.connect.logged_in_users_count() == 0);
+    CHECK(g_status_count == 0);
+
+    reset_captures();
+    fx.do_login(0);
+    REQUIRE(fx.connect.logged_in_users_count() == 1);
+    fx.callbacks.tick();
+    REQUIRE(g_login.result == EOS_EResult::EOS_Success);
+    REQUIRE(g_status_count == 1);
+    self = fx.connect.logged_in_user_by_index(0);
+
+    // An idempotent second login occupies the slot without changing state. The rejected logout
+    // must not clear the user or enqueue a status notification.
+    fx.do_login(0);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+    EOS_Connect_LogoutOptions logout = {};
+    logout.ApiVersion = EOS_CONNECT_LOGOUT_API_LATEST;
+    logout.LocalUserId = self;
+    fx.connect.logout(&logout, 0, on_logout);
+    CHECK(fx.connect.logged_in_users_count() == 1);
+    CHECK(fx.connect.login_status(self) == EOS_ELoginStatus::EOS_LS_LoggedIn);
+    CHECK(g_status_count == 1);
+    CHECK_FALSE(g_logout.fired);
+
+    fx.callbacks.tick();
+    CHECK_FALSE(g_logout.fired);
+    CHECK(g_status_count == 1);
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+
+    fx.connect.logout(&logout, 0, on_logout);
+    CHECK(fx.connect.logged_in_users_count() == 0);
+    fx.callbacks.tick();
+    CHECK(g_logout.fired);
+    CHECK(g_logout.result == EOS_EResult::EOS_Success);
+    CHECK(g_status_count == 2);
 }
 
 // The roster used to be keyed on the product user id inside the message rather than the one the

@@ -177,6 +177,8 @@ it could not be opened.
 {
   "schema_version": 1,
   "emulator_build": "eosr 0.x (<git-sha>)",
+  "build_configuration": "Release",
+  "compiler": "MSVC 19.x",
   "created_utc": "2026-07-13T00:45:00Z",
   "run_id": "run-20260713T004500Z-48213-a1",
   "instance_label": "alice",
@@ -213,6 +215,7 @@ it could not be opened.
 }
 ```
 
+`emulator_build`, `build_configuration`, and `compiler` identify the exact artifact and toolchain.
 The profile is not loaded yet at startup, so the local identity's pseudonymous fingerprint (§4) is not
 here — it is emitted as a `meta`/`profile` trace record once `EOS_Platform_Create` acquires the
 profile. Seed addresses never enter runtime or trace output; only their count is recorded. Fields the

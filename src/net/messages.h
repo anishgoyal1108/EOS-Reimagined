@@ -8,11 +8,13 @@
 
 namespace eosr {
 
-// Bumped when the envelope or message layout changes in an incompatible way. Version 2 is the
+// Bumped when the envelope or message layout changes in an incompatible way. Version 2 introduced
 // authenticated mesh: a peer runs the Noise handshake before it is anything to us, and every frame
 // after it is sealed. It is pinned into the handshake transcript, so a peer of another version
 // cannot complete one -- there is no downgrade to refuse, only a handshake that does not finish.
-constexpr u8 wire_protocol_version = 2;
+// Version 3 makes Lobby mutation retries idempotent and Lobby state monotonic. Version 4 adds the
+// request-bound Lobby admission acknowledgement used to retire provisional seats safely.
+constexpr u8 wire_protocol_version = 4;
 
 // Largest message body we accept from a peer; a larger declared frame is treated as
 // malformed rather than buffered, so a peer cannot exhaust memory.
@@ -56,6 +58,12 @@ enum class message_type : u16 {
     lobby_leave = 65,
     lobby_member_update = 66,
     lobby_destroy = 67,
+    lobby_join_probe_request = 68,
+    lobby_join_probe_response = 69,
+    lobby_leave_response = 70,
+    lobby_member_update_response = 71,
+    lobby_join_ack = 72,
+    lobby_join_ack_response = 73,
 
     // Discovery and peer lifecycle. net_advertise travels over UDP and is consumed by the
     // router itself; the peer_connected / peer_disconnected envelopes are synthesized by the
@@ -228,6 +236,9 @@ struct presence_request {
 // with its `advertisement` field carrying the lobby's EOS_ELobbyAttributeVisibility.
 struct lobby_member {
     std::string user_id;
+    // The authority assigns a new value whenever this member record changes. It uses the lobby
+    // revision, so a record removed and later re-added cannot be mistaken for the old membership.
+    u64 revision = 0;
     i32 platform = 0;
     std::vector<session_attribute> attributes;
 };
@@ -237,6 +248,12 @@ struct lobby_member {
 // whole thing on any change.
 struct lobby_infos {
     std::string lobby_id;
+    // Random identity of this logical lobby lifetime. Reusing the same caller-supplied LobbyId
+    // creates a new incarnation so delayed snapshots from the prior lifetime cannot win by revision.
+    u64 incarnation = 1;
+    // Increased by the authority for every accepted state transition. A receiver never installs a
+    // snapshot at or below the revision it already has.
+    u64 revision = 0;
     std::string owner_id; // the host's ProductUserId
     std::string bucket_id;
     i32 permission_level = 0; // EOS_ELobbyPermissionLevel
@@ -246,6 +263,7 @@ struct lobby_infos {
     bool allow_host_migration = false;
     bool allow_join_by_id = false;
     bool rtc_enabled = false;
+    bool presence_enabled = false;
     std::vector<session_attribute> attributes;
     std::vector<lobby_member> members;
 };
@@ -269,22 +287,81 @@ struct lobby_search_response {
 // `by_id` is set when the request came from JoinLobbyById, which the host only honours if the lobby
 // enabled join-by-id.
 struct lobby_join_request {
+    // Stable across retries. The authority caches the first verdict for (source, request_id), so a
+    // lost response cannot consume a second seat or emit a second JOINED notification.
+    u64 request_id = 0;
     std::string lobby_id;
+    u64 incarnation = 1;
     bool by_id = false;
     lobby_member member;
 };
 
-// The host's verdict on a join, sent to the joiner. `reason` is an EOS_EResult.
+// The host's verdict on a join, sent to the joiner. A success contains the exact authoritative
+// snapshot produced by that mutation, removing response/state reordering ambiguity.
 struct lobby_join_response {
+    u64 request_id = 0;
     std::string lobby_id;
     std::string player_id;
     i32 reason = 0;
+    bool has_infos = false;
+    lobby_infos infos;
 };
 
-// A member telling the host it is leaving, or updating its own member attributes.
-struct lobby_member_update {
+// JoinLobbyById first asks every connected peer a non-mutating eligibility question. Only after all
+// answers (or the probe deadline) does it choose the lexicographically first successful authority
+// and send that one peer the mutating join request. This makes duplicate explicit LobbyIds safe.
+struct lobby_join_probe_request {
+    u64 request_id = 0;
     std::string lobby_id;
     lobby_member member;
+};
+
+struct lobby_join_probe_response {
+    u64 request_id = 0;
+    u64 incarnation = 1;
+    i32 reason = 0;
+};
+
+// The joiner confirms that it installed the exact successful admission. Until this arrives the
+// authority treats the new seat as provisional and revokes it after a bounded lease.
+struct lobby_join_ack {
+    u64 request_id = 0;
+    std::string lobby_id;
+    u64 incarnation = 1;
+};
+
+// A member telling the host it is leaving. Both revisions identify the exact membership the
+// caller observed; the per-member revision is what prevents a delayed leave from removing a later
+// rejoin of the same ProductUserId.
+struct lobby_leave_request {
+    u64 request_id = 0;
+    std::string lobby_id;
+    u64 incarnation = 1;
+    u64 expected_lobby_revision = 0;
+    u64 expected_member_revision = 0;
+};
+
+// A member proposing a replacement for its own member record. `member.revision` is the expected
+// current member revision. The host authenticates the source, then either advances it or returns
+// the current authoritative snapshot without applying stale bytes.
+struct lobby_member_update {
+    u64 request_id = 0;
+    std::string lobby_id;
+    u64 incarnation = 1;
+    u64 expected_lobby_revision = 0;
+    lobby_member member;
+};
+
+// Common response shape for leave and member-update requests. Update success always carries the
+// exact accepted snapshot. A stale request may also carry the current snapshot so the caller can
+// converge before attempting another mutation.
+struct lobby_mutation_response {
+    u64 request_id = 0;
+    std::string lobby_id;
+    std::string player_id;
+    i32 reason = 0;
+    bool has_infos = false;
+    lobby_infos infos;
 };
 
 // The host telling a member the lobby is gone for it. `reason` is an EOS_ELobbyMemberStatus so the
@@ -292,6 +369,8 @@ struct lobby_member_update {
 // defaults to a kick because that is the targeted case, and a full teardown sets it explicitly.
 struct lobby_destroy {
     std::string lobby_id;
+    u64 incarnation = 1;
+    u64 revision = 0;
     i32 reason = 3;
 };
 

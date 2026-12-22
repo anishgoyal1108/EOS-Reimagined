@@ -6,6 +6,7 @@
 #include "core/trace_event.h"
 #include "core/tracer.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "common/byte_buffer.h"
@@ -85,10 +86,70 @@ const std::chrono::milliseconds peer_timeout(10000);
 const std::chrono::milliseconds dial_timeout(5000);
 const std::chrono::milliseconds handshake_timeout(5000);
 
-// A peer that will not take its bytes eventually has to go: if it lets this much pile up it is not
-// keeping up with us, and buffering more would only postpone the same conclusion while growing
-// without bound.
+// Hard bounds keep a silent peer, handshake flood, or busy local producer from turning one game
+// tick into unbounded work or process memory growth.
 const std::size_t max_outbox_bytes = 4 * 1024 * 1024;
+const std::size_t max_handshake_outbox_bytes = 64 * 1024;
+const std::size_t max_aggregate_outbox_bytes = 16 * 1024 * 1024;
+const std::size_t max_self_outbox_bytes = static_cast<std::size_t>(max_message_size) +
+                                          frame_prefix_len;
+const std::size_t max_live_peers = 64;
+const std::size_t max_handshaking_peers = 32;
+const std::size_t max_dialing_peers = 64;
+const std::size_t max_stream_bytes_per_tick = 256 * 1024;
+const std::size_t max_stream_frames_per_tick = 1024;
+const std::size_t max_stream_reads_per_tick = 256;
+const std::size_t max_output_bytes_per_flush = 256 * 1024;
+const std::size_t max_output_sends_per_flush = 64;
+const std::size_t max_datagrams_per_tick = 256;
+const std::size_t max_accepts_per_tick = 64;
+const std::size_t max_peer_id_length = 128;
+const std::size_t max_discovery_ports = 64;
+const std::size_t max_discovery_targets = 64;
+
+struct active_listener_call {
+    const message_router* router;
+    const void* registration;
+};
+
+thread_local std::vector<active_listener_call> active_listener_calls;
+
+class listener_call_scope {
+public:
+    listener_call_scope(const message_router* router, const void* registration) {
+        active_listener_call call;
+        call.router = router;
+        call.registration = registration;
+        active_listener_calls.push_back(call);
+    }
+
+    ~listener_call_scope() {
+        active_listener_calls.pop_back();
+    }
+
+private:
+    listener_call_scope(const listener_call_scope&);
+    listener_call_scope& operator=(const listener_call_scope&);
+};
+
+bool peer_id_is_valid(const std::string& id) {
+    if (id.empty() || id.size() > max_peer_id_length) {
+        return false;
+    }
+    for (std::size_t i = 0; i < id.size(); ++i) {
+        const unsigned char value = static_cast<unsigned char>(id[i]);
+        if (value < 0x21 || value > 0x7e) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool is_wire_transport_control(u16 type_tag) {
+    return type_tag == static_cast<u16>(message_type::net_advertise) ||
+           type_tag == static_cast<u16>(message_type::peer_connected) ||
+           type_tag == static_cast<u16>(message_type::peer_disconnected);
+}
 
 void write_be32(u8 out[4], u32 value) {
     out[0] = static_cast<u8>((value >> 24) & 0xff);
@@ -125,12 +186,13 @@ net_config::net_config()
 
 message_router::message_router()
     : have_profile_(false), discovery_port_(0), mesh_port_(0), datagrams_sent_(0),
-      datagrams_received_(0), running_(false) {
+      datagrams_received_(0), run_epoch_(0), draining_peers_(false), running_(false) {
     std::memset(static_priv_, 0, sizeof(static_priv_));
     std::memset(static_pub_, 0, sizeof(static_pub_));
 }
 
 message_router::~message_router() {
+    retire_all_listeners();
     stop();
     secure_wipe(static_priv_, sizeof(static_priv_));
 }
@@ -235,7 +297,7 @@ bool message_router::open_self_pipe() {
     if (!listener.accept(self_recv_, peer_addr)) {
         return false;
     }
-    return self_recv_.set_nonblocking(true);
+    return self_send_.set_nonblocking(true) && self_recv_.set_nonblocking(true);
 }
 
 bool message_router::start() {
@@ -250,6 +312,14 @@ bool message_router::start() {
     if (!have_profile_) {
         net_reason("listen", std::string(), "no_profile", false, true);
         log_error("net: no profile key, so no peer could be authenticated; the mesh stays down");
+        return false;
+    }
+    if (config_.discovery_port_first > config_.discovery_port_last ||
+        static_cast<u32>(config_.discovery_port_last) -
+                    static_cast<u32>(config_.discovery_port_first) + 1u >
+                max_discovery_ports ||
+        config_.broadcast_addresses.size() > max_discovery_targets) {
+        net_reason("listen", std::string(), "invalid_config", false, true);
         return false;
     }
     if (!open_discovery()) {
@@ -282,17 +352,27 @@ bool message_router::start() {
         fields.push_back(make_field(field_id::port_last, tv_uint(config_.discovery_port_last)));
         fields.push_back(make_field(field_id::count, tv_uint(config_.peer_seed_addresses.size())));
         net_record("listen", fields);
+
+        // `port` is intentionally a single-valued schema field. Keep the ephemeral TCP endpoint in
+        // its own unambiguous startup record rather than overloading a range/count field or emitting
+        // a duplicate key that the privacy-safe serializer would discard.
+        std::vector<trace_field> mesh_fields;
+        mesh_fields.push_back(make_field(field_id::port, tv_uint(mesh_port_)));
+        net_record("mesh_listen", mesh_fields);
     }
     return true;
 }
 
 void message_router::stop() {
+    ++run_epoch_;
     // Every socket goes, including the connections still proving who they are and the ones we are
     // still dialing: leaving those open would let a stale frame arrive after a restart, and would
     // hold their descriptors for the life of the process.
+    pending_peer_drops_.clear();
+    cached_peer_messages_.clear();
     const std::vector<std::string> connected = peer_ids();
     for (std::size_t i = 0; i < connected.size(); i++) {
-        drop_peer(connected[i], false, "local_shutdown");
+        retire_peer(connected[i], false, "local_shutdown");
     }
     handshaking_.clear();
     dialing_.clear();
@@ -301,8 +381,10 @@ void message_router::stop() {
     mesh_.close();
     udp_.close();
     self_buffer_.clear();
+    self_outbox_.clear();
     mesh_port_ = 0;
     discovery_port_ = 0;
+    draining_peers_ = false;
     running_ = false;
 }
 
@@ -310,28 +392,80 @@ void message_router::register_listener(message_type type, i_run_network* listene
     if (listener == 0) {
         return;
     }
-    std::vector<i_run_network*>& bucket = listeners_[type];
+    std::lock_guard<std::mutex> lock(listeners_mutex_);
+    std::vector<listener_registration_ptr>& bucket = listeners_[type];
     for (std::size_t i = 0; i < bucket.size(); i++) {
-        if (bucket[i] == listener) {
+        if (!bucket[i]->retired && bucket[i]->listener == listener) {
             return;
         }
     }
-    bucket.push_back(listener);
+    bucket.push_back(listener_registration_ptr(new listener_registration(type, listener)));
 }
 
 void message_router::unregister_listener(message_type type, i_run_network* listener) {
-    std::map<message_type, std::vector<i_run_network*>>::iterator found = listeners_.find(type);
+    std::unique_lock<std::mutex> lock(listeners_mutex_);
+    std::map<message_type, std::vector<listener_registration_ptr> >::iterator found =
+        listeners_.find(type);
     if (found == listeners_.end()) {
         return;
     }
-    std::vector<i_run_network*>& bucket = found->second;
+    std::vector<listener_registration_ptr>& bucket = found->second;
     for (std::size_t i = 0; i < bucket.size(); i++) {
-        if (bucket[i] == listener) {
+        if (!bucket[i]->retired && bucket[i]->listener == listener) {
+            listener_registration_ptr registration = bucket[i];
+            registration->retired = true;
             bucket.erase(bucket.begin() + i);
             if (bucket.empty()) {
                 listeners_.erase(found);
             }
+            const std::size_t calls_here = active_listener_calls_here(registration);
+            while (registration->active_calls > calls_here) {
+                registration->idle.wait(lock);
+            }
             return;
+        }
+    }
+}
+
+std::size_t message_router::active_listener_calls_here(
+    const listener_registration_ptr& registration) const {
+    std::size_t count = 0;
+    for (std::size_t i = active_listener_calls.size(); i > 0; --i) {
+        const active_listener_call& call = active_listener_calls[i - 1];
+        if (call.router == this && call.registration == registration.get()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void message_router::finish_listener_call(
+    const listener_registration_ptr& registration) {
+    std::lock_guard<std::mutex> lock(listeners_mutex_);
+    if (registration->active_calls != 0) {
+        --registration->active_calls;
+        // A reentrant unregister waits only for calls on *other* threads, so its target may be the
+        // number of callbacks active on this thread rather than zero. Wake on every decrement.
+        registration->idle.notify_all();
+    }
+}
+
+void message_router::retire_all_listeners() {
+    std::vector<listener_registration_ptr> registrations;
+    std::unique_lock<std::mutex> lock(listeners_mutex_);
+    std::map<message_type, std::vector<listener_registration_ptr> >::iterator bucket =
+        listeners_.begin();
+    for (; bucket != listeners_.end(); ++bucket) {
+        for (std::size_t i = 0; i < bucket->second.size(); ++i) {
+            bucket->second[i]->retired = true;
+            registrations.push_back(bucket->second[i]);
+        }
+    }
+    listeners_.clear();
+    for (std::size_t i = 0; i < registrations.size(); ++i) {
+        const std::size_t calls_here = active_listener_calls_here(registrations[i]);
+        while (registrations[i]->active_calls > calls_here) {
+            registrations[i]->idle.wait(lock);
         }
     }
 }
@@ -351,19 +485,49 @@ std::string message_router::peer_epic_id(const std::string& peer_id) const {
 }
 
 std::size_t message_router::pending_output_bytes() const {
-    std::size_t total = 0;
+    std::size_t total = self_outbox_.size();
     std::map<std::string, peer>::const_iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
         total += it->second.outbox.size();
     }
+    for (std::size_t i = 0; i < handshaking_.size(); ++i) {
+        total += handshaking_[i].outbox.size();
+    }
     return total;
 }
 
+std::size_t message_router::peer_capacity() {
+    return max_live_peers;
+}
+
+std::size_t message_router::handshaking_peer_capacity() {
+    return max_handshaking_peers;
+}
+
+std::size_t message_router::dialing_peer_capacity() {
+    return max_dialing_peers;
+}
+
+std::size_t message_router::aggregate_output_capacity() {
+    return max_aggregate_outbox_bytes;
+}
+
+std::size_t message_router::stream_frame_capacity_per_tick() {
+    return max_stream_frames_per_tick;
+}
+
 bool message_router::flush_outbox(socket& connection, std::vector<u8>& outbox) {
-    while (!outbox.empty()) {
-        const int count = connection.send(outbox.data(), outbox.size());
+    std::size_t sent = 0;
+    std::size_t calls = 0;
+    while (!outbox.empty() && sent < max_output_bytes_per_flush &&
+           calls < max_output_sends_per_flush) {
+        const std::size_t offered =
+            std::min(outbox.size(), max_output_bytes_per_flush - sent);
+        const int count = connection.send(outbox.data(), offered);
+        ++calls;
         if (count > 0) {
             outbox.erase(outbox.begin(), outbox.begin() + count);
+            sent += static_cast<std::size_t>(count);
             continue;
         }
         // The kernel buffer is full. That is the peer reading slower than we are writing, not a
@@ -376,12 +540,23 @@ bool message_router::flush_outbox(socket& connection, std::vector<u8>& outbox) {
     return true;
 }
 
-bool message_router::queue_and_flush(peer& entry, const std::vector<u8>& framed) {
-    if (entry.outbox.size() + framed.size() > max_outbox_bytes) {
+bool message_router::can_queue_output(std::size_t current, std::size_t added,
+                                      std::size_t per_connection_limit) const {
+    if (added > per_connection_limit || current > per_connection_limit - added ||
+        added > max_aggregate_outbox_bytes) {
         return false;
     }
+    const std::size_t total = pending_output_bytes();
+    return total <= max_aggregate_outbox_bytes - added;
+}
+
+message_router::queue_result message_router::queue_and_flush(
+    peer& entry, const std::vector<u8>& framed) {
+    if (!can_queue_output(entry.outbox.size(), framed.size(), max_outbox_bytes)) {
+        return queue_rejected;
+    }
     entry.outbox.insert(entry.outbox.end(), framed.begin(), framed.end());
-    return flush_outbox(entry.connection, entry.outbox);
+    return flush_outbox(entry.connection, entry.outbox) ? queue_ok : queue_socket_failed;
 }
 
 bool message_router::seal_frame(peer_channel& channel, const std::vector<u8>& plain,
@@ -406,67 +581,137 @@ bool message_router::seal_frame(peer_channel& channel, const std::vector<u8>& pl
 }
 
 bool message_router::send(const net_envelope& msg) {
-    if (!running_) {
+    if (!running_ && !test_outbound_transport_) {
         return false;
     }
     byte_writer writer;
     serialize(writer, msg);
     const std::vector<u8>& plain = writer.data();
+    if (plain.size() > static_cast<std::size_t>(max_message_size) - aead_tag_len) {
+        return false;
+    }
+    if (test_outbound_transport_) {
+        return test_outbound_transport_(msg, plain);
+    }
+    const std::size_t framed_size = frame_prefix_len + plain.size() + aead_tag_len;
 
     if (!msg.dest_id.empty()) {
         std::map<std::string, peer>::iterator it = peers_.find(msg.dest_id);
-        if (it == peers_.end()) {
+        if (it == peers_.end() || peer_drop_pending(msg.dest_id)) {
+            return false;
+        }
+        // Capacity is checked before sealing. Sealing advances the authenticated stream counter;
+        // rejecting those bytes afterwards would leave the peer waiting for a nonce we skipped.
+        if (!can_queue_output(it->second.outbox.size(), framed_size, max_outbox_bytes)) {
             return false;
         }
         std::vector<u8> framed;
-        if (!seal_frame(*it->second.channel, plain, framed) ||
-            !queue_and_flush(it->second, framed)) {
-            // The connection is broken, or its counter is spent; either way it cannot carry another
-            // frame. Drop it so the interfaces learn the peer left.
+        if (!seal_frame(*it->second.channel, plain, framed)) {
+            drop_peer(msg.dest_id, true, "seal_failed");
+            return false;
+        }
+        const queue_result queued = queue_and_flush(it->second, framed);
+        if (queued == queue_socket_failed) {
             drop_peer(msg.dest_id, true, "send_failed");
             return false;
         }
-        return true;
+        return queued == queue_ok;
     }
 
     // A broadcast reaches every peer in the mesh, but each gets its own sealed copy: they hold
     // different keys and their own counters, so one set of bytes could not open at two of them. We
-    // collect the dead ones and drop them after the loop so the traversal cannot be invalidated
-    // underneath us.
+    // admit capacity for the entire fan-out before sealing any copy. A capacity rejection therefore
+    // cannot advance only some channels or leave an authoritative state broadcast half-delivered.
+    // We collect genuinely dead peers and drop them after the loop so traversal is not invalidated.
+    std::size_t recipients = 0;
+    std::map<std::string, peer>::const_iterator active = peers_.begin();
+    for (; active != peers_.end(); ++active) {
+        if (!peer_drop_pending(active->first)) {
+            ++recipients;
+        }
+    }
+    const std::size_t retained = pending_output_bytes();
+    if (recipients != 0 &&
+        (retained > max_aggregate_outbox_bytes || framed_size > max_aggregate_outbox_bytes ||
+         recipients > (max_aggregate_outbox_bytes - retained) / framed_size)) {
+        return false;
+    }
+    std::map<std::string, peer>::const_iterator capacity = peers_.begin();
+    for (; capacity != peers_.end(); ++capacity) {
+        if (peer_drop_pending(capacity->first)) {
+            continue;
+        }
+        if (framed_size > max_outbox_bytes ||
+            capacity->second.outbox.size() > max_outbox_bytes - framed_size) {
+            return false;
+        }
+    }
+
     std::vector<std::string> dead;
+    std::vector<const char*> dead_reasons;
+    bool accepted_by_all = true;
     std::map<std::string, peer>::iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
+        if (peer_drop_pending(it->first)) {
+            continue;
+        }
+        if (!can_queue_output(it->second.outbox.size(), framed_size, max_outbox_bytes)) {
+            accepted_by_all = false;
+            continue;
+        }
         std::vector<u8> framed;
-        if (!seal_frame(*it->second.channel, plain, framed) ||
-            !queue_and_flush(it->second, framed)) {
+        if (!seal_frame(*it->second.channel, plain, framed)) {
             dead.push_back(it->first);
+            dead_reasons.push_back("seal_failed");
+            accepted_by_all = false;
+            continue;
+        }
+        const queue_result queued = queue_and_flush(it->second, framed);
+        if (queued == queue_socket_failed) {
+            dead.push_back(it->first);
+            dead_reasons.push_back("send_failed");
+            accepted_by_all = false;
+        } else if (queued == queue_rejected) {
+            accepted_by_all = false;
         }
     }
     for (std::size_t i = 0; i < dead.size(); i++) {
-        drop_peer(dead[i], true, "send_failed");
+        drop_peer(dead[i], true, dead_reasons[i]);
     }
-    return true;
+    return accepted_by_all;
+}
+
+void message_router::disconnect_peer_for_backpressure(const std::string& peer_id) {
+    drop_peer(peer_id, true, "lobby_publication_backpressure");
 }
 
 bool message_router::send_to_self(const net_envelope& msg) {
     // The self-pipe is our own loopback, not a peer: there is nobody to authenticate to and nothing
     // to hide from, so it stays in the clear and simply reuses the dispatch path.
-    byte_writer writer;
-    serialize(writer, msg);
-    const std::vector<u8> framed = frame_message(writer.data());
-    std::size_t sent = 0;
-    while (sent < framed.size()) {
-        const int count = self_send_.send(framed.data() + sent, framed.size() - sent);
-        if (count > 0) {
-            sent += static_cast<std::size_t>(count);
-            continue;
-        }
-        if (count < 0 && self_send_.last_error() == sock_error::would_block) {
-            continue; // the loopback pair drains immediately; keep offering the rest
-        }
+    if (!running_ || is_wire_transport_control(msg.type_tag)) {
         return false;
     }
+    net_envelope outgoing = msg;
+    outgoing.source_id = product_user_id_;
+    outgoing.game_id = game_id_;
+    if (!outgoing.dest_id.empty() && outgoing.dest_id != product_user_id_) {
+        return false;
+    }
+    byte_writer writer;
+    serialize(writer, outgoing);
+    if (writer.data().size() > max_message_size) {
+        return false;
+    }
+    const std::vector<u8> framed = frame_message(writer.data());
+    if (!can_queue_output(self_outbox_.size(), framed.size(), max_self_outbox_bytes)) {
+        return false;
+    }
+    self_outbox_.insert(self_outbox_.end(), framed.begin(), framed.end());
     return true;
+}
+
+bool message_router::flush_self_outbox() {
+    return flush_outbox(self_send_, self_outbox_);
 }
 
 // The message that says who we are, where our mesh listens, and where our datagrams should be sent.
@@ -487,10 +732,27 @@ net_envelope message_router::self_advertisement() const {
     return envelope;
 }
 
-void message_router::announce_to(const std::string& id) {
+message_router::queue_result message_router::announce_to(const std::string& id) {
+    std::map<std::string, peer>::iterator entry = peers_.find(id);
+    if (entry == peers_.end() || !entry->second.channel) {
+        return queue_socket_failed;
+    }
     net_envelope hello = self_advertisement();
     hello.dest_id = id;
-    send(hello);
+    byte_writer writer;
+    serialize(writer, hello);
+    if (writer.data().size() > static_cast<std::size_t>(max_message_size) - aead_tag_len) {
+        return queue_rejected;
+    }
+    const std::size_t framed_size = frame_prefix_len + writer.data().size() + aead_tag_len;
+    if (!can_queue_output(entry->second.outbox.size(), framed_size, max_outbox_bytes)) {
+        return queue_rejected;
+    }
+    std::vector<u8> framed;
+    if (!seal_frame(*entry->second.channel, writer.data(), framed)) {
+        return queue_socket_failed;
+    }
+    return queue_and_flush(entry->second, framed);
 }
 
 void message_router::advertise() {
@@ -512,6 +774,18 @@ void message_router::advertise() {
     std::vector<u32> targets = config_.broadcast_addresses;
     if (targets.empty()) {
         targets = broadcast_addresses();
+        // Adapter enumeration can fail or return enough interfaces to hit the target cap. Keep
+        // loopback first so same-PC discovery remains guaranteed in both cases.
+        const std::vector<u32>::iterator loopback =
+            std::find(targets.begin(), targets.end(), platform::ip_loopback);
+        if (loopback != targets.end()) {
+            targets.erase(loopback);
+        }
+        targets.insert(targets.begin(), platform::ip_loopback);
+    }
+    // The cap applies before the seeds join, so many adapters cannot push out a configured peer.
+    if (targets.size() > max_discovery_targets) {
+        targets.resize(max_discovery_targets);
     }
     for (std::size_t i = 0; i < config_.peer_seed_addresses.size(); i++) {
         const u32 seed = config_.peer_seed_addresses[i];
@@ -535,10 +809,15 @@ void message_router::advertise() {
     }
 
     // The same announcement goes to every established peer over the sealed mesh, where it means
-    // something. That is what keeps a quiet peer alive: liveness rests on a frame the peer's key
-    // sealed, never on a broadcast anyone could have sent, so nobody can keep a wedged connection
-    // from timing out by shouting at us.
-    send(envelope);
+    // something. Send it independently: one backpressured peer must not suppress keepalives to every
+    // healthy peer through the all-or-none application-broadcast admission rule. Liveness rests on
+    // a frame the peer's key sealed, never on a UDP broadcast anyone could have sent.
+    const std::vector<std::string> peers = peer_ids();
+    for (std::size_t i = 0; i < peers.size(); ++i) {
+        net_envelope sealed_announcement = envelope;
+        sealed_announcement.dest_id = peers[i];
+        send(sealed_announcement);
+    }
 }
 
 bool message_router::send_datagram(const std::string& peer_id, const std::vector<u8>& payload) {
@@ -546,8 +825,12 @@ bool message_router::send_datagram(const std::string& peer_id, const std::vector
         return false;
     }
     std::map<std::string, peer>::iterator it = peers_.find(peer_id);
-    if (it == peers_.end() || it->second.datagram_addr.port == 0 || !it->second.channel) {
+    if (it == peers_.end() || peer_drop_pending(peer_id) ||
+        it->second.datagram_addr.port == 0 || !it->second.channel) {
         return false; // no peer, or it has not yet told us where its datagrams go
+    }
+    if (payload.size() > udp_buffer_size - datagram_header_len - aead_tag_len) {
+        return false;
     }
     u64 seq = 0;
     std::vector<u8> sealed;
@@ -585,7 +868,8 @@ void message_router::handle_datagram(const u8* data, std::size_t len) {
     // peer by it is not trusting anybody: a datagram we cannot then open is simply not from them.
     std::map<std::string, peer>::iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
-        if (it->second.channel && it->second.channel->udp_recv_tag() == tag) {
+        if (!peer_drop_pending(it->first) && it->second.channel &&
+            it->second.channel->udp_recv_tag() == tag) {
             break;
         }
     }
@@ -613,34 +897,55 @@ void message_router::handle_datagram(const u8* data, std::size_t len) {
     msg.payload = plain;
     it->second.last_seen = std::chrono::steady_clock::now();
     datagrams_received_++;
-    dispatch(msg);
+    ++cached_peer_messages_[msg.source_id];
+    const u64 dispatch_epoch = run_epoch_;
+    try {
+        dispatch(msg);
+        if (run_epoch_ != dispatch_epoch) {
+            return;
+        }
+        finish_cached_peer_message(msg.source_id);
+    } catch (...) {
+        if (run_epoch_ == dispatch_epoch) {
+            stop();
+        }
+        throw;
+    }
 }
 
 // A peer's sealed advertisement is the only thing that tells us where to aim a datagram at it. The
 // port comes from a frame its key sealed; the address comes from the connection that key
 // authenticated. Neither is anyone else's to redirect.
-void message_router::learn_datagram_port(const std::string& peer_id, const net_envelope& msg) {
+bool message_router::learn_datagram_port(const std::string& peer_id, const net_envelope& msg) {
     net_advertise infos;
     byte_reader reader(msg.payload.data(), msg.payload.size());
-    if (!deserialize(reader, infos) || infos.udp_port == 0) {
-        return;
+    if (!deserialize(reader, infos) || reader.remaining() != 0 || infos.udp_port == 0 ||
+        infos.product_user_id != peer_id || infos.game_id != game_id_) {
+        return false;
     }
     std::map<std::string, peer>::iterator it = peers_.find(peer_id);
     if (it != peers_.end()) {
         it->second.datagram_addr.port = infos.udp_port;
+        return true;
     }
+    return false;
 }
 
 void message_router::accept_peers() {
     // A peer dials our mesh listener after hearing our advertisement. It is nobody yet: it has to
     // prove which key it holds before it is a peer, so it goes straight into a handshake.
-    while (true) {
+    for (std::size_t accepted = 0; accepted < max_accepts_per_tick; ++accepted) {
         socket incoming;
         endpoint from;
         if (!mesh_.accept(incoming, from)) {
             break;
         }
         if (!incoming.set_nonblocking(true)) {
+            continue;
+        }
+        if (handshaking_.size() >= max_handshaking_peers ||
+            peers_.size() >= max_live_peers) {
+            net_reason("handshake", std::string(), "capacity", false, true);
             continue;
         }
         handshaking_peer entry;
@@ -686,6 +991,12 @@ void message_router::finish_dialing() {
         const endpoint address = entry->second.address;
         dialing_.erase(entry);
 
+        if (handshaking_.size() >= max_handshaking_peers ||
+            peers_.size() >= max_live_peers) {
+            net_reason("handshake", done[i], "capacity", false, true);
+            continue;
+        }
+
         // The connection is up, and now the peer has to say who it is. We speak first: the dialer
         // is the Noise initiator.
         handshaking_peer shaking;
@@ -702,6 +1013,11 @@ void message_router::finish_dialing() {
             continue; // no secure randomness; we must not proceed with a guessable ephemeral
         }
         const std::vector<u8> framed = frame_message(opening);
+        if (!can_queue_output(shaking.outbox.size(), framed.size(),
+                              max_handshake_outbox_bytes)) {
+            net_reason("handshake", done[i], "output_capacity", false, true);
+            continue;
+        }
         shaking.outbox.insert(shaking.outbox.end(), framed.begin(), framed.end());
         if (!flush_outbox(shaking.connection, shaking.outbox)) {
             net_reason("handshake", done[i], "send_failed", false, true);
@@ -725,7 +1041,9 @@ void message_router::drain_handshaking() {
         // pipeline its first sealed frame behind its last handshake message, and that frame is not
         // a handshake message. It stays in the buffer for the established path to open.
         std::string proved;
-        while (!failed && !entry.channel->established()) {
+        std::size_t frames = 0;
+        while (!failed && !entry.channel->established() &&
+               frames < max_stream_frames_per_tick) {
             std::vector<u8> message;
             const frame_state state = take_frame(entry.buffer, message);
             if (state == frame_refused) {
@@ -736,6 +1054,7 @@ void message_router::drain_handshaking() {
             if (state == frame_none) {
                 break;
             }
+            ++frames;
             std::vector<u8> reply;
             const peer_channel::step result =
                 entry.channel->read_handshake(message.data(), message.size(), reply);
@@ -746,6 +1065,12 @@ void message_router::drain_handshaking() {
             }
             if (!reply.empty()) {
                 const std::vector<u8> framed = frame_message(reply);
+                if (!can_queue_output(entry.outbox.size(), framed.size(),
+                                      max_handshake_outbox_bytes)) {
+                    failed = true;
+                    failure_reason = "output_capacity";
+                    break;
+                }
                 entry.outbox.insert(entry.outbox.end(), framed.begin(), framed.end());
                 if (!flush_outbox(entry.connection, entry.outbox)) {
                     failed = true;
@@ -800,17 +1125,20 @@ void message_router::drain_handshaking() {
 bool message_router::adopt_peer(const std::string& id, socket connection,
                                 std::unique_ptr<peer_channel> channel, const endpoint& remote,
                                 const std::vector<u8>& leftover, const std::vector<u8>& unsent) {
-    if (id.empty() || id == product_user_id_ || !channel) {
+    if (!peer_id_is_valid(id) || id == product_user_id_ || !channel) {
         net_reason("handshake", id, "invalid_identity", !id.empty(), true);
         return false;
     }
-    if (peers_.find(id) != peers_.end()) {
-        // Already connected. Refuse a second connection under this id rather than replacing the live
-        // one: even a peer that does hold the key must not be able to displace its own established
-        // session, or a reconnect race would tear down a working one. If the existing connection is
-        // actually dead, it is dropped when its stream next reads closed, and the peer's next
-        // advertisement dials a clean one. The refused socket closes here.
+    if (peers_.find(id) != peers_.end() || pending_peer_drops_.find(id) != pending_peer_drops_.end()) {
+        // Already connected or still retiring. Refuse a second connection under this id rather than
+        // replacing the live generation or announcing a new one before the old generation's cached
+        // messages and peer_disconnected event finish. The peer's next advertisement can establish
+        // a clean generation after that ordering barrier is gone.
         net_reason("handshake", id, "duplicate_peer", true, true);
+        return false;
+    }
+    if (peers_.size() >= max_live_peers || unsent.size() > max_outbox_bytes) {
+        net_reason("handshake", id, "capacity", true, true);
         return false;
     }
     peer& entry = peers_[id];
@@ -837,7 +1165,17 @@ bool message_router::adopt_peer(const std::string& id, socket connection,
         net_record("adopt", fields);
     }
 
-    announce_to(id);
+    // Queue our sealed advertisement before announcing the peer to interfaces. A listener may send
+    // immediately from its peer_connected callback; preserving this order keeps transport setup
+    // ahead of interface traffic on the authenticated stream.
+    const queue_result announced = announce_to(id);
+    if (announced != queue_ok) {
+        peers_.erase(id);
+        net_reason("handshake", id,
+                   announced == queue_rejected ? "output_capacity" : "announce_failed",
+                   true, true);
+        return false;
+    }
     dispatch_peer_event(message_type::peer_connected, id);
     return true;
 }
@@ -855,7 +1193,9 @@ bool message_router::is_connecting_to(const std::string& id) const {
 }
 
 bool message_router::accept_inbound(const net_envelope& msg) const {
-    // A frame for a different game, or addressed to a peer other than us, is not ours to deliver.
+    // The Noise transcript has already bound this connection to our title. Preserve the existing
+    // empty-game envelope form for interface/test compatibility, but reject any explicit mismatch;
+    // a frame addressed to a peer other than us is likewise not ours to deliver.
     if (!msg.game_id.empty() && msg.game_id != game_id_) {
         return false;
     }
@@ -868,14 +1208,16 @@ bool message_router::accept_inbound(const net_envelope& msg) const {
 void message_router::handle_advertise(const net_envelope& msg, const endpoint& from) {
     net_advertise infos;
     byte_reader reader(msg.payload.data(), msg.payload.size());
-    if (!deserialize(reader, infos)) {
+    if (!deserialize(reader, infos) || reader.remaining() != 0) {
         return;
     }
     // Ignore ourselves, a malformed advertisement, and instances of a different game.
-    if (infos.product_user_id.empty() || infos.product_user_id == product_user_id_) {
+    if (!peer_id_is_valid(infos.product_user_id) ||
+        infos.product_user_id == product_user_id_) {
         return;
     }
-    if (infos.game_id != game_id_ || infos.tcp_port == 0) {
+    if (msg.source_id != infos.product_user_id || msg.dest_id.size() != 0 ||
+        msg.game_id != game_id_ || infos.game_id != game_id_ || infos.tcp_port == 0) {
         return;
     }
 
@@ -893,6 +1235,11 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
     }
     if (is_connecting_to(infos.product_user_id)) {
         return; // already on our way there
+    }
+    if (dialing_.size() >= max_dialing_peers ||
+        handshaking_.size() >= max_handshaking_peers || peers_.size() >= max_live_peers) {
+        net_reason("handshake", infos.product_user_id, "capacity", false, true);
+        return;
     }
 
     if (global_tracer().enabled()) {
@@ -931,18 +1278,109 @@ void message_router::drop_peer(const std::string& id, bool notify, const char* r
     if (it == peers_.end()) {
         return;
     }
-    peers_.erase(it);
+
+    // A failed write does not prove the receive queue was empty. Quarantine the transport from
+    // further sends, then let drain_peers perform one bounded read/decode pass before retirement.
+    // This also makes listener-triggered failures non-reentrant: no disconnect callback is emitted
+    // synchronously from inside an ordinary-message callback.
+    pending_peer_drop& pending = pending_peer_drops_[id];
+    pending.notify = pending.notify || notify;
+    if (pending.reason.empty()) {
+        pending.reason = reason;
+    }
+    pending.retired = false;
+    it->second.outbox.clear();
+}
+
+bool message_router::peer_drop_pending(const std::string& id) const {
+    std::map<std::string, pending_peer_drop>::const_iterator it =
+        pending_peer_drops_.find(id);
+    return it != pending_peer_drops_.end() && !it->second.retired;
+}
+
+void message_router::retire_peer(const std::string& id, bool notify, const char* reason) {
+    std::map<std::string, peer>::iterator peer_it = peers_.find(id);
+    if (peer_it == peers_.end()) {
+        return;
+    }
+
+    std::string final_reason = reason;
+    std::map<std::string, pending_peer_drop>::iterator pending_it =
+        pending_peer_drops_.find(id);
+    if (pending_it != pending_peer_drops_.end()) {
+        notify = notify || pending_it->second.notify;
+        if (!pending_it->second.reason.empty()) {
+            final_reason = pending_it->second.reason;
+        }
+    }
+    peers_.erase(peer_it);
 
     if (global_tracer().enabled()) {
         std::vector<trace_field> fields;
         fields.push_back(peer_field(id));
         fields.push_back(peer_fp_field(id));
-        fields.push_back(make_field(field_id::reason, tv_enum(reason)));
-        net_record("drop", fields, std::strcmp(reason, "local_shutdown") != 0);
+        fields.push_back(make_field(field_id::reason, tv_enum(final_reason)));
+        net_record("drop", fields, final_reason != "local_shutdown");
     }
 
-    if (notify) {
+    if (!notify) {
+        pending_peer_drops_.erase(id);
+        return;
+    }
+
+    pending_peer_drop& pending = pending_peer_drops_[id];
+    pending.notify = true;
+    pending.retired = true;
+    pending.reason = final_reason;
+    std::map<std::string, std::size_t>::const_iterator cached =
+        cached_peer_messages_.find(id);
+    if (cached == cached_peer_messages_.end() || cached->second == 0) {
+        // Keep the retiring generation reserved throughout every disconnect listener. A listener
+        // may tick the router recursively, but adopt_peer must not announce a replacement generation
+        // before later listeners have observed this one's disconnect.
+        const u64 notification_epoch = run_epoch_;
+        try {
+            dispatch_peer_event(message_type::peer_disconnected, id);
+        } catch (...) {
+            if (run_epoch_ == notification_epoch) {
+                pending_peer_drops_.erase(id);
+            }
+            throw;
+        }
+        if (run_epoch_ == notification_epoch) {
+            pending_peer_drops_.erase(id);
+        }
+    }
+}
+
+void message_router::finish_cached_peer_message(const std::string& id) {
+    std::map<std::string, std::size_t>::iterator cached = cached_peer_messages_.find(id);
+    if (cached == cached_peer_messages_.end()) {
+        return; // stop() may have cleared the batch from inside the callback
+    }
+    if (cached->second > 1) {
+        --cached->second;
+        return;
+    }
+    cached_peer_messages_.erase(cached);
+
+    std::map<std::string, pending_peer_drop>::iterator pending =
+        pending_peer_drops_.find(id);
+    if (pending == pending_peer_drops_.end() || !pending->second.retired ||
+        !pending->second.notify) {
+        return;
+    }
+    const u64 notification_epoch = run_epoch_;
+    try {
         dispatch_peer_event(message_type::peer_disconnected, id);
+    } catch (...) {
+        if (run_epoch_ == notification_epoch) {
+            pending_peer_drops_.erase(id);
+        }
+        throw;
+    }
+    if (run_epoch_ == notification_epoch) {
+        pending_peer_drops_.erase(id);
     }
 }
 
@@ -973,35 +1411,58 @@ void message_router::expire_handshaking() {
     }
 }
 
-void message_router::drain_peers() {
-    // Drain each peer in turn, and push out anything a full send buffer made us hold back. A peer
-    // whose connection died is dropped after the pass so the traversal is never invalidated by an
-    // erase, and its envelopes are dispatched afterwards so a listener cannot invalidate the peer
-    // table underneath us.
-    const std::vector<std::string> ids = peer_ids();
+void message_router::drain_peers(const std::vector<std::string>& ids) {
+    if (draining_peers_) {
+        return;
+    }
+    struct drain_scope {
+        explicit drain_scope(bool& value) : flag(value) { flag = true; }
+        ~drain_scope() { flag = false; }
+        bool& flag;
+    } scope(draining_peers_);
+    const u64 drain_epoch = run_epoch_;
+
+    // Drain each peer in turn, and push out anything a full send buffer made us hold back. Complete
+    // the socket traversal before invoking listeners so a callback cannot invalidate the peer table
+    // underneath us. Cache a count for every source before retiring any transport; a disconnect is
+    // then deferred until that source's count reaches zero. This preserves ordering even when a
+    // callback for peer A drops peer B or reenters cb_run_frame while B still has cached messages.
     std::vector<net_envelope> messages;
     std::vector<std::string> dead;
-    std::vector<const char*> drop_reasons;
+    std::vector<std::string> drop_reasons;
     for (std::size_t i = 0; i < ids.size(); i++) {
         std::map<std::string, peer>::iterator it = peers_.find(ids[i]);
         if (it == peers_.end()) {
             continue;
         }
         peer& entry = it->second;
-        const stream_health health = read_stream(entry.connection, entry.buffer);
+        bool terminal = peer_drop_pending(ids[i]);
+        std::string terminal_reason;
+        if (terminal) {
+            terminal_reason = pending_peer_drops_[ids[i]].reason;
+        }
+        stream_health health = stream_closed;
+        if (!terminal || !pending_peer_drops_.find(ids[i])->second.receive_done) {
+            health = read_stream(entry.connection, entry.buffer);
+            if (terminal) {
+                pending_peer_drops_[ids[i]].receive_done = true;
+            }
+        }
 
         bool broken = false;
-        while (true) {
+        std::size_t frames = 0;
+        while (frames < max_stream_frames_per_tick) {
             std::vector<u8> sealed;
             const frame_state state = take_frame(entry.buffer, sealed);
             if (state == frame_refused) {
                 broken = true;
-                drop_reasons.push_back("frame_too_large");
+                terminal_reason = "frame_too_large";
                 break;
             }
             if (state == frame_none) {
                 break;
             }
+            ++frames;
             u8 prefix[frame_prefix_len];
             write_be32(prefix, static_cast<u32>(sealed.size()));
             std::vector<u8> plain;
@@ -1011,62 +1472,153 @@ void message_router::drain_peers() {
                 // and there is no way to resynchronize a counter -- the connection ends here.
                 log_warn("net: a frame from a peer failed to authenticate; dropping the connection");
                 broken = true;
-                drop_reasons.push_back("authentication_failed");
+                terminal_reason = "authentication_failed";
                 break;
             }
             byte_reader reader(plain.data(), plain.size());
             net_envelope msg;
-            if (!deserialize(reader, msg)) {
-                continue; // it opened, so the peer sent it; we simply cannot read it
+            if (!deserialize(reader, msg) || reader.remaining() != 0) {
+                broken = true;
+                terminal_reason = "malformed_envelope";
+                break;
             }
             // The key that opened this frame is who it is from -- not the source_id the sender
             // wrote. Every ownership check downstream rests on that, so a peer cannot speak as
             // another even if it says it is.
             msg.source_id = ids[i];
-            entry.last_seen = std::chrono::steady_clock::now();
             if (msg.type_tag == static_cast<u16>(message_type::net_advertise)) {
                 // Sealed, this is the peer telling us where to aim its datagrams. It is also the
                 // keepalive, and it is not for the interfaces.
-                learn_datagram_port(ids[i], msg);
+                if (accept_inbound(msg) && learn_datagram_port(ids[i], msg)) {
+                    entry.last_seen = std::chrono::steady_clock::now();
+                }
+                continue;
+            }
+            // Connection lifecycle tags are synthesized only after a successful authenticated
+            // adoption/drop. A peer cannot manufacture either transition on the wire.
+            if (msg.type_tag == static_cast<u16>(message_type::peer_connected) ||
+                msg.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
                 continue;
             }
             if (accept_inbound(msg)) {
+                entry.last_seen = std::chrono::steady_clock::now();
                 messages.push_back(msg);
             }
         }
 
         if (broken) {
-            dead.push_back(ids[i]);
-        } else if (health == stream_closed) {
-            dead.push_back(ids[i]);
-            drop_reasons.push_back("stream_closed");
-        } else if (!flush_outbox(entry.connection, entry.outbox)) {
-            dead.push_back(ids[i]);
-            drop_reasons.push_back("send_failed");
+            terminal = true;
+            std::map<std::string, pending_peer_drop>::iterator pending =
+                pending_peer_drops_.find(ids[i]);
+            if (pending != pending_peer_drops_.end()) {
+                pending->second.reason = terminal_reason;
+            }
+        } else if (!terminal && health == stream_closed) {
+            terminal = true;
+            terminal_reason = "stream_closed";
+        } else if (!terminal && !flush_outbox(entry.connection, entry.outbox)) {
+            terminal = true;
+            terminal_reason = "send_failed";
         }
-    }
-    for (std::size_t i = 0; i < dead.size(); i++) {
-        drop_peer(dead[i], true, drop_reasons[i]);
+
+        if (!terminal) {
+            continue;
+        }
+        if (!broken && has_buffered_frame_work(entry.buffer)) {
+            // The per-tick frame budget was exhausted before already-buffered input. Keep the peer
+            // quarantined and drain another bounded batch next tick rather than discarding valid
+            // frames that arrived before EOF or the outbound failure.
+            drop_peer(ids[i], true, terminal_reason.c_str());
+            pending_peer_drops_[ids[i]].receive_done = true;
+        } else {
+            dead.push_back(ids[i]);
+            drop_reasons.push_back(terminal_reason);
+        }
     }
 
-    // The self-pipe is our own trusted loopback; its frames are in the clear, already carry our id,
-    // and pass straight through.
-    read_stream(self_recv_, self_buffer_);
-    while (true) {
-        std::vector<u8> body;
-        const frame_state state = take_frame(self_buffer_, body);
-        if (state != frame_ready) {
-            break;
+    // Publish every source count before any retirement can emit a lifecycle callback. A listener
+    // handling an unrelated disconnect can therefore drop another source without overtaking that
+    // source's accepted envelopes later in this vector.
+    for (std::size_t i = 0; i < messages.size(); i++) {
+        ++cached_peer_messages_[messages[i].source_id];
+    }
+    for (std::size_t i = 0; i < dead.size(); i++) {
+        try {
+            retire_peer(dead[i], true, drop_reasons[i].c_str());
+        } catch (...) {
+            if (run_epoch_ == drain_epoch) {
+                stop();
+            }
+            throw;
         }
-        byte_reader reader(body.data(), body.size());
-        net_envelope msg;
-        if (deserialize(reader, msg)) {
-            messages.push_back(msg);
+        if (!running_ || run_epoch_ != drain_epoch) {
+            return;
         }
     }
 
     for (std::size_t i = 0; i < messages.size(); i++) {
-        dispatch(messages[i]);
+        try {
+            dispatch(messages[i]);
+            if (run_epoch_ != drain_epoch) {
+                return;
+            }
+            finish_cached_peer_message(messages[i].source_id);
+        } catch (...) {
+            if (run_epoch_ == drain_epoch) {
+                stop();
+            }
+            throw;
+        }
+        if (!running_ || run_epoch_ != drain_epoch) {
+            return;
+        }
+    }
+    messages.clear();
+
+    // The self-pipe is our own trusted loopback; its frames stay in the clear, but still obey the
+    // same framing/parser and per-tick work limits as a remote stream.
+    const stream_health self_health = read_stream(self_recv_, self_buffer_);
+    std::size_t self_frames = 0;
+    while (self_frames < max_stream_frames_per_tick) {
+        std::vector<u8> body;
+        const frame_state state = take_frame(self_buffer_, body);
+        if (state == frame_none) {
+            break;
+        }
+        if (state == frame_refused) {
+            stop();
+            return;
+        }
+        ++self_frames;
+        byte_reader reader(body.data(), body.size());
+        net_envelope msg;
+        if (!deserialize(reader, msg) || reader.remaining() != 0) {
+            stop();
+            return;
+        }
+        if (msg.source_id == product_user_id_ && msg.game_id == game_id_ &&
+            (msg.dest_id.empty() || msg.dest_id == product_user_id_) &&
+            !is_wire_transport_control(msg.type_tag)) {
+            messages.push_back(msg);
+        }
+    }
+    if (self_health == stream_closed) {
+        stop();
+        return;
+    }
+
+    for (std::size_t i = 0; i < messages.size(); i++) {
+        try {
+            dispatch(messages[i]);
+        } catch (...) {
+            if (run_epoch_ == drain_epoch) {
+                stop();
+            }
+            throw;
+        }
+        if (!running_ || run_epoch_ != drain_epoch) {
+            return;
+        }
     }
 }
 
@@ -1074,12 +1626,34 @@ void message_router::cb_run_frame() {
     if (!running_) {
         return;
     }
+    if (!flush_self_outbox()) {
+        stop();
+        return;
+    }
     advertise();
+    if (!running_) {
+        return;
+    }
     accept_peers();
     finish_dialing();
+    if (!running_) {
+        return;
+    }
     drain_datagrams();
+    if (!running_) {
+        return;
+    }
+    // A stream promoted by drain_handshaking waits until the next tick for established frames, so
+    // handshake and data processing cannot each consume a full frame budget in one tick.
+    const std::vector<std::string> established_before_handshakes = peer_ids();
     drain_handshaking();
-    drain_peers();
+    if (!running_) {
+        return;
+    }
+    drain_peers(established_before_handshakes);
+    if (!running_) {
+        return;
+    }
     expire_handshaking();
     expire_peers();
 }
@@ -1105,12 +1679,38 @@ message_router::frame_state message_router::take_frame(std::vector<u8>& buffer,
     return frame_ready;
 }
 
+bool message_router::has_buffered_frame_work(const std::vector<u8>& buffer) const {
+    if (buffer.size() < frame_prefix_len) {
+        return false;
+    }
+    const u32 declared = read_be32(buffer.data());
+    if (declared > max_message_size) {
+        return true; // the next bounded pass rejects the declaration without buffering its body
+    }
+    return buffer.size() >= frame_prefix_len + static_cast<std::size_t>(declared);
+}
+
 message_router::stream_health message_router::read_stream(socket& sock, std::vector<u8>& buffer) {
+    const std::size_t max_buffer_bytes = static_cast<std::size_t>(max_message_size) +
+                                         frame_prefix_len;
+    if (buffer.size() > max_buffer_bytes) {
+        return stream_closed;
+    }
     u8 temp[stream_chunk];
-    while (true) {
-        const int count = sock.recv(temp, sizeof(temp));
+    std::size_t received = 0;
+    std::size_t calls = 0;
+    while (received < max_stream_bytes_per_tick && calls < max_stream_reads_per_tick) {
+        if (buffer.size() == max_buffer_bytes) {
+            return stream_alive; // necessarily one complete maximum-sized frame
+        }
+        const std::size_t buffer_room = max_buffer_bytes - buffer.size();
+        const std::size_t tick_room = max_stream_bytes_per_tick - received;
+        const std::size_t request = std::min(sizeof(temp), std::min(buffer_room, tick_room));
+        const int count = sock.recv(temp, request);
+        ++calls;
         if (count > 0) {
             buffer.insert(buffer.end(), temp, temp + count);
+            received += static_cast<std::size_t>(count);
             continue;
         }
         // Zero is an orderly hangup, and any error other than "nothing to read yet" means the
@@ -1121,11 +1721,12 @@ message_router::stream_health message_router::read_stream(socket& sock, std::vec
         }
         return stream_alive;
     }
+    return stream_alive;
 }
 
 void message_router::drain_datagrams() {
     u8 temp[udp_buffer_size];
-    while (true) {
+    for (std::size_t received = 0; received < max_datagrams_per_tick; ++received) {
         endpoint from;
         const int count = udp_.recv_from(temp, sizeof(temp), from);
         if (count <= 0) {
@@ -1140,6 +1741,9 @@ void message_router::drain_datagrams() {
         // says who sent it.
         if (temp[0] == datagram_p2p) {
             handle_datagram(temp, len);
+            if (!running_) {
+                return;
+            }
             continue;
         }
         if (temp[0] != datagram_discovery) {
@@ -1150,7 +1754,7 @@ void message_router::drain_datagrams() {
         // nothing: all it can do is start a handshake that decides for itself who is there.
         byte_reader reader(temp + 1, len - 1);
         net_envelope msg;
-        if (!deserialize(reader, msg)) {
+        if (!deserialize(reader, msg) || reader.remaining() != 0) {
             continue;
         }
         if (msg.type_tag == static_cast<u16>(message_type::net_advertise)) {
@@ -1173,17 +1777,44 @@ void message_router::dispatch_peer_event(message_type type, const std::string& p
 }
 
 void message_router::dispatch(const net_envelope& msg) {
+    const u64 dispatch_epoch = run_epoch_;
     const message_type type = static_cast<message_type>(msg.type_tag);
-    std::map<message_type, std::vector<i_run_network*>>::iterator it = listeners_.find(type);
-    if (it == listeners_.end()) {
-        return;
+    std::vector<listener_registration_ptr> listeners;
+    {
+        std::lock_guard<std::mutex> lock(listeners_mutex_);
+        std::map<message_type, std::vector<listener_registration_ptr> >::iterator it =
+            listeners_.find(type);
+        if (it == listeners_.end()) {
+            return;
+        }
+        listeners = it->second;
     }
-    // Callbacks may register or unregister listeners. Iterate a stable snapshot so those
-    // mutations take effect on the next message and cannot invalidate this traversal.
-    const std::vector<i_run_network*> listeners = it->second;
+    // Acquire a quiescence lease immediately before each callback, then call without holding the
+    // registration lock. An earlier listener can retire a later one before its lease begins, and
+    // unregister on another thread waits until an in-flight lease returns.
     for (std::size_t i = 0; i < listeners.size(); i++) {
-        if (listeners[i] != 0) {
-            listeners[i]->on_network_message(msg);
+        listener_registration_ptr registration = listeners[i];
+        {
+            std::lock_guard<std::mutex> lock(listeners_mutex_);
+            if (registration->retired || registration->listener == 0) {
+                continue;
+            }
+            ++registration->active_calls;
+        }
+        {
+            listener_call_scope scope(this, registration.get());
+            try {
+                registration->listener->on_network_message(msg);
+            } catch (...) {
+                finish_listener_call(registration);
+                throw;
+            }
+        }
+        finish_listener_call(registration);
+        // stop()+start() creates a new transport generation even when `running_` is true again.
+        // Do not hand an old-generation envelope to later listeners from this stable snapshot.
+        if (run_epoch_ != dispatch_epoch) {
+            return;
         }
     }
 }

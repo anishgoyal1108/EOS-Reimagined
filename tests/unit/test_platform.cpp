@@ -1,6 +1,9 @@
 #include "doctest.h"
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include "eos_types.h"
@@ -121,9 +124,9 @@ TEST_CASE("the platform can be recreated after release") {
     p.release();
 }
 
-TEST_CASE("a released platform's address is never handed to a later platform") {
-    // The runtime retains released platforms, so a handle from one lifetime can never alias a
-    // platform from the next even if the allocator would otherwise reuse the freed address.
+TEST_CASE("a recently released platform's address is not handed to a later platform") {
+    // A bounded quarantine protects the recent address window while public authority comes from
+    // monotonic tokens, so safety does not depend on leaking every implementation forever.
     sdk_platform* first = platform_create();
     REQUIRE((first != 0));
     CHECK((platform_current() == first));
@@ -136,6 +139,118 @@ TEST_CASE("a released platform's address is never handed to a later platform") {
     CHECK((second != first));
     CHECK((platform_current() == second));
     platform_destroy();
+}
+
+TEST_CASE("the runtime platform quarantine stays bounded across repeated lifetimes") {
+    platform_destroy();
+    const std::size_t capacity = platform_quarantine_capacity();
+    REQUIRE(capacity >= 10);
+
+    std::vector<sdk_platform*> recent;
+    for (std::size_t generation = 0; generation < capacity * 3; ++generation) {
+        sdk_platform* current = platform_create();
+        REQUIRE((current != 0));
+        bool distinct = true;
+        for (std::size_t i = 0; i < recent.size(); ++i) {
+            if (current == recent[i]) {
+                distinct = false;
+                break;
+            }
+        }
+        CHECK(distinct);
+        recent.push_back(current);
+        if (recent.size() > capacity) {
+            recent.erase(recent.begin());
+        }
+        platform_destroy();
+        CHECK(platform_quarantine_size() <= capacity);
+    }
+    CHECK(platform_quarantine_size() == capacity);
+    CHECK((platform_current() == 0));
+}
+
+TEST_CASE("opaque platform and interface tokens never ABA beyond the quarantine window") {
+    platform_destroy();
+    sdk_platform* first = platform_create();
+    REQUIRE((first != 0));
+    EOS_Platform_Options options = options_with_product("opaque-token-generations");
+    REQUIRE(first->create(&options));
+    platform_lease first_lease = platform_acquire_current();
+    REQUIRE(static_cast<bool>(first_lease));
+    const void* stale_platform = first_lease.handle();
+    const void* stale_connect = first_lease.interface_handle(if_connect);
+    REQUIRE((stale_platform != 0));
+    REQUIRE((stale_connect != 0));
+    first_lease = platform_lease();
+    platform_destroy_handle(stale_platform);
+
+    const std::size_t lifetimes = platform_quarantine_capacity() * 3 + 1;
+    REQUIRE(lifetimes > 128);
+    for (std::size_t generation = 0; generation < lifetimes; ++generation) {
+        sdk_platform* current = platform_create();
+        REQUIRE((current != 0));
+        platform_lease lease = platform_acquire_current();
+        REQUIRE(static_cast<bool>(lease));
+        CHECK((lease.handle() != stale_platform));
+        CHECK_FALSE(static_cast<bool>(platform_acquire_handle(stale_platform)));
+        CHECK_FALSE(static_cast<bool>(platform_acquire_interface(stale_connect, if_connect)));
+        const void* handle = lease.handle();
+        lease = platform_lease();
+        platform_destroy_handle(handle);
+    }
+
+    sdk_platform* replacement = platform_create();
+    REQUIRE((replacement != 0));
+    REQUIRE(replacement->create(&options));
+    platform_lease replacement_lease = platform_acquire_current();
+    REQUIRE(static_cast<bool>(replacement_lease));
+    CHECK((replacement_lease.interface_handle(if_connect) != stale_connect));
+    CHECK_FALSE(static_cast<bool>(platform_acquire_handle(stale_platform)));
+    CHECK_FALSE(static_cast<bool>(platform_acquire_interface(stale_connect, if_connect)));
+    const void* replacement_handle = replacement_lease.handle();
+    replacement_lease = platform_lease();
+    platform_destroy_handle(replacement_handle);
+    CHECK((platform_current() == 0));
+}
+
+TEST_CASE("a generation lease pins execution while retirement rejects new calls") {
+    platform_destroy();
+    sdk_platform* platform = platform_create();
+    REQUIRE((platform != 0));
+    platform_lease lease = platform_acquire_current();
+    REQUIRE(static_cast<bool>(lease));
+    const void* platform_handle = lease.handle();
+    const std::uint64_t first_generation = lease.generation();
+
+    std::atomic<bool> destroy_started(false);
+    std::atomic<bool> destroy_finished(false);
+    std::thread destroy_thread([&]() {
+        destroy_started.store(true);
+        platform_destroy_handle(platform_handle);
+        destroy_finished.store(true);
+    });
+    while (!destroy_started.load()) {
+        std::this_thread::yield();
+    }
+    for (int attempt = 0; attempt < 100 && platform_current() != 0; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    CHECK((platform_current() == 0));
+    CHECK_FALSE(static_cast<bool>(platform_acquire_handle(platform_handle)));
+    CHECK_FALSE(destroy_finished.load());
+    lease = platform_lease();
+    destroy_thread.join();
+    CHECK(destroy_finished.load());
+
+    sdk_platform* replacement = platform_create();
+    REQUIRE((replacement != 0));
+    platform_lease replacement_lease = platform_acquire_current();
+    REQUIRE(static_cast<bool>(replacement_lease));
+    CHECK(replacement_lease.generation() > first_generation);
+    const void* replacement_handle = replacement_lease.handle();
+    replacement_lease = platform_lease();
+    platform_destroy_handle(replacement_handle);
 }
 
 TEST_CASE("release discards callbacks and frame registrations before recreation") {

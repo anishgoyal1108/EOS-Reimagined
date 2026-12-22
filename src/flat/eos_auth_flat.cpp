@@ -12,20 +12,19 @@
 
 namespace {
 
-eosr::sdk_auth* checked_auth(EOS_HAuth handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HAuth>(platform->interface_handle(eosr::if_auth))) {
-        return 0;
-    }
-    return reinterpret_cast<eosr::sdk_auth*>(handle);
+eosr::sdk_auth* resolve_auth(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->auth() : 0;
+}
+
+typedef eosr::interface_lease<eosr::sdk_auth> locked_auth;
+
+locked_auth checked_auth(EOS_HAuth handle) {
+    return locked_auth(handle, eosr::if_auth, resolve_auth);
 }
 
 template <class delegate_type>
 void stub_async(EOS_HAuth handle, void* client_data, delegate_type delegate, std::size_t info_size) {
-    eosr::sdk_auth* auth = checked_auth(handle);
+    locked_auth auth = checked_auth(handle);
     if (auth != 0) {
         auth->queue_stub_result(client_data, reinterpret_cast<eosr::completion_delegate>(delegate),
                                 info_size);
@@ -41,7 +40,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_Login(EOS_HAuth Handle, const EOS_Auth_LoginOpti
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_Login",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth != 0) {
         auth->login(Options, ClientData, CompletionDelegate);
     }
@@ -52,7 +51,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_Logout(EOS_HAuth Handle, const EOS_Auth_LogoutOp
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_Logout",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth != 0) {
         auth->logout(Options, ClientData, CompletionDelegate);
     }
@@ -61,7 +60,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_Logout(EOS_HAuth Handle, const EOS_Auth_LogoutOp
 EOS_DECLARE_FUNC(int32_t) EOS_Auth_GetLoggedInAccountsCount(EOS_HAuth Handle) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_GetLoggedInAccountsCount", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     return eosr::traced_count(eosr_trace,
                               (auth != 0) ? auth->logged_in_accounts_count() : 0);
 }
@@ -69,7 +68,7 @@ EOS_DECLARE_FUNC(int32_t) EOS_Auth_GetLoggedInAccountsCount(EOS_HAuth Handle) {
 EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_Auth_GetLoggedInAccountByIndex(EOS_HAuth Handle, int32_t Index) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_GetLoggedInAccountByIndex", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     const EOS_EpicAccountId result =
         (auth != 0) ? auth->logged_in_account_by_index(Index) : 0;
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::eaid);
@@ -78,7 +77,7 @@ EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_Auth_GetLoggedInAccountByIndex(EOS_HAuth
 EOS_DECLARE_FUNC(EOS_ELoginStatus) EOS_Auth_GetLoginStatus(EOS_HAuth Handle, EOS_EpicAccountId LocalUserId) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_GetLoginStatus", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     const EOS_ELoginStatus result = (auth != 0)
                                         ? auth->login_status(LocalUserId)
                                         : EOS_ELoginStatus::EOS_LS_NotLoggedIn;
@@ -89,7 +88,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Auth_GetSelectedAccountId(EOS_HAuth Handle, co
                                                            EOS_EpicAccountId* OutSelectedAccountId) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_GetSelectedAccountId", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -102,7 +101,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Auth_CopyUserAuthToken(EOS_HAuth Handle, const
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_CopyUserAuthToken",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth == 0 || OutUserAuthToken == 0 || Options == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -118,7 +117,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Auth_CopyIdToken(EOS_HAuth Handle, const EOS_A
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Auth_CopyIdToken",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth == 0 || OutIdToken == 0 || Options == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -135,7 +134,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Auth_AddNotifyLoginStatusChanged(
                                  "EOS_Auth_AddNotifyLoginStatusChanged",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth == 0 || Options == 0 ||
         Options->ApiVersion != EOS_AUTH_ADDNOTIFYLOGINSTATUSCHANGED_API_LATEST) {
         return eosr::traced_notification(eosr_trace, EOS_INVALID_NOTIFICATIONID);
@@ -148,7 +147,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_RemoveNotifyLoginStatusChanged(EOS_HAuth Handle,
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Auth_RemoveNotifyLoginStatusChanged", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_auth* auth = checked_auth(Handle);
+    locked_auth auth = checked_auth(Handle);
     if (auth != 0) {
         auth->remove_notify_login_status_changed(InId);
     }

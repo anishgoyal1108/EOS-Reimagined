@@ -14,15 +14,14 @@
 
 namespace {
 
-eosr::sdk_p2p* checked_p2p(EOS_HP2P handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HP2P>(platform->interface_handle(eosr::if_p2p))) {
-        return 0;
-    }
-    return reinterpret_cast<eosr::sdk_p2p*>(handle);
+eosr::sdk_p2p* resolve_p2p(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->p2p() : 0;
+}
+
+typedef eosr::interface_lease<eosr::sdk_p2p> locked_p2p;
+
+locked_p2p checked_p2p(EOS_HP2P handle) {
+    return locked_p2p(handle, eosr::if_p2p, resolve_p2p);
 }
 
 std::string socket_name(const EOS_P2P_SocketId* socket) {
@@ -81,7 +80,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_SendPacket(EOS_HP2P Handle, const EOS_P2P_
     eosr::trace_scope eosr_trace(trace, "EOS_P2P_SendPacket",
                                  Options != 0 ? Options->ApiVersion : 0, args,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->send_packet(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -93,7 +92,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_GetNextReceivedPacketSize(
                                  "EOS_P2P_GetNextReceivedPacketSize",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->get_next_received_packet_size(Options, OutPacketSizeBytes)
                    : EOS_EResult::EOS_InvalidParameters;
@@ -113,7 +112,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_ReceivePacket(EOS_HP2P Handle, const EOS_P
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_ReceivePacket",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0)
             ? p2p->receive_packet(Options, OutPeerId, OutSocketId, OutChannel, OutData,
@@ -133,7 +132,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_AcceptConnection(EOS_HP2P Handle, const EO
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_AcceptConnection",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->accept_connection(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -143,7 +142,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_CloseConnection(EOS_HP2P Handle, const EOS
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_CloseConnection",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->close_connection(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -153,7 +152,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_CloseConnections(EOS_HP2P Handle, const EO
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_CloseConnections",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->close_connections(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -168,7 +167,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_P2P_AddNotifyPeerConnectionRequest(
                                  "EOS_P2P_AddNotifyPeerConnectionRequest",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 ||
         Options->ApiVersion != EOS_P2P_ADDNOTIFYPEERCONNECTIONREQUEST_API_LATEST ||
         !p2p->is_local_user(Options->LocalUserId)) {
@@ -184,7 +183,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_RemoveNotifyPeerConnectionRequest(EOS_HP2P Handle
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_P2P_RemoveNotifyPeerConnectionRequest", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p != 0) {
         p2p->remove_notify(NotificationId);
     }
@@ -197,7 +196,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_P2P_AddNotifyPeerConnectionEstablished(
                                  "EOS_P2P_AddNotifyPeerConnectionEstablished",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 ||
         Options->ApiVersion != EOS_P2P_ADDNOTIFYPEERCONNECTIONESTABLISHED_API_LATEST ||
         !p2p->is_local_user(Options->LocalUserId)) {
@@ -212,7 +211,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_RemoveNotifyPeerConnectionEstablished(EOS_HP2P Ha
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_P2P_RemoveNotifyPeerConnectionEstablished", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p != 0) {
         p2p->remove_notify(NotificationId);
     }
@@ -225,7 +224,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_P2P_AddNotifyPeerConnectionInterrupted(
                                  "EOS_P2P_AddNotifyPeerConnectionInterrupted",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 ||
         Options->ApiVersion != EOS_P2P_ADDNOTIFYPEERCONNECTIONINTERRUPTED_API_LATEST ||
         !p2p->is_local_user(Options->LocalUserId)) {
@@ -240,7 +239,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_RemoveNotifyPeerConnectionInterrupted(EOS_HP2P Ha
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_P2P_RemoveNotifyPeerConnectionInterrupted", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p != 0) {
         p2p->remove_notify(NotificationId);
     }
@@ -253,7 +252,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_P2P_AddNotifyPeerConnectionClosed(
                                  "EOS_P2P_AddNotifyPeerConnectionClosed",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 ||
         Options->ApiVersion != EOS_P2P_ADDNOTIFYPEERCONNECTIONCLOSED_API_LATEST ||
         !p2p->is_local_user(Options->LocalUserId)) {
@@ -268,7 +267,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_RemoveNotifyPeerConnectionClosed(EOS_HP2P Handle,
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_P2P_RemoveNotifyPeerConnectionClosed", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p != 0) {
         p2p->remove_notify(NotificationId);
     }
@@ -281,7 +280,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_QueryNATType(EOS_HP2P Handle, const EOS_P2P_Query
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_QueryNATType",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p != 0) {
         p2p->query_nat_type(Options, ClientData, CompletionDelegate);
     }
@@ -292,7 +291,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_GetNATType(EOS_HP2P Handle, const EOS_P2P_
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_GetNATType",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 || Options->ApiVersion != EOS_P2P_GETNATTYPE_API_LATEST) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -303,7 +302,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_SetRelayControl(EOS_HP2P Handle, const EOS
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_SetRelayControl",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->set_relay_control(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -314,7 +313,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_GetRelayControl(EOS_HP2P Handle, const EOS
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_GetRelayControl",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 || Options->ApiVersion != EOS_P2P_GETRELAYCONTROL_API_LATEST) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -325,7 +324,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_SetPortRange(EOS_HP2P Handle, const EOS_P2
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_SetPortRange",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->set_port_range(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -336,7 +335,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_GetPortRange(EOS_HP2P Handle, const EOS_P2
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_GetPortRange",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 || Options->ApiVersion != EOS_P2P_GETPORTRANGE_API_LATEST) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -348,7 +347,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_SetPacketQueueSize(EOS_HP2P Handle, const 
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_SetPacketQueueSize",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->set_packet_queue_size(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -359,7 +358,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_GetPacketQueueInfo(EOS_HP2P Handle, const 
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_GetPacketQueueInfo",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 || Options->ApiVersion != EOS_P2P_GETPACKETQUEUEINFO_API_LATEST) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -373,7 +372,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_P2P_AddNotifyIncomingPacketQueueFull(
                                  "EOS_P2P_AddNotifyIncomingPacketQueueFull",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p == 0 || Options == 0 ||
         Options->ApiVersion != EOS_P2P_ADDNOTIFYINCOMINGPACKETQUEUEFULL_API_LATEST) {
         return eosr::traced_notification(eosr_trace, EOS_INVALID_NOTIFICATIONID);
@@ -387,7 +386,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_RemoveNotifyIncomingPacketQueueFull(EOS_HP2P Hand
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_P2P_RemoveNotifyIncomingPacketQueueFull", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     if (p2p != 0) {
         p2p->remove_notify(NotificationId);
     }
@@ -397,7 +396,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_ClearPacketQueue(EOS_HP2P Handle, const EO
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_P2P_ClearPacketQueue",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_p2p* p2p = checked_p2p(Handle);
+    locked_p2p p2p = checked_p2p(Handle);
     const EOS_EResult result =
         (p2p != 0) ? p2p->clear_packet_queue(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);

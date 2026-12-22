@@ -36,21 +36,30 @@ stub_owner& owner() {
 // Stubs run through the live platform's async engine, so they deliver on its tick like anything else.
 // Before EOS_Platform_Create there is nowhere to queue, and a game cannot have a handle to call us
 // with anyway.
-callback_manager* engine() {
-    sdk_platform* platform = platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
+class leased_engine {
+public:
+    leased_engine() : lease_(platform_acquire_current()), value_(0) {
+        if (lease_ && lease_.get()->is_created()) {
+            value_ = &lease_.get()->callbacks();
+        }
     }
-    return &platform->callbacks();
-}
+    callback_manager* operator->() const { return value_; }
+    operator callback_manager*() const { return value_; }
+private:
+    platform_lease lease_;
+    callback_manager* value_;
+};
+
+leased_engine engine() { return leased_engine(); }
 
 } // namespace
 
 void stub_complete(void* client_data, completion_delegate delegate, std::size_t info_size) {
-    callback_manager* callbacks = engine();
+    leased_engine callbacks = engine();
     if (callbacks == 0 || delegate == 0 || info_size < sizeof(callback_info_head)) {
         return;
     }
+    callbacks->register_callbacks(&owner());
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(0, info_size, delegate);
     callback_info_head* head = static_cast<callback_info_head*>(payload);
@@ -62,10 +71,11 @@ void stub_complete(void* client_data, completion_delegate delegate, std::size_t 
 
 EOS_NotificationId stub_add_notification(void* client_data, completion_delegate delegate,
                                          std::size_t info_size, const char* event) {
-    callback_manager* callbacks = engine();
+    leased_engine callbacks = engine();
     if (callbacks == 0 || delegate == 0) {
         return EOS_INVALID_NOTIFICATIONID;
     }
+    callbacks->register_callbacks(&owner());
     // The payload is left zeroed. A notification info does *not* share the completion prefix -- it
     // begins with its own fields -- and this one never fires, so writing into it would be guessing at
     // a layout for no reason.
@@ -76,7 +86,7 @@ EOS_NotificationId stub_add_notification(void* client_data, completion_delegate 
 }
 
 void stub_remove_notification(EOS_NotificationId id) {
-    callback_manager* callbacks = engine();
+    leased_engine callbacks = engine();
     if (callbacks != 0) {
         callbacks->remove_notification(&owner(), id);
     }
@@ -88,19 +98,19 @@ trace_return stub_not_implemented_return() {
 }
 
 trace_return stub_notification_return(EOS_NotificationId id) {
-    callback_manager* callbacks = engine();
+    leased_engine callbacks = engine();
     if (callbacks == 0 || id == EOS_INVALID_NOTIFICATIONID) {
         return return_null_notification_id();
     }
-    frame_result* result = callbacks->find_notification(&owner(), id);
-    if (result == 0 || result->notification_token().empty()) {
+    const std::string token = callbacks->notification_trace_token(id);
+    if (token.empty()) {
         return return_null_notification_id();
     }
     tracer& trace = global_tracer();
     if (!trace.enabled()) {
         return return_null_notification_id();
     }
-    return return_notification_id(trace.label(label_kind::notif, result->notification_token()));
+    return return_notification_id(trace.label(label_kind::notif, token));
 }
 
 } // namespace eosr

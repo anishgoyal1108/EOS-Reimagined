@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -28,9 +29,13 @@ void EOS_CALL on_set(const EOS_Presence_SetPresenceCallbackInfo* info) {
 
 EOS_EResult g_query_result;
 bool g_query_fired;
+EOS_EpicAccountId g_query_local;
+EOS_EpicAccountId g_query_target;
 void EOS_CALL on_query(const EOS_Presence_QueryPresenceCallbackInfo* info) {
     g_query_fired = true;
     g_query_result = info->ResultCode;
+    g_query_local = info->LocalUserId;
+    g_query_target = info->TargetUserId;
 }
 
 struct presence_fixture {
@@ -45,6 +50,8 @@ struct presence_fixture {
         g_query_fired = false;
         g_set_result = EOS_EResult::EOS_UnexpectedError;
         g_query_result = EOS_EResult::EOS_UnexpectedError;
+        g_query_local = 0;
+        g_query_target = 0;
     }
     ~presence_fixture() { presence.emu_deinit(); }
 
@@ -93,7 +100,69 @@ EOS_Presence_DataRecord record(const char* key, const char* value) {
     return data;
 }
 
+EOS_EpicAccountId fabricated_epic_id() {
+    return reinterpret_cast<EOS_EpicAccountId>(static_cast<std::uintptr_t>(1));
+}
+
 } // namespace
+
+TEST_CASE("presence APIs reject fabricated Epic account handles without dereferencing them") {
+    presence_fixture fx;
+
+    EOS_Presence_QueryPresenceOptions query = {};
+    query.ApiVersion = EOS_PRESENCE_QUERYPRESENCE_API_LATEST;
+    query.LocalUserId = fx.me();
+    query.TargetUserId = fabricated_epic_id();
+    fx.presence.query_presence(&query, 0, on_query);
+    CHECK_FALSE(g_query_fired);
+    fx.callbacks.tick();
+    CHECK(g_query_fired);
+    CHECK(g_query_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK((g_query_local == 0));
+    CHECK((g_query_target == 0));
+
+    EOS_Presence_HasPresenceOptions has = {};
+    has.ApiVersion = EOS_PRESENCE_HASPRESENCE_API_LATEST;
+    has.LocalUserId = fx.me();
+    has.TargetUserId = fabricated_epic_id();
+    CHECK(fx.presence.has_presence(&has) == EOS_FALSE);
+
+    EOS_Presence_CopyPresenceOptions copy = {};
+    copy.ApiVersion = EOS_PRESENCE_COPYPRESENCE_API_LATEST;
+    copy.LocalUserId = fx.me();
+    copy.TargetUserId = fabricated_epic_id();
+    EOS_Presence_Info* info =
+        reinterpret_cast<EOS_Presence_Info*>(static_cast<std::uintptr_t>(1));
+    CHECK(fx.presence.copy_presence(&copy, &info) == EOS_EResult::EOS_InvalidParameters);
+    CHECK((info == 0));
+
+    EOS_Presence_CreatePresenceModificationOptions create = {};
+    create.ApiVersion = EOS_PRESENCE_CREATEPRESENCEMODIFICATION_API_LATEST;
+    create.LocalUserId = fabricated_epic_id();
+    EOS_HPresenceModification modification =
+        reinterpret_cast<EOS_HPresenceModification>(static_cast<std::uintptr_t>(1));
+    CHECK(fx.presence.create_presence_modification(&create, &modification) ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK((modification == 0));
+
+    EOS_Presence_SetPresenceOptions set = {};
+    set.ApiVersion = EOS_PRESENCE_SETPRESENCE_API_LATEST;
+    set.LocalUserId = fabricated_epic_id();
+    fx.presence.set_presence(&set, 0, on_set);
+    CHECK_FALSE(g_set_fired);
+    fx.callbacks.tick();
+    CHECK(g_set_fired);
+    CHECK(g_set_result == EOS_EResult::EOS_InvalidParameters);
+
+    EOS_Presence_GetJoinInfoOptions join = {};
+    join.ApiVersion = EOS_PRESENCE_GETJOININFO_API_LATEST;
+    join.LocalUserId = fx.me();
+    join.TargetUserId = fabricated_epic_id();
+    char buffer[8] = {};
+    i32 buffer_length = static_cast<i32>(sizeof(buffer));
+    CHECK(fx.presence.get_join_info(&join, buffer, &buffer_length) ==
+          EOS_EResult::EOS_InvalidParameters);
+}
 
 TEST_CASE("a fresh instance already has its own presence") {
     presence_fixture fx;
@@ -149,6 +218,68 @@ TEST_CASE("a modification changes what it is asked to and leaves the rest") {
     CHECK(std::string(info->Records[0].Key) == "hp");
     CHECK(std::string(info->Records[0].Value) == "42");
     release_presence_info(info);
+}
+
+TEST_CASE("the callback cap rejects SetPresence before state commit") {
+    presence_fixture fx;
+    EOS_HPresenceModification handle = fx.begin();
+    EOS_PresenceModification_SetStatusOptions status = {};
+    status.ApiVersion = EOS_PRESENCEMODIFICATION_SETSTATUS_API_LATEST;
+    status.Status = EOS_Presence_EStatus::EOS_PS_Away;
+    REQUIRE(fx.presence.modification_set_status(handle, &status) == EOS_EResult::EOS_Success);
+    EOS_PresenceModification_SetJoinInfoOptions join = {};
+    join.ApiVersion = EOS_PRESENCEMODIFICATION_SETJOININFO_API_LATEST;
+    join.JoinInfo = "cap-accepted-later";
+    REQUIRE(fx.presence.modification_set_join_info(handle, &join) == EOS_EResult::EOS_Success);
+
+    const std::size_t limit = callback_manager::default_callback_retention_limit();
+    EOS_Presence_QueryPresenceOptions cached = {};
+    cached.ApiVersion = EOS_PRESENCE_QUERYPRESENCE_API_LATEST;
+    cached.LocalUserId = fx.me();
+    cached.TargetUserId = fx.me();
+    for (std::size_t i = 0; i < limit; ++i) {
+        fx.presence.query_presence(&cached, 0, on_query);
+    }
+
+    EOS_Presence_SetPresenceOptions set = {};
+    set.ApiVersion = EOS_PRESENCE_SETPRESENCE_API_LATEST;
+    set.LocalUserId = fx.me();
+    set.PresenceModificationHandle = handle;
+    fx.presence.set_presence(&set, 0, on_set); // rejected newest
+    CHECK(fx.callbacks.retained_callback_count() == limit);
+    CHECK_FALSE(g_set_fired);
+
+    EOS_Presence_CopyPresenceOptions copy = {};
+    copy.ApiVersion = EOS_PRESENCE_COPYPRESENCE_API_LATEST;
+    copy.LocalUserId = fx.me();
+    copy.TargetUserId = fx.me();
+    EOS_Presence_Info* info = 0;
+    REQUIRE(fx.presence.copy_presence(&copy, &info) == EOS_EResult::EOS_Success);
+    CHECK(info->Status == EOS_Presence_EStatus::EOS_PS_Online);
+    release_presence_info(info);
+    EOS_Presence_GetJoinInfoOptions get = {};
+    get.ApiVersion = EOS_PRESENCE_GETJOININFO_API_LATEST;
+    get.LocalUserId = fx.me();
+    get.TargetUserId = fx.me();
+    char buffer[64] = {};
+    i32 length = sizeof(buffer);
+    CHECK(fx.presence.get_join_info(&get, buffer, &length) == EOS_EResult::EOS_NotFound);
+
+    fx.callbacks.tick();
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+    g_set_fired = false;
+    fx.presence.set_presence(&set, 0, on_set);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+    REQUIRE(fx.presence.copy_presence(&copy, &info) == EOS_EResult::EOS_Success);
+    CHECK(info->Status == EOS_Presence_EStatus::EOS_PS_Away);
+    release_presence_info(info);
+    length = sizeof(buffer);
+    REQUIRE(fx.presence.get_join_info(&get, buffer, &length) == EOS_EResult::EOS_Success);
+    CHECK(std::string(buffer) == "cap-accepted-later");
+    fx.callbacks.tick();
+    CHECK(g_set_fired);
+    CHECK(g_set_result == EOS_EResult::EOS_Success);
+    fx.presence.modification_release(handle);
 }
 
 TEST_CASE("presence data records upsert and delete") {
@@ -287,6 +418,34 @@ TEST_CASE("querying our own presence settles at once") {
     CHECK(g_query_result == EOS_EResult::EOS_Success);
 }
 
+TEST_CASE("the callback cap drops a Presence query before pending or network work") {
+    presence_fixture fx;
+    const std::size_t limit = callback_manager::default_callback_retention_limit();
+    EOS_Presence_QueryPresenceOptions cached = {};
+    cached.ApiVersion = EOS_PRESENCE_QUERYPRESENCE_API_LATEST;
+    cached.LocalUserId = fx.me();
+    cached.TargetUserId = fx.me();
+    for (std::size_t i = 0; i < limit; ++i) {
+        fx.presence.query_presence(&cached, 0, on_query);
+    }
+    REQUIRE(fx.callbacks.retained_callback_count() == limit);
+
+    EOS_Presence_QueryPresenceOptions remote = cached;
+    remote.TargetUserId =
+        id_registry::instance().get_epic_account_id(std::string(32, '9'));
+    fx.presence.query_presence(&remote, 0, on_query); // rejected newest
+    CHECK(fx.callbacks.retained_callback_count() == limit);
+    CHECK(fx.presence.pending_query_count() == 0);
+
+    fx.callbacks.tick();
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+    g_query_fired = false;
+    fx.presence.query_presence(&remote, 0, on_query);
+    CHECK(fx.callbacks.retained_callback_count() == 1);
+    CHECK(fx.presence.pending_query_count() == 1);
+    CHECK_FALSE(g_query_fired);
+}
+
 TEST_CASE("a released modification stops working and can be released again safely") {
     presence_fixture fx;
     EOS_HPresenceModification handle = fx.begin();
@@ -402,6 +561,24 @@ TEST_CASE("an over-cap or out-of-range inbound presence is refused, not cached")
     CHECK(fx.presence.has_presence(&has) == EOS_FALSE);
 }
 
+TEST_CASE("an inbound presence with trailing bytes is rejected") {
+    presence_fixture fx;
+    const std::string friend_id(32, 'e');
+    const std::string owner(32, '1');
+    fx.meets(owner, friend_id);
+
+    net_envelope envelope =
+        presence_envelope(fx.settings, owner, remote_presence(friend_id, 1));
+    envelope.payload.push_back(0xa5);
+    CHECK(fx.presence.on_network_message(envelope));
+
+    EOS_Presence_HasPresenceOptions has = {};
+    has.ApiVersion = EOS_PRESENCE_HASPRESENCE_API_LATEST;
+    has.LocalUserId = fx.me();
+    has.TargetUserId = id_registry::instance().get_epic_account_id(friend_id);
+    CHECK(fx.presence.has_presence(&has) == EOS_FALSE);
+}
+
 // A peer that sends rubbish must not poison the account it does own: the next thing it sends, if it
 // is well formed, still lands. It is the same peer both times, because an account has exactly one
 // peer whose key derives it.
@@ -439,15 +616,18 @@ TEST_CASE("an identical presence re-broadcast does not fire the change notificat
     presence_info info = remote_presence(friend_id, 1);
     info.rich_text = "hi";
     fx.presence.on_network_message(presence_envelope(fx.settings, owner, info));
+    fx.callbacks.tick();
     CHECK(g_change_count == 1);
 
     // The same presence again -- a peer answering a request, or re-announcing on connect.
     fx.presence.on_network_message(presence_envelope(fx.settings, owner, info));
+    fx.callbacks.tick();
     CHECK(g_change_count == 1);
 
     // A real change fires again.
     info.rich_text = "bye";
     fx.presence.on_network_message(presence_envelope(fx.settings, owner, info));
+    fx.callbacks.tick();
     CHECK(g_change_count == 2);
 }
 

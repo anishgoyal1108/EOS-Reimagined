@@ -82,6 +82,9 @@ public:
     bool run_callbacks(frame_result& result);
     void free_callback(frame_result& result);
 
+    // Diagnostics used by the callback-retention coupling regression.
+    std::size_t pending_query_count() const;
+
     // --- i_run_network ---
     bool on_network_message(const net_envelope& message);
 

@@ -38,6 +38,7 @@ add_executable(unit_tests
     unit/test_sessions.cpp
     unit/test_presence.cpp
     unit/test_lobby.cpp
+    unit/test_lobby_versions.cpp
     unit/test_ui.cpp
     unit/test_control_protocol.cpp
     unit/test_integratedplatform.cpp
@@ -85,6 +86,10 @@ if(Python3_Interpreter_FOUND)
         NAME manager_package_tests
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_manager_package.py
     )
+    add_test(
+        NAME inspect_game_tests
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_inspect_game.py
+    )
 endif()
 
 # Integration tests load the real built library through the C ABI, exactly like a game would,
@@ -93,6 +98,9 @@ endif()
 add_executable(integration_tests
     integration/main.cpp
     integration/test_bootstrap.cpp
+    integration/test_connect_abi.cpp
+    integration/test_lobby_abi.cpp
+    integration/test_runtime_lifetime.cpp
 )
 if(WIN32)
     target_sources(integration_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/dynlib_win32.cpp)
@@ -137,7 +145,9 @@ target_include_directories(integration_trace PRIVATE
 target_link_libraries(integration_trace PRIVATE doctest)
 target_compile_definitions(integration_trace PRIVATE
     "EOSR_PROBE_DIR=\"${CMAKE_BINARY_DIR}/trace-probe\""
-    "EOSR_EXPECTED_BUILD_ID=\"${EOSR_BUILD_ID}\"")
+    "EOSR_EXPECTED_BUILD_ID=\"${EOSR_BUILD_ID}\""
+    "EOSR_EXPECTED_BUILD_CONFIG=\"$<CONFIG>\""
+    "EOSR_EXPECTED_BUILD_COMPILER=\"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\"")
 add_dependencies(integration_trace eos_shared)
 set_target_properties(integration_trace PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -233,6 +243,90 @@ add_test(
         -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
 )
 set_tests_properties(integration_abi_join PROPERTIES TIMEOUT 120)
+
+# A RoR2-shaped Lobby probe: two standalone processes load only the public C ABI and drive the
+# complete create/search/details/join/roster/notification/leave/destroy lifecycle. Each CTest run
+# contains ten fresh process pairs so the required consecutive-run evidence is reproducible.
+if(WIN32 AND Python3_Interpreter_FOUND)
+    add_executable(lobby_node e2e/lobby_node.cpp)
+    target_include_directories(lobby_node PRIVATE ${CMAKE_SOURCE_DIR}/include/eos)
+    add_dependencies(lobby_node eos_shared)
+    set_target_properties(lobby_node PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+    add_test(
+        NAME lobby_e2e
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_node_lobby.py
+            --node $<TARGET_FILE:lobby_node>
+            --dll $<TARGET_FILE:eos_shared>
+            --repeat 10
+            --work-root ${CMAKE_BINARY_DIR}/lobby-e2e-runs
+            --retain-artifacts
+            --max-retained-suites 5
+            --max-retained-runs 10
+    )
+    set_tests_properties(lobby_e2e PROPERTIES
+        LABELS "e2e;lobby"
+        RUN_SERIAL TRUE
+        TIMEOUT 120
+    )
+
+    # A distinct lifetime probe: the same two processes, SDK initialization, platform handles,
+    # logins, and notification registrations survive forty complete Lobby cycles. Keeping this
+    # separate preserves --repeat's fresh-process evidence and makes the longer port-owning test
+    # independently selectable.
+    add_test(
+        NAME lobby_e2e_long_lived
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_node_lobby_long_lived.py
+            --node $<TARGET_FILE:lobby_node>
+            --dll $<TARGET_FILE:eos_shared>
+            --cycles 40
+            --memory-warmup-cycles 32
+            --max-post-warmup-range-mib 16
+            --work-root ${CMAKE_BINARY_DIR}/lobby-e2e-long-lived-runs
+            --retain-artifacts
+            --max-retained-suites 5
+    )
+    set_tests_properties(lobby_e2e_long_lived PROPERTIES
+        LABELS "e2e;lobby;soak"
+        RUN_SERIAL TRUE
+        TIMEOUT 300
+    )
+
+    add_test(
+        NAME lobby_e2e_artifact_persistence
+        COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_node_lobby_artifacts.py
+    )
+    set_tests_properties(lobby_e2e_artifact_persistence PROPERTIES
+        LABELS "e2e;lobby;unit"
+        TIMEOUT 10
+    )
+
+    add_test(
+        NAME lobby_e2e_long_lived_unit
+        COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_node_lobby_long_lived_harness.py
+    )
+    set_tests_properties(lobby_e2e_long_lived_unit PROPERTIES
+        LABELS "e2e;lobby;unit"
+        TIMEOUT 10
+    )
+
+    # The shared-SMB two-machine coordinator is unit-tested with simulated claims, streams,
+    # controls, and evidence. This never starts a remote process; a real two-PC run remains a
+    # separately authorized manual validation step.
+    add_test(
+        NAME lobby_two_machine_harness_unit
+        COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_machine_lobby_harness.py
+    )
+    set_tests_properties(lobby_two_machine_harness_unit PROPERTIES
+        LABELS "e2e;lobby;unit"
+        TIMEOUT 15
+    )
+endif()
 
 if(UNIX AND CMAKE_NM)
     add_test(

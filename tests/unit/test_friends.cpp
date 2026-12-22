@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <cstdint>
 #include <string>
 
 #include "eos_common.h"
@@ -125,12 +126,49 @@ const char* peer_a_epic = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const char* peer_b_puid = "22222222222222222222222222222222";
 const char* peer_b_epic = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
+EOS_EpicAccountId fabricated_epic_id() {
+    return reinterpret_cast<EOS_EpicAccountId>(static_cast<std::uintptr_t>(1));
+}
+
 } // namespace
 
 TEST_CASE("a fresh friends list is empty") {
     friends_fixture fx;
     CHECK(fx.count() == 0);
     CHECK(fx.status(fx.id(peer_a_epic)) == EOS_EFriendsStatus::EOS_FS_NotFriends);
+}
+
+TEST_CASE("friends APIs reject fabricated Epic account handles without dereferencing them") {
+    friends_fixture fx;
+
+    EOS_Friends_QueryFriendsOptions query = {};
+    query.ApiVersion = EOS_FRIENDS_QUERYFRIENDS_API_LATEST;
+    query.LocalUserId = fabricated_epic_id();
+    fx.friends.query_friends(&query, 0, on_query);
+    CHECK(g_query_count == 0);
+    fx.callbacks.tick();
+    CHECK(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_InvalidParameters);
+
+    EOS_Friends_SendInviteOptions invite = {};
+    invite.ApiVersion = EOS_FRIENDS_SENDINVITE_API_LATEST;
+    invite.LocalUserId = fx.me();
+    invite.TargetUserId = fabricated_epic_id();
+    fx.friends.send_invite(&invite, 0, on_invite);
+    CHECK(g_invite_result == EOS_EResult::EOS_UnexpectedError);
+    fx.callbacks.tick();
+    CHECK(g_invite_result == EOS_EResult::EOS_InvalidParameters);
+
+    EOS_Friends_GetFriendsCountOptions count = {};
+    count.ApiVersion = EOS_FRIENDS_GETFRIENDSCOUNT_API_LATEST;
+    count.LocalUserId = fabricated_epic_id();
+    CHECK(fx.friends.get_friends_count(&count) == 0);
+
+    EOS_Friends_GetStatusOptions status = {};
+    status.ApiVersion = EOS_FRIENDS_GETSTATUS_API_LATEST;
+    status.LocalUserId = fx.me();
+    status.TargetUserId = fabricated_epic_id();
+    CHECK(fx.friends.get_status(&status) == EOS_EFriendsStatus::EOS_FS_NotFriends);
 }
 
 TEST_CASE("every meshed peer is a friend, learned from its key-derived id") {

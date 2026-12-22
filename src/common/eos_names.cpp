@@ -41,6 +41,27 @@ const char* credential_type_name(EOS_EExternalCredentialType type) {
     return "";
 }
 
+const char* external_account_type_name(EOS_EExternalAccountType type) {
+    switch (type) {
+        case EOS_EExternalAccountType::EOS_EAT_EPIC: return "EOS_EAT_EPIC";
+        case EOS_EExternalAccountType::EOS_EAT_STEAM: return "EOS_EAT_STEAM";
+        case EOS_EExternalAccountType::EOS_EAT_PSN: return "EOS_EAT_PSN";
+        case EOS_EExternalAccountType::EOS_EAT_XBL: return "EOS_EAT_XBL";
+        case EOS_EExternalAccountType::EOS_EAT_DISCORD: return "EOS_EAT_DISCORD";
+        case EOS_EExternalAccountType::EOS_EAT_GOG: return "EOS_EAT_GOG";
+        case EOS_EExternalAccountType::EOS_EAT_NINTENDO: return "EOS_EAT_NINTENDO";
+        case EOS_EExternalAccountType::EOS_EAT_UPLAY: return "EOS_EAT_UPLAY";
+        case EOS_EExternalAccountType::EOS_EAT_OPENID: return "EOS_EAT_OPENID";
+        case EOS_EExternalAccountType::EOS_EAT_APPLE: return "EOS_EAT_APPLE";
+        case EOS_EExternalAccountType::EOS_EAT_GOOGLE: return "EOS_EAT_GOOGLE";
+        case EOS_EExternalAccountType::EOS_EAT_OCULUS: return "EOS_EAT_OCULUS";
+        case EOS_EExternalAccountType::EOS_EAT_ITCHIO: return "EOS_EAT_ITCHIO";
+        case EOS_EExternalAccountType::EOS_EAT_AMAZON: return "EOS_EAT_AMAZON";
+        case EOS_EExternalAccountType::EOS_EAT_VIVEPORT: return "EOS_EAT_VIVEPORT";
+    }
+    return "";
+}
+
 const char* connection_closed_reason_name(EOS_EConnectionClosedReason reason) {
     switch (reason) {
         case EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser: return "EOS_CCR_ClosedByLocalUser";

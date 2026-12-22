@@ -15,30 +15,23 @@
 
 namespace {
 
-eosr::sdk_sessions* live_sessions() {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    return &platform->sessions();
+eosr::sdk_sessions* resolve_sessions(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->sessions() : 0;
+}
+typedef eosr::interface_lease<eosr::sdk_sessions> locked_sessions;
+
+locked_sessions live_sessions() {
+    return locked_sessions(eosr::if_sessions, resolve_sessions);
 }
 
-// The Sessions handle itself is the platform's slot, so it can be checked exactly.
-eosr::sdk_sessions* checked_sessions(EOS_HSessions handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HSessions>(platform->interface_handle(eosr::if_sessions))) {
-        return 0;
-    }
-    return &platform->sessions();
+locked_sessions checked_sessions(EOS_HSessions handle) {
+    return locked_sessions(handle, eosr::if_sessions, resolve_sessions);
 }
 
 template <class delegate_type>
 void stub_async(EOS_HSessions handle, void* client_data, delegate_type delegate,
                 std::size_t info_size) {
-    eosr::sdk_sessions* sessions = checked_sessions(handle);
+    locked_sessions sessions = checked_sessions(handle);
     if (sessions != 0) {
         sessions->queue_stub_result(client_data,
                                     reinterpret_cast<eosr::completion_delegate>(delegate), info_size);
@@ -48,7 +41,7 @@ void stub_async(EOS_HSessions handle, void* client_data, delegate_type delegate,
 template <class delegate_type>
 EOS_NotificationId stub_notify(EOS_HSessions handle, void* client_data, delegate_type delegate,
                                std::size_t info_size, const char* event) {
-    eosr::sdk_sessions* sessions = checked_sessions(handle);
+    locked_sessions sessions = checked_sessions(handle);
     if (sessions == 0) {
         return EOS_INVALID_NOTIFICATIONID;
     }
@@ -82,7 +75,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionModification(EOS_HSessio
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_Sessions_CreateSessionModification",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionModificationHandle != 0) {
         *OutSessionModificationHandle = 0;
     }
@@ -99,7 +92,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_UpdateSessionModification(EOS_HSessio
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_Sessions_UpdateSessionModification",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionModificationHandle != 0) {
         *OutSessionModificationHandle = 0;
     }
@@ -116,7 +109,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionSearch(EOS_HSessions Han
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_Sessions_CreateSessionSearch",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionSearchHandle != 0) {
         *OutSessionSearchHandle = 0;
     }
@@ -132,7 +125,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopyActiveSessionHandle(EOS_HSessions
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_Sessions_CopyActiveSessionHandle",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionHandle != 0) {
         *OutSessionHandle = 0;
     }
@@ -147,7 +140,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopyActiveSessionHandle(EOS_HSessions
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_IsUserInSession(EOS_HSessions Handle, const EOS_Sessions_IsUserInSessionOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_IsUserInSession",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     const EOS_EResult result =
         (sessions != 0) ? sessions->is_user_in_session(Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -157,7 +150,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_IsUserInSession(EOS_HSessions Handle,
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_DumpSessionState(EOS_HSessions Handle, const EOS_Sessions_DumpSessionStateOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_DumpSessionState",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     const EOS_EResult result =
         (sessions != 0) ? sessions->dump_session_state(Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -168,7 +161,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_UpdateSession(EOS_HSessions Handle, const EO
                                               void* ClientData, const EOS_Sessions_OnUpdateSessionCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_UpdateSession",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->update_session(Options, ClientData, CompletionDelegate);
     }
@@ -178,7 +171,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_DestroySession(EOS_HSessions Handle, const E
                                               void* ClientData, const EOS_Sessions_OnDestroySessionCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_DestroySession",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->destroy_session(Options, ClientData, CompletionDelegate);
     }
@@ -188,7 +181,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_JoinSession(EOS_HSessions Handle, const EOS_
                                               void* ClientData, const EOS_Sessions_OnJoinSessionCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_JoinSession",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->join_session(Options, ClientData, CompletionDelegate);
     }
@@ -198,7 +191,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_StartSession(EOS_HSessions Handle, const EOS
                                               void* ClientData, const EOS_Sessions_OnStartSessionCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_StartSession",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->start_session(Options, ClientData, CompletionDelegate);
     }
@@ -208,7 +201,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_EndSession(EOS_HSessions Handle, const EOS_S
                                               void* ClientData, const EOS_Sessions_OnEndSessionCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_EndSession",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->end_session(Options, ClientData, CompletionDelegate);
     }
@@ -218,7 +211,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RegisterPlayers(EOS_HSessions Handle, const 
                                               void* ClientData, const EOS_Sessions_OnRegisterPlayersCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_RegisterPlayers",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->register_players(Options, ClientData, CompletionDelegate);
     }
@@ -228,7 +221,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_UnregisterPlayers(EOS_HSessions Handle, cons
                                               void* ClientData, const EOS_Sessions_OnUnregisterPlayersCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Sessions_UnregisterPlayers",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->unregister_players(Options, ClientData, CompletionDelegate);
     }
@@ -241,7 +234,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetBucketId(EOS_HSessionMo
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetBucketId",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_bucket_id(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -253,7 +246,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetHostAddress(EOS_HSessio
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetHostAddress",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_host_address(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -265,7 +258,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetPermissionLevel(EOS_HSe
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetPermissionLevel",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_permission_level(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -277,7 +270,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetJoinInProgressAllowed(E
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetJoinInProgressAllowed",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_join_in_progress(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -289,7 +282,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetMaxPlayers(EOS_HSession
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetMaxPlayers",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_max_players(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -301,7 +294,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetInvitesAllowed(EOS_HSes
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetInvitesAllowed",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_invites_allowed(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -313,7 +306,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_AddAttribute(EOS_HSessionM
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_AddAttribute",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_add_attribute(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -325,7 +318,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_RemoveAttribute(EOS_HSessi
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_RemoveAttribute",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_remove_attribute(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -338,7 +331,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_SetSessionId(EOS_HSessionSearch 
                                                            const EOS_SessionSearch_SetSessionIdOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionSearch_SetSessionId",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->search_set_session_id(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -350,7 +343,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_SetTargetUserId(EOS_HSessionSear
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionSearch_SetTargetUserId",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->search_set_target_user(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -361,7 +354,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_SetParameter(EOS_HSessionSearch 
                                                            const EOS_SessionSearch_SetParameterOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionSearch_SetParameter",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->search_set_parameter(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -372,7 +365,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_RemoveParameter(EOS_HSessionSear
                                                            const EOS_SessionSearch_RemoveParameterOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionSearch_RemoveParameter",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->search_remove_parameter(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -383,7 +376,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_SetMaxResults(EOS_HSessionSearch
                                                            const EOS_SessionSearch_SetMaxResultsOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionSearch_SetMaxResults",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->search_set_max_results(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -394,7 +387,7 @@ EOS_DECLARE_FUNC(void) EOS_SessionSearch_Find(EOS_HSessionSearch Handle, const E
                                              void* ClientData, const EOS_SessionSearch_OnFindCallback CompletionDelegate) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionSearch_Find",
                                  api_version(Options), eosr::call_mode::async);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (sessions != 0) {
         sessions->search_find(Handle, Options, ClientData, CompletionDelegate);
     }
@@ -405,7 +398,7 @@ EOS_DECLARE_FUNC(uint32_t) EOS_SessionSearch_GetSearchResultCount(EOS_HSessionSe
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionSearch_GetSearchResultCount",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const u32 result = (sessions != 0) ? sessions->search_result_count(Handle) : 0;
     return eosr::traced_count(eosr_trace, result);
 }
@@ -416,7 +409,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_CopySearchResultByIndex(EOS_HSes
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_SessionSearch_CopySearchResultByIndex",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (OutSessionHandle != 0) {
         *OutSessionHandle = 0;
     }
@@ -436,7 +429,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopyInfo(EOS_HSessionDetails Ha
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_SessionDetails_CopyInfo",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (OutSessionInfo != 0) {
         *OutSessionInfo = 0;
     }
@@ -453,7 +446,7 @@ EOS_DECLARE_FUNC(uint32_t) EOS_SessionDetails_GetSessionAttributeCount(EOS_HSess
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionDetails_GetSessionAttributeCount",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const u32 result = (sessions != 0) ? sessions->details_attribute_count(Handle) : 0;
     return eosr::traced_count(eosr_trace, result);
 }
@@ -465,7 +458,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByIndex(EOS
     eosr::trace_scope eosr_trace(trace,
                                  "EOS_SessionDetails_CopySessionAttributeByIndex",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (OutSessionAttribute != 0) {
         *OutSessionAttribute = 0;
     }
@@ -485,7 +478,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByKey(EOS_H
     eosr::trace_scope eosr_trace(trace,
                                  "EOS_SessionDetails_CopySessionAttributeByKey",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (OutSessionAttribute != 0) {
         *OutSessionAttribute = 0;
     }
@@ -506,7 +499,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_ActiveSession_CopyInfo(EOS_HActiveSession Hand
     eosr::tracer& trace = eosr::global_tracer();
     eosr::trace_scope eosr_trace(trace, "EOS_ActiveSession_CopyInfo",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (OutActiveSessionInfo != 0) {
         *OutActiveSessionInfo = 0;
     }
@@ -523,7 +516,7 @@ EOS_DECLARE_FUNC(uint32_t) EOS_ActiveSession_GetRegisteredPlayerCount(EOS_HActiv
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_ActiveSession_GetRegisteredPlayerCount",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const u32 result = (sessions != 0) ? sessions->active_registered_count(Handle) : 0;
     return eosr::traced_count(eosr_trace, result);
 }
@@ -533,7 +526,7 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ActiveSession_GetRegisteredPlayerByIndex
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_ActiveSession_GetRegisteredPlayerByIndex",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_ProductUserId result =
         (sessions != 0) ? sessions->active_registered_by_index(Handle, Options) : 0;
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::puid);
@@ -545,7 +538,7 @@ EOS_DECLARE_FUNC(void) EOS_SessionModification_Release(EOS_HSessionModification 
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_Release", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (sessions != 0) {
         sessions->modification_release(SessionModificationHandle);
     }
@@ -554,7 +547,7 @@ EOS_DECLARE_FUNC(void) EOS_SessionModification_Release(EOS_HSessionModification 
 EOS_DECLARE_FUNC(void) EOS_SessionSearch_Release(EOS_HSessionSearch SessionSearchHandle) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionSearch_Release", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (sessions != 0) {
         sessions->search_release(SessionSearchHandle);
     }
@@ -563,7 +556,7 @@ EOS_DECLARE_FUNC(void) EOS_SessionSearch_Release(EOS_HSessionSearch SessionSearc
 EOS_DECLARE_FUNC(void) EOS_SessionDetails_Release(EOS_HSessionDetails SessionHandle) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_SessionDetails_Release", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (sessions != 0) {
         sessions->details_release(SessionHandle);
     }
@@ -572,7 +565,7 @@ EOS_DECLARE_FUNC(void) EOS_SessionDetails_Release(EOS_HSessionDetails SessionHan
 EOS_DECLARE_FUNC(void) EOS_ActiveSession_Release(EOS_HActiveSession ActiveSessionHandle) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ActiveSession_Release", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     if (sessions != 0) {
         sessions->active_release(ActiveSessionHandle);
     }
@@ -691,13 +684,12 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetAllowedPlatformIds(EOS_
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_SessionModification_SetAllowedPlatformIds",
                                  api_version(Options), eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = live_sessions();
+    locked_sessions sessions = live_sessions();
     const EOS_EResult result =
         (sessions != 0) ? sessions->modification_set_allowed_platform_ids(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
 }
-
 EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Sessions_AddNotifySessionInviteReceived(EOS_HSessions Handle, const EOS_Sessions_AddNotifySessionInviteReceivedOptions* Options,
                                                                        void* ClientData, const EOS_Sessions_OnSessionInviteReceivedCallback Handler) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
@@ -713,7 +705,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RemoveNotifySessionInviteReceived(EOS_HSessi
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Sessions_RemoveNotifySessionInviteReceived", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->remove_notification(InId);
     }
@@ -734,7 +726,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RemoveNotifySessionInviteAccepted(EOS_HSessi
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Sessions_RemoveNotifySessionInviteAccepted", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->remove_notification(InId);
     }
@@ -755,7 +747,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RemoveNotifySessionInviteRejected(EOS_HSessi
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Sessions_RemoveNotifySessionInviteRejected", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->remove_notification(InId);
     }
@@ -776,7 +768,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RemoveNotifyJoinSessionAccepted(EOS_HSession
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Sessions_RemoveNotifyJoinSessionAccepted", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->remove_notification(InId);
     }
@@ -797,7 +789,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RemoveNotifyLeaveSessionRequested(EOS_HSessi
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Sessions_RemoveNotifyLeaveSessionRequested", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->remove_notification(InId);
     }
@@ -819,7 +811,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_RemoveNotifySendSessionNativeInviteRequested
     eosr::trace_scope eosr_trace(
         eosr::global_tracer(), "EOS_Sessions_RemoveNotifySendSessionNativeInviteRequested", 0,
         eosr::call_mode::sync);
-    eosr::sdk_sessions* sessions = checked_sessions(Handle);
+    locked_sessions sessions = checked_sessions(Handle);
     if (sessions != 0) {
         sessions->remove_notification(InId);
     }

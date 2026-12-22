@@ -11,15 +11,14 @@
 
 namespace {
 
-eosr::sdk_friends* checked_friends(EOS_HFriends handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HFriends>(platform->interface_handle(eosr::if_friends))) {
-        return 0;
-    }
-    return &platform->friends();
+eosr::sdk_friends* resolve_friends(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->friends() : 0;
+}
+
+typedef eosr::interface_lease<eosr::sdk_friends> locked_friends;
+
+locked_friends checked_friends(EOS_HFriends handle) {
+    return locked_friends(handle, eosr::if_friends, resolve_friends);
 }
 
 } // namespace
@@ -30,7 +29,7 @@ EOS_DECLARE_FUNC(void) EOS_Friends_QueryFriends(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_QueryFriends",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     if (friends != 0) {
         friends->query_friends(Options, ClientData, CompletionDelegate);
     }
@@ -42,7 +41,7 @@ EOS_DECLARE_FUNC(void) EOS_Friends_SendInvite(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_SendInvite",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     if (friends != 0) {
         friends->send_invite(Options, ClientData, CompletionDelegate);
     }
@@ -54,7 +53,7 @@ EOS_DECLARE_FUNC(void) EOS_Friends_AcceptInvite(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_AcceptInvite",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     if (friends != 0) {
         friends->accept_invite(Options, ClientData, CompletionDelegate);
     }
@@ -66,7 +65,7 @@ EOS_DECLARE_FUNC(void) EOS_Friends_RejectInvite(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_RejectInvite",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     if (friends != 0) {
         friends->reject_invite(Options, ClientData, CompletionDelegate);
     }
@@ -77,7 +76,7 @@ EOS_DECLARE_FUNC(int32_t) EOS_Friends_GetFriendsCount(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_GetFriendsCount",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     return eosr::traced_count(
         eosr_trace, (friends != 0) ? friends->get_friends_count(Options) : 0);
 }
@@ -87,7 +86,7 @@ EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_Friends_GetFriendAtIndex(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_GetFriendAtIndex",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     const EOS_EpicAccountId result =
         (friends != 0) ? friends->get_friend_at_index(Options) : 0;
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::eaid);
@@ -98,7 +97,7 @@ EOS_DECLARE_FUNC(EOS_EFriendsStatus) EOS_Friends_GetStatus(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_GetStatus",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     const EOS_EFriendsStatus result =
         (friends != 0) ? friends->get_status(Options)
                        : EOS_EFriendsStatus::EOS_FS_NotFriends;
@@ -112,7 +111,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Friends_AddNotifyFriendsUpdate(
                                  "EOS_Friends_AddNotifyFriendsUpdate",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     const EOS_NotificationId result =
         (friends != 0)
             ? friends->add_notify_friends_update(Options, ClientData, FriendsUpdateHandler)
@@ -125,7 +124,7 @@ EOS_DECLARE_FUNC(void) EOS_Friends_RemoveNotifyFriendsUpdate(EOS_HFriends Handle
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Friends_RemoveNotifyFriendsUpdate", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     if (friends != 0) {
         friends->remove_notify_friends_update(NotificationId);
     }
@@ -136,7 +135,7 @@ EOS_DECLARE_FUNC(int32_t) EOS_Friends_GetBlockedUsersCount(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Friends_GetBlockedUsersCount",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     return eosr::traced_count(
         eosr_trace, (friends != 0) ? friends->get_blocked_users_count(Options) : 0);
 }
@@ -147,7 +146,7 @@ EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_Friends_GetBlockedUserAtIndex(
                                  "EOS_Friends_GetBlockedUserAtIndex",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     const EOS_EpicAccountId result =
         (friends != 0) ? friends->get_blocked_user_at_index(Options) : 0;
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::eaid);
@@ -160,7 +159,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Friends_AddNotifyBlockedUsersUpdate(
                                  "EOS_Friends_AddNotifyBlockedUsersUpdate",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     const EOS_NotificationId result =
         (friends != 0)
             ? friends->add_notify_blocked_users_update(Options, ClientData,
@@ -174,7 +173,7 @@ EOS_DECLARE_FUNC(void) EOS_Friends_RemoveNotifyBlockedUsersUpdate(
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Friends_RemoveNotifyBlockedUsersUpdate", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_friends* friends = checked_friends(Handle);
+    locked_friends friends = checked_friends(Handle);
     if (friends != 0) {
         friends->remove_notify_blocked_users_update(NotificationId);
     }

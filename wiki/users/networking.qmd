@@ -15,7 +15,9 @@ what your firewall needs to allow. The byte-level contract lives in the
 **1. Discovery — UDP broadcast or configured unicast on ports 55789–55798.**
 Every running copy binds the first free port in the discovery range (default `55789–55798`,
 configurable via [`discovery_ports`](configuration.qmd)) and broadcasts a small advertisement
-every 2 seconds to every port in the range, on every broadcast-capable interface. The
+every 2 seconds to every port in the range, on every broadcast-capable interface. Automatic target
+selection always puts `127.0.0.1` first, so adapter enumeration failure cannot disable same-PC
+discovery. The
 same advertisement is also sent to every [`peer_seeds`](configuration.qmd) address on every port in
 that resolved range. This lets a routed private network such as Tailscale provide the path without
 turning the address into an identity. The advertisement says only *where to dial* — *nothing in it

@@ -72,8 +72,23 @@ bool deserialize(byte_reader& reader, lobby_join_request& msg);
 void serialize(byte_writer& writer, const lobby_join_response& msg);
 bool deserialize(byte_reader& reader, lobby_join_response& msg);
 
+void serialize(byte_writer& writer, const lobby_join_probe_request& msg);
+bool deserialize(byte_reader& reader, lobby_join_probe_request& msg);
+
+void serialize(byte_writer& writer, const lobby_join_probe_response& msg);
+bool deserialize(byte_reader& reader, lobby_join_probe_response& msg);
+
+void serialize(byte_writer& writer, const lobby_join_ack& msg);
+bool deserialize(byte_reader& reader, lobby_join_ack& msg);
+
+void serialize(byte_writer& writer, const lobby_leave_request& msg);
+bool deserialize(byte_reader& reader, lobby_leave_request& msg);
+
 void serialize(byte_writer& writer, const lobby_member_update& msg);
 bool deserialize(byte_reader& reader, lobby_member_update& msg);
+
+void serialize(byte_writer& writer, const lobby_mutation_response& msg);
+bool deserialize(byte_reader& reader, lobby_mutation_response& msg);
 
 void serialize(byte_writer& writer, const lobby_destroy& msg);
 bool deserialize(byte_reader& reader, lobby_destroy& msg);

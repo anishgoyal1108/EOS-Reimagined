@@ -90,7 +90,9 @@ automated alpha runs own the whole run folder.
 
 ## The EOS log channel
 
-Separate from the trace, the library implements the SDK's own logging surface:
+Separate from the trace, the library implements the SDK's own logging surface. Platform startup
+emits one reproducibility banner with the exact build ID, build configuration, compiler, PID,
+Product ID, Product User ID, selected discovery port, and TCP mesh port. The ordinary
 `EOS_Logging_SetCallback` and `EOS_Logging_SetLogLevel` work, and the
 [`log_level`](configuration.qmd) key sets the initial threshold (default `off` for players;
 the callback default is Warning once a game installs one). Messages go **only to the game's

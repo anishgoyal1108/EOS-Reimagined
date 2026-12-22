@@ -81,15 +81,21 @@ manager directive came from the environment, the file, or a built-in default.
 | `locale` (alias: `language`) | `EOSR_LOCALE` | string | `"en"` | Language tag reported through `EOS_UserInfo` (e.g. `en`, `pt-BR`). A locale the game itself sets via its platform options wins. |
 | `discovery_ports` | `EOSR_DISCOVERY_PORTS` | `[first, last]` (env form: `"first-last"`) | `[55789, 55798]` | The UDP port range used for peer discovery and P2P data. All players must use the same range. See [Networking](networking.qmd). |
 | `peer_seeds` | `EOSR_PEER_SEEDS` | array of IPv4 strings (env: comma-separated) | `[]` | Optional unicast bootstrap peers for routed networks such as Tailscale. Advertisements go to every seed on the configured `discovery_ports`; LAN broadcast remains enabled. |
+| `discovery_mode` | *(none)* | string | `"broadcast_and_loopback"` | The sole supported discovery mode. The exact value is accepted for same-PC launcher compatibility; any other value is diagnosed and ignored. |
 | `enable_lan` | `EOSR_ENABLE_LAN` | bool | `true` | `false` brings the platform up with **no peer network at all**: everything local keeps working and no peer can ever appear. |
 | `log_level` | `EOSR_LOG_LEVEL` | string | `"off"` | Threshold of the ordinary EOS logger (`off`/`fatal`/`err`/`warn`/`info`/`debug`/`trace`). Delivered only to the game's `EOS_Logging_SetCallback` — this is for developers; players usually want *tracing* instead. |
 | `trace_level` | `EOSR_TRACE` | string | `"off"` | The diagnostic trace sink: `off` / `errors` / `lifecycle` / `full`. See [Tracing](tracing.qmd). |
 | `trace_dir` | `EOSR_TRACE_DIR` | path | `traces` (under the data directory) | Where trace runs are written. A relative path resolves against the data directory. No `~` or variable expansion — the value is a literal path. |
 | `trace_max_bytes` | `EOSR_TRACE_MAX_BYTES` | integer | `67108864` (64 MiB) | Per-file cap before trace rotation. Clamped into [64 KiB, 1 GiB]. |
 | `trace_max_rotated_files` | `EOSR_TRACE_MAX_ROTATED` | integer | `8` | Rotated `trace.N.jsonl` files kept (not counting the live one). Clamped into [0, 64]. |
-| `instance_label` | `EOSR_INSTANCE_LABEL` | string | *(unset)* | Optional human label echoed into trace metadata (handy when running several instances). Metadata only. |
+| `instance_label` (alias: `instance_name`) | `EOSR_INSTANCE_LABEL` | string | *(unset)* | Optional human label echoed into trace metadata (handy when running several instances). Metadata only; the canonical key wins when both spellings are present. |
 | `enable_overlay` | `EOSR_ENABLE_OVERLAY` | bool | `false` | Accepted for ecosystem compatibility, **not honoured** — there is no overlay to draw. `true` is recorded as an ignored-setting diagnostic. |
 | `unlock_dlcs` | `EOSR_UNLOCK_DLCS` | bool | `false` | Accepted for ecosystem compatibility, **not honoured yet** — Ecom is an honest stub that doesn't answer ownership checks yet. `true` is recorded as an ignored-setting diagnostic. |
+
+Two filename/identity fields used by some emulator recipes are recognized but deliberately rejected:
+`product_user_id` cannot override the authenticated key-derived identity, and `log_path` cannot name
+a single file because traces own a run directory containing `trace.jsonl` and `runtime.json`. Use a
+separate `EOSR_DATA_DIR` per identity and `trace_level` plus `trace_dir` for output.
 
 And one environment variable with no file key besides `EOSR_DATA_DIR` and `EOSR_CONFIG`:
 
@@ -181,6 +187,7 @@ Everything at its default, spelled out (equivalent to no file at all):
   "locale": "en",
   "discovery_ports": [55789, 55798],
   "peer_seeds": [],
+  "discovery_mode": "broadcast_and_loopback",
   "enable_lan": true,
   "log_level": "off",
   "trace_level": "off",

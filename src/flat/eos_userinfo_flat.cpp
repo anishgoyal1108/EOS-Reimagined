@@ -11,15 +11,14 @@
 
 namespace {
 
-eosr::sdk_userinfo* checked_userinfo(EOS_HUserInfo handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HUserInfo>(platform->interface_handle(eosr::if_userinfo))) {
-        return 0;
-    }
-    return &platform->userinfo();
+eosr::sdk_userinfo* resolve_userinfo(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->userinfo() : 0;
+}
+
+typedef eosr::interface_lease<eosr::sdk_userinfo> locked_userinfo;
+
+locked_userinfo checked_userinfo(EOS_HUserInfo handle) {
+    return locked_userinfo(handle, eosr::if_userinfo, resolve_userinfo);
 }
 
 template <class T>
@@ -44,7 +43,7 @@ EOS_DECLARE_FUNC(void) EOS_UserInfo_QueryUserInfo(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UserInfo_QueryUserInfo",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo != 0) {
         userinfo->query_user_info(Options, ClientData, CompletionDelegate);
     }
@@ -57,7 +56,7 @@ EOS_DECLARE_FUNC(void) EOS_UserInfo_QueryUserInfoByDisplayName(
                                  "EOS_UserInfo_QueryUserInfoByDisplayName",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo != 0) {
         userinfo->query_user_info_by_display_name(Options, ClientData, CompletionDelegate);
     }
@@ -70,7 +69,7 @@ EOS_DECLARE_FUNC(void) EOS_UserInfo_QueryUserInfoByExternalAccount(
                                  "EOS_UserInfo_QueryUserInfoByExternalAccount",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo != 0) {
         userinfo->query_user_info_by_external_account(Options, ClientData, CompletionDelegate);
     }
@@ -83,7 +82,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UserInfo_CopyUserInfo(
     eosr::trace_scope eosr_trace(trace, "EOS_UserInfo_CopyUserInfo",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo == 0) {
         if (OutUserInfo != 0) {
             *OutUserInfo = 0;
@@ -100,7 +99,7 @@ EOS_DECLARE_FUNC(uint32_t) EOS_UserInfo_GetExternalUserInfoCount(
                                  "EOS_UserInfo_GetExternalUserInfoCount",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     return eosr::traced_count(
         eosr_trace, (userinfo != 0) ? userinfo->get_external_user_info_count(Options) : 0);
 }
@@ -112,7 +111,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UserInfo_CopyExternalUserInfoByIndex(
     eosr::trace_scope eosr_trace(trace, "EOS_UserInfo_CopyExternalUserInfoByIndex",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo == 0) {
         if (OutExternalUserInfo != 0) {
             *OutExternalUserInfo = 0;
@@ -133,7 +132,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UserInfo_CopyExternalUserInfoByAccountType(
                                  "EOS_UserInfo_CopyExternalUserInfoByAccountType",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo == 0) {
         if (OutExternalUserInfo != 0) {
             *OutExternalUserInfo = 0;
@@ -154,7 +153,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UserInfo_CopyExternalUserInfoByAccountId(
                                  "EOS_UserInfo_CopyExternalUserInfoByAccountId",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo == 0) {
         if (OutExternalUserInfo != 0) {
             *OutExternalUserInfo = 0;
@@ -174,7 +173,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UserInfo_CopyBestDisplayName(
     eosr::trace_scope eosr_trace(trace, "EOS_UserInfo_CopyBestDisplayName",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo == 0) {
         if (OutBestDisplayName != 0) {
             *OutBestDisplayName = 0;
@@ -194,7 +193,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UserInfo_CopyBestDisplayNameWithPlatform(
                                  "EOS_UserInfo_CopyBestDisplayNameWithPlatform",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     if (userinfo == 0) {
         if (OutBestDisplayName != 0) {
             *OutBestDisplayName = 0;
@@ -213,7 +212,7 @@ EOS_DECLARE_FUNC(EOS_OnlinePlatformType) EOS_UserInfo_GetLocalPlatformType(
                                  "EOS_UserInfo_GetLocalPlatformType",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_userinfo* userinfo = checked_userinfo(Handle);
+    locked_userinfo userinfo = checked_userinfo(Handle);
     const EOS_OnlinePlatformType result =
         (userinfo != 0) ? userinfo->get_local_platform_type(Options) : EOS_OPT_Unknown;
     return eosr::traced_enum(

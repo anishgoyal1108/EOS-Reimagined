@@ -18,6 +18,24 @@
 
 namespace {
 
+bool bounded_id_string(const char* input, std::string& out) {
+    if (input == 0) {
+        // The EOS SDK interns a null string as the same valid, empty opaque-id handle returned
+        // for "".  RoR2 relies on that sentinel for an unoccupied lobby-list slot before passing
+        // the handle through its avatar cache, whose dictionary does not accept a null key.
+        out.clear();
+        return true;
+    }
+    const void* terminator =
+        std::memchr(input, '\0', eosr::max_interned_id_string_length + 1);
+    if (terminator == 0) {
+        return false;
+    }
+    const char* end = static_cast<const char*>(terminator);
+    out.assign(input, static_cast<std::size_t>(end - input));
+    return true;
+}
+
 // Copy an id string into the caller's buffer following the EOS out-parameter contract.
 EOS_EResult id_to_string(const std::string& id_str, bool valid, char* out_buffer,
                          int32_t* in_out_length) {
@@ -49,15 +67,16 @@ EOS_DECLARE_FUNC(const char*) EOS_EResult_ToString(EOS_EResult Result) {
 EOS_DECLARE_FUNC(EOS_Bool) EOS_EpicAccountId_IsValid(EOS_EpicAccountId AccountId) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EpicAccountId_IsValid", 0,
                                  eosr::call_mode::sync);
-    return eosr::traced_bool(eosr_trace,
-                             (AccountId != 0 && AccountId->valid) ? EOS_TRUE : EOS_FALSE);
+    const bool owned = eosr::id_registry::instance().owns_epic_account_id(AccountId);
+    return eosr::traced_bool(eosr_trace, (owned && AccountId->valid) ? EOS_TRUE : EOS_FALSE);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_EpicAccountId_ToString(EOS_EpicAccountId AccountId,
                                                          char* OutBuffer, int32_t* InOutBufferLength) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EpicAccountId_ToString", 0,
                                  eosr::call_mode::sync);
-    const bool valid = (AccountId != 0 && AccountId->valid);
+    const bool valid = eosr::id_registry::instance().owns_epic_account_id(AccountId) &&
+                       AccountId->valid;
     return eosr::traced_result(
         eosr_trace,
         id_to_string(valid ? AccountId->id_str : std::string(), valid, OutBuffer,
@@ -68,8 +87,9 @@ EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_EpicAccountId_FromString(const char* Acc
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EpicAccountId_FromString", 0,
                                  eosr::call_mode::sync);
     EOS_EpicAccountId result = 0;
-    if (AccountIdString != 0) {
-        result = eosr::id_registry::instance().get_epic_account_id(AccountIdString);
+    std::string value;
+    if (bounded_id_string(AccountIdString, value)) {
+        result = eosr::id_registry::instance().get_epic_account_id(value);
     }
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::eaid);
 }
@@ -77,15 +97,16 @@ EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_EpicAccountId_FromString(const char* Acc
 EOS_DECLARE_FUNC(EOS_Bool) EOS_ProductUserId_IsValid(EOS_ProductUserId AccountId) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ProductUserId_IsValid", 0,
                                  eosr::call_mode::sync);
-    return eosr::traced_bool(eosr_trace,
-                             (AccountId != 0 && AccountId->valid) ? EOS_TRUE : EOS_FALSE);
+    const bool owned = eosr::id_registry::instance().owns_product_user_id(AccountId);
+    return eosr::traced_bool(eosr_trace, (owned && AccountId->valid) ? EOS_TRUE : EOS_FALSE);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ProductUserId_ToString(EOS_ProductUserId AccountId,
                                                          char* OutBuffer, int32_t* InOutBufferLength) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ProductUserId_ToString", 0,
                                  eosr::call_mode::sync);
-    const bool valid = (AccountId != 0 && AccountId->valid);
+    const bool valid = eosr::id_registry::instance().owns_product_user_id(AccountId) &&
+                       AccountId->valid;
     return eosr::traced_result(
         eosr_trace,
         id_to_string(valid ? AccountId->id_str : std::string(), valid, OutBuffer,
@@ -96,8 +117,9 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ProductUserId_FromString(const char* Pro
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ProductUserId_FromString", 0,
                                  eosr::call_mode::sync);
     EOS_ProductUserId result = 0;
-    if (ProductUserIdString != 0) {
-        result = eosr::id_registry::instance().get_product_user_id(ProductUserIdString);
+    std::string value;
+    if (bounded_id_string(ProductUserIdString, value)) {
+        result = eosr::id_registry::instance().get_product_user_id(value);
     }
     // DEBUG (temporary): capture the distinct strings a game fails to parse into a PUID, so we can
     // see what RoR2 passes that our strict validation rejects (all-zero / wrong length / non-hex).

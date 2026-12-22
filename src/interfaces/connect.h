@@ -2,6 +2,7 @@
 #define EOSR_INTERFACES_CONNECT_H
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -65,10 +66,10 @@ public:
     EOS_EResult copy_product_user_external_account_by_index(
         const EOS_Connect_CopyProductUserExternalAccountByIndexOptions* options,
         EOS_Connect_ExternalAccountInfo** out) const;
-    EOS_EResult copy_product_user_external_account_by_type(
+    EOS_EResult copy_product_user_external_account_by_account_type(
         const EOS_Connect_CopyProductUserExternalAccountByAccountTypeOptions* options,
         EOS_Connect_ExternalAccountInfo** out) const;
-    EOS_EResult copy_product_user_external_account_by_id(
+    EOS_EResult copy_product_user_external_account_by_account_id(
         const EOS_Connect_CopyProductUserExternalAccountByAccountIdOptions* options,
         EOS_Connect_ExternalAccountInfo** out) const;
     EOS_EResult copy_product_user_info(
@@ -78,6 +79,7 @@ public:
     // The number of remote peers currently in the roster. Peers are learned from inbound Connect
     // messages; this lets callers (and tests) observe the roster the network path builds.
     std::size_t known_peer_count() const;
+    std::size_t pending_mapping_query_count_for_testing() const;
 
     // Whether this player is one we have actually met on the mesh. A host uses this to refuse a
     // join from someone it has never seen.
@@ -120,15 +122,21 @@ private:
         EOS_ELoginStatus current;
     };
 
+    // A successful mapping query becomes visible immediately before its deferred completion is
+    // delivered. Keeping the target list with the callback result prevents a caller from observing
+    // a synchronous cache mutation before EOS_Platform_Tick.
+    struct pending_mapping_query {
+        std::vector<std::string> targets;
+    };
+
     bool is_logged_in() const { return !local_users_.empty(); }
     // Tell one peer who we are, so its roster can name us.
     void announce_to(const std::string& peer_id);
     EOS_ProductUserId local_user() const;
-    bool external_account_for(EOS_ProductUserId target, std::string& display_name,
-                              std::string& account_id) const;
-    EOS_EResult copy_external_account(EOS_ProductUserId target,
-                                      EOS_Connect_ExternalAccountInfo** out) const;
-    void deliver_login_result(EOS_EResult result_code, EOS_ProductUserId user, void* client_data,
+    bool is_resolvable_product_user(EOS_ProductUserId user) const;
+    bool resolve_cached_external_account(EOS_ProductUserId user, std::string& account_id,
+                                         std::string& display_name) const;
+    bool deliver_login_result(EOS_EResult result_code, EOS_ProductUserId user, void* client_data,
                               EOS_Connect_OnLoginCallback delegate);
 
     sdk_settings& settings_;
@@ -141,11 +149,20 @@ private:
     // Known remote peers: ProductUserId string -> display name, built from inbound Connect
     // messages. This is the roster used to resolve id mappings for peers.
     std::map<std::string, std::string> peers_;
+    // Product users whose synthetic external-account mapping has settled through a successful
+    // QueryProductUserIdMappings callback. A peer disconnect or local logout invalidates its entry.
+    std::set<std::string> mapped_product_users_;
+    std::map<frame_result*, pending_mapping_query> pending_mapping_queries_;
     std::vector<status_transition> pending_status_changes_;
     bool registered_;
 };
 
+// Copy* results outlive the platform that created them and are released through the handle-free C
+// entry point. Unknown, null, or already-released pointers are ignored.
 void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info);
+
+// Narrow white-box observability for ownership tests; not part of the exported EOS ABI.
+std::size_t connect_external_account_info_count_for_testing();
 
 } // namespace eosr
 

@@ -1,0 +1,4 @@
+LIBRARY eos_trace_forwarder_smoke
+EXPORTS
+    TestForward=EOSSDKOriginal.FooBar
+    __eos_ordinal_7=EOSSDKOriginal.#7 @2 NONAME

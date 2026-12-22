@@ -1,5 +1,6 @@
 #include "interfaces/integratedplatform.h"
 
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -33,6 +34,12 @@ bool login_status_is_valid(EOS_ELoginStatus status) {
     return status == EOS_ELoginStatus::EOS_LS_NotLoggedIn ||
            status == EOS_ELoginStatus::EOS_LS_UsingLocalProfile ||
            status == EOS_ELoginStatus::EOS_LS_LoggedIn;
+}
+
+char* duplicate_text(const std::string& value) {
+    char* out = new char[value.size() + 1];
+    std::memcpy(out, value.c_str(), value.size() + 1);
+    return out;
 }
 
 // The flag that says the *application* owns this platform's identity, and so may tell us a user's
@@ -317,27 +324,24 @@ bool sdk_integrated_platform::cb_run_frame() {
     changes.swap(pending_changes_);
     for (std::size_t i = 0; i < changes.size(); i++) {
         const status_change& change = changes[i];
-        // Re-look-up each notification by id before firing: a fired callback may remove another, or
-        // remove itself. We never touch the payload after fire() -- self-removal frees it, so a write
-        // to take the strings back would be a use-after-free. The strings live in `changes` for the
-        // whole frame, and the next change overwrites them before the next fire, so nothing ever
-        // reads them between frames; leaving them set is harmless where taking them back is not.
+        // Clone the registration and deep-copy its strings: delivery occurs after this frame hook
+        // returns, and its delegate may remove notifications or release the platform re-entrantly.
         const std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_login_status_changed);
         for (std::size_t n = 0; n < ids.size(); n++) {
-            frame_result* note = callbacks_.find_notification(this, ids[n]);
-            if (note == 0) {
+            std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
+            if (!note) {
                 continue;
             }
             EOS_IntegratedPlatform_UserLoginStatusChangedCallbackInfo* info =
                 note->get_callback<EOS_IntegratedPlatform_UserLoginStatusChangedCallbackInfo>();
-            info->PlatformType = change.type.c_str();
-            info->LocalPlatformUserId = change.platform_user.c_str();
+            info->PlatformType = duplicate_text(change.type);
+            info->LocalPlatformUserId = duplicate_text(change.platform_user);
             info->AccountId = 0;
             info->ProductUserId = 0;
             info->PreviousLoginStatus = change.previous;
             info->CurrentLoginStatus = change.current;
-            note->fire();
+            callbacks_.queue_notification(this, ids[n], std::move(note));
         }
     }
     return false;
@@ -347,7 +351,16 @@ bool sdk_integrated_platform::run_callbacks(frame_result&) {
     return false;
 }
 
-void sdk_integrated_platform::free_callback(frame_result&) {
+void sdk_integrated_platform::free_callback(frame_result& result) {
+    if (result.type_id() != cb_login_status_changed) {
+        return;
+    }
+    EOS_IntegratedPlatform_UserLoginStatusChangedCallbackInfo* info =
+        result.get_callback<EOS_IntegratedPlatform_UserLoginStatusChangedCallbackInfo>();
+    delete[] info->PlatformType;
+    delete[] info->LocalPlatformUserId;
+    info->PlatformType = 0;
+    info->LocalPlatformUserId = 0;
 }
 
 } // namespace eosr

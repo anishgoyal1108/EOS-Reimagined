@@ -67,6 +67,23 @@ void EOS_CALL on_auth_delete(const EOS_Auth_DeletePersistentAuthCallbackInfo* in
 void EOS_CALL on_join_game_accepted(const EOS_Presence_JoinGameAcceptedCallbackInfo*) {}
 void EOS_CALL on_join_session_accepted(const EOS_Sessions_JoinSessionAcceptedCallbackInfo*) {}
 void EOS_CALL on_join_lobby_accepted(const EOS_Lobby_JoinLobbyAcceptedCallbackInfo*) {}
+bool g_trace_lobby_create_fired = false;
+EOS_EResult g_trace_lobby_create_result = EOS_EResult::EOS_UnexpectedError;
+std::string g_trace_lobby_id;
+bool g_trace_lobby_leave_fired = false;
+EOS_EResult g_trace_lobby_leave_result = EOS_EResult::EOS_UnexpectedError;
+void EOS_CALL on_trace_lobby_create(const EOS_Lobby_CreateLobbyCallbackInfo* info) {
+    g_trace_lobby_create_fired = true;
+    g_trace_lobby_create_result =
+        info != nullptr ? info->ResultCode : EOS_EResult::EOS_UnexpectedError;
+    g_trace_lobby_id =
+        (info != nullptr && info->LobbyId != nullptr) ? info->LobbyId : "";
+}
+void EOS_CALL on_trace_lobby_leave(const EOS_Lobby_LeaveLobbyCallbackInfo* info) {
+    g_trace_lobby_leave_fired = true;
+    g_trace_lobby_leave_result =
+        info != nullptr ? info->ResultCode : EOS_EResult::EOS_UnexpectedError;
+}
 
 void set_env(const char* name, const char* value) {
 #if defined(_WIN32)
@@ -144,6 +161,17 @@ std::size_t count_records(const std::vector<std::string>& lines, const std::stri
     std::size_t count = 0;
     for (std::size_t i = 0; i < lines.size(); i++) {
         if (field_of(lines[i], "kind") == kind && field_of(lines[i], "fn") == fn) {
+            count++;
+        }
+    }
+    return count;
+}
+
+std::size_t count_events(const std::vector<std::string>& lines, const std::string& kind,
+                         const std::string& event) {
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < lines.size(); i++) {
+        if (field_of(lines[i], "kind") == kind && field_of(lines[i], "event") == event) {
             count++;
         }
     }
@@ -229,6 +257,8 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     RESOLVE(fn_release_lobby_search, EOS_LobbySearch_Release);
     RESOLVE(fn_add_join_lobby, EOS_Lobby_AddNotifyJoinLobbyAccepted);
     RESOLVE(fn_remove_join_lobby, EOS_Lobby_RemoveNotifyJoinLobbyAccepted);
+    RESOLVE(fn_create_lobby, EOS_Lobby_CreateLobby);
+    RESOLVE(fn_leave_lobby, EOS_Lobby_LeaveLobby);
     EOS_HConnect connect = fn_get_connect(platform);
     REQUIRE((connect != nullptr));
 
@@ -322,6 +352,53 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     REQUIRE(join_lobby_id != EOS_INVALID_NOTIFICATIONID);
     fn_remove_join_lobby(lobby, join_lobby_id);
 
+    const std::string raw_terminal_lobby = "trace-terminal-lobby";
+    EOS_Lobby_CreateLobbyOptions create_lobby = {};
+    create_lobby.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
+    create_lobby.LocalUserId = g_login_user;
+    create_lobby.MaxLobbyMembers = 4;
+    create_lobby.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+    create_lobby.bAllowInvites = EOS_TRUE;
+    create_lobby.BucketId = "trace-terminal";
+    create_lobby.bDisableHostMigration = EOS_FALSE;
+    create_lobby.LobbyId = raw_terminal_lobby.c_str();
+    g_trace_lobby_create_fired = false;
+    g_trace_lobby_create_result = EOS_EResult::EOS_UnexpectedError;
+    g_trace_lobby_id.clear();
+    fn_create_lobby(lobby, &create_lobby, nullptr, on_trace_lobby_create);
+    CHECK_FALSE(g_trace_lobby_create_fired);
+    for (int i = 0; i < 8 && !g_trace_lobby_create_fired; i++) {
+        fn_tick(platform);
+    }
+    REQUIRE(g_trace_lobby_create_fired);
+    REQUIRE(g_trace_lobby_create_result == EOS_EResult::EOS_Success);
+    REQUIRE(g_trace_lobby_id == raw_terminal_lobby);
+
+    EOS_Lobby_LeaveLobbyOptions leave_lobby = {};
+    leave_lobby.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST;
+    leave_lobby.LocalUserId = g_login_user;
+    leave_lobby.LobbyId = g_trace_lobby_id.c_str();
+    g_trace_lobby_leave_fired = false;
+    g_trace_lobby_leave_result = EOS_EResult::EOS_UnexpectedError;
+    fn_leave_lobby(lobby, &leave_lobby, nullptr, on_trace_lobby_leave);
+    CHECK_FALSE(g_trace_lobby_leave_fired);
+    for (int i = 0; i < 8 && !g_trace_lobby_leave_fired; i++) {
+        fn_tick(platform);
+    }
+    REQUIRE(g_trace_lobby_leave_fired);
+    REQUIRE(g_trace_lobby_leave_result == EOS_EResult::EOS_Success);
+
+    // A failed repeat Leave cannot create another terminal record.
+    g_trace_lobby_leave_fired = false;
+    g_trace_lobby_leave_result = EOS_EResult::EOS_UnexpectedError;
+    fn_leave_lobby(lobby, &leave_lobby, nullptr, on_trace_lobby_leave);
+    CHECK_FALSE(g_trace_lobby_leave_fired);
+    for (int i = 0; i < 8 && !g_trace_lobby_leave_fired; i++) {
+        fn_tick(platform);
+    }
+    REQUIRE(g_trace_lobby_leave_fired);
+    CHECK(g_trace_lobby_leave_result == EOS_EResult::EOS_NotFound);
+
     // A diagnostic trace must retain calls that fail before dispatch too. Bad/stale handles are one
     // of the first things an in-game alpha probe needs to explain, not a reason for the probe itself
     // to go silent. The emulator already treats this as a safe no-op.
@@ -379,6 +456,10 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     CHECK(runtime.find("\"run_id\":\"run-probe\"") != std::string::npos);
     CHECK(runtime.find("\"schema_version\":1") != std::string::npos);
     CHECK(runtime.find("\"emulator_build\":\"" EOSR_EXPECTED_BUILD_ID "\"") != std::string::npos);
+    CHECK(runtime.find("\"build_configuration\":\"" EOSR_EXPECTED_BUILD_CONFIG "\"") !=
+          std::string::npos);
+    CHECK(runtime.find("\"compiler\":\"" EOSR_EXPECTED_BUILD_COMPILER "\"") !=
+          std::string::npos);
     CHECK(runtime.find("\"trace_level\":\"full\"") != std::string::npos);
     CHECK(runtime.find("\"version\":null") == std::string::npos);
     std::string expected_os;
@@ -500,6 +581,34 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     REQUIRE_FALSE(join_lobby_remove.empty());
     CHECK(field_of(join_lobby_return, "v") == field_of(join_lobby_register, "id"));
     CHECK(field_of(join_lobby_register, "id") == field_of(join_lobby_remove, "id"));
+
+    CHECK(count_records(lines, "call", "EOS_Lobby_LeaveLobby") == 2);
+    CHECK(count_records(lines, "return", "EOS_Lobby_LeaveLobby") == 2);
+    CHECK(count_records(lines, "callback", "EOS_Lobby_LeaveLobby") == 2);
+    CHECK(count_events(lines, "net", "lobby_terminal") == 1);
+    const std::string leave_call = find_line(
+        lines, "\"kind\":\"call\",\"fn\":\"EOS_Lobby_LeaveLobby\"");
+    const std::string terminal = find_line(
+        lines, "\"kind\":\"net\",\"event\":\"lobby_terminal\"");
+    const std::string leave_return = find_line(
+        lines, "\"kind\":\"return\",\"fn\":\"EOS_Lobby_LeaveLobby\"");
+    const std::string leave_callback = find_line(
+        lines, "\"kind\":\"callback\",\"fn\":\"EOS_Lobby_LeaveLobby\"");
+    REQUIRE_FALSE(leave_call.empty());
+    REQUIRE_FALSE(terminal.empty());
+    REQUIRE_FALSE(leave_return.empty());
+    REQUIRE_FALSE(leave_callback.empty());
+    const std::string leave_corr = field_of(leave_call, "corr");
+    REQUIRE_FALSE(leave_corr.empty());
+    CHECK(field_of(terminal, "corr") == leave_corr);
+    CHECK(field_of(leave_return, "corr") == leave_corr);
+    CHECK(field_of(leave_callback, "corr") == leave_corr);
+    CHECK(field_of(terminal, "reason") == "sole_owner_leave");
+    CHECK(field_of(terminal, "lobby").find("lobby#") == 0);
+    CHECK(leave_callback.find("\"name\":\"EOS_Success\"") != std::string::npos);
+    CHECK(parse_seq(leave_call) < parse_seq(terminal));
+    CHECK(parse_seq(terminal) < parse_seq(leave_return));
+    CHECK(parse_seq(leave_return) < parse_seq(leave_callback));
 
     // The asynchronous login: its call, its synchronous return, and the callback that completed it a
     // tick later all carry one correlation id, so a reader can stitch the operation back together.
@@ -629,4 +738,5 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     CHECK(trace.find("\"unused\"") == std::string::npos); // the credential token never appears
     CHECK(trace.find(packet_payload) == std::string::npos); // packet bytes never appear
     CHECK(trace.find(raw_user) == std::string::npos); // nor does the real id returned by the ABI
+    CHECK(trace.find(raw_terminal_lobby) == std::string::npos);
 }

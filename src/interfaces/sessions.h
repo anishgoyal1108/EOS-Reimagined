@@ -134,6 +134,10 @@ public:
     bool run_callbacks(frame_result& result);
     void free_callback(frame_result& result);
 
+    // Diagnostics used by callback-retention coupling regressions.
+    std::size_t pending_operation_count() const;
+    std::size_t outbound_message_count() const { return outbound_messages_; }
+
     // --- i_run_network ---
     bool on_network_message(const net_envelope& message);
 
@@ -187,7 +191,9 @@ private:
 
     bool session_matches(const session_infos& infos, const session_search& query) const;
     EOS_EResult emit_attribute(const session_attribute& from, EOS_SessionDetails_Attribute** out);
-    void deliver(callback_type_id type, std::size_t info_size, completion_delegate delegate,
+    // True only when the completion was retained. Stateful async calls admit their callback before
+    // committing a local transition or sending its corresponding network frame.
+    bool deliver(callback_type_id type, std::size_t info_size, completion_delegate delegate,
                  void* client_data, EOS_EResult code);
 
     sdk_settings& settings_;
@@ -212,6 +218,7 @@ private:
     std::map<frame_result*, pending_join> pending_joins_;
 
     u64 next_search_id_;
+    std::size_t outbound_messages_;
     bool registered_;
 };
 

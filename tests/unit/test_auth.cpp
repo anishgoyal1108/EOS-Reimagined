@@ -474,3 +474,65 @@ TEST_CASE("auth refuses a second login while an account is already active") {
     CHECK(g_login.result != EOS_EResult::EOS_Success);
     CHECK(fx.auth.logged_in_accounts_count() == 1);
 }
+
+TEST_CASE("callback backpressure does not transition Auth login or logout state") {
+    auth_fixture fx;
+    fx.callbacks.set_retention_limits(
+        1, callback_manager::default_notification_retention_limit());
+    const EOS_NotificationId note = fx.auth.add_notify_login_status_changed(0, on_status);
+    REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
+
+    // Occupy the only callback slot with a harmless malformed request, then reject a valid login.
+    fx.auth.login(0, 0, on_login);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+    fx.do_login(0);
+
+    EOS_EpicAccountId self =
+        id_registry::instance().get_epic_account_id(fx.settings.epic_account_id());
+    EOS_EpicAccountId selected = 0;
+    CHECK(fx.auth.logged_in_accounts_count() == 0);
+    CHECK(fx.auth.login_status(self) == EOS_ELoginStatus::EOS_LS_NotLoggedIn);
+    CHECK(fx.auth.selected_account_id(self, &selected) == EOS_EResult::EOS_InvalidUser);
+    CHECK(g_status_count == 0);
+    CHECK_FALSE(g_login.fired);
+
+    fx.callbacks.tick();
+    CHECK(g_login.fired); // only the retained malformed request fired
+    CHECK(g_login.result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fx.auth.logged_in_accounts_count() == 0);
+    CHECK(g_status_count == 0);
+
+    // Once capacity recovers, login succeeds normally and emits exactly one status transition.
+    reset_captures();
+    fx.do_login(0);
+    REQUIRE(fx.auth.logged_in_accounts_count() == 1);
+    fx.callbacks.tick();
+    REQUIRE(g_login.result == EOS_EResult::EOS_Success);
+    REQUIRE(g_status_count == 1);
+    self = fx.auth.logged_in_account_by_index(0);
+
+    // Fill the slot with the ordinary second-login completion. A rejected logout must leave the
+    // established session and its status unchanged.
+    fx.do_login(0);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+    EOS_Auth_LogoutOptions logout = {};
+    logout.ApiVersion = EOS_AUTH_LOGOUT_API_LATEST;
+    logout.LocalUserId = self;
+    fx.auth.logout(&logout, 0, on_logout);
+    CHECK(fx.auth.logged_in_accounts_count() == 1);
+    CHECK(fx.auth.login_status(self) == EOS_ELoginStatus::EOS_LS_LoggedIn);
+    CHECK(g_status_count == 1);
+    CHECK_FALSE(g_logout.fired);
+
+    fx.callbacks.tick();
+    CHECK_FALSE(g_logout.fired);
+    CHECK(g_status_count == 1);
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+
+    fx.auth.logout(&logout, 0, on_logout);
+    CHECK(fx.auth.logged_in_accounts_count() == 0);
+    fx.callbacks.tick();
+    CHECK(g_logout.fired);
+    CHECK(g_logout.result == EOS_EResult::EOS_Success);
+    CHECK(g_status_count == 2);
+}

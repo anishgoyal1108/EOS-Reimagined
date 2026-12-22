@@ -61,6 +61,20 @@ TEST_CASE("a call record carries fn, api, correlation, and nested args") {
                       "\"corr\":\"c#1\",\"args\":{\"cred_type\":\"device\"}}");
 }
 
+TEST_CASE("a Connect mapping call can name its account namespace without an account id") {
+    std::vector<trace_field> args;
+    args.push_back(f(field_id::target, tv_label("puid#2")));
+    args.push_back(f(field_id::index, tv_uint(0)));
+    args.push_back(f(field_id::account_type, tv_enum("EOS_EAT_EPIC")));
+    const std::string line = serialize_call(
+        make_envelope(), "EOS_Connect_CopyProductUserExternalAccountByIndex", 1, "", args);
+    CHECK(line == prefix +
+                      "\"kind\":\"call\","
+                      "\"fn\":\"EOS_Connect_CopyProductUserExternalAccountByIndex\","
+                      "\"api\":1,\"args\":{\"target\":\"puid#2\",\"index\":0,"
+                      "\"account_type\":\"EOS_EAT_EPIC\"}}" );
+}
+
 TEST_CASE("a call with no correlation omits corr and empties args") {
     const std::string line = serialize_call(make_envelope(), "EOS_Platform_Tick", 1, "", none());
     CHECK(line == prefix + "\"kind\":\"call\",\"fn\":\"EOS_Platform_Tick\",\"api\":1,\"args\":{}}");
@@ -146,6 +160,34 @@ TEST_CASE("a net record carries bounded endpoint and reason metadata") {
                                  "\"port\":55789,\"socket\":\"socket#1\",\"count\":3," +
                                  "\"reason\":\"local_shutdown\"}";
     CHECK(line == expected);
+}
+
+TEST_CASE("a terminal Lobby net record is correlated and redacted") {
+    std::vector<trace_field> fields;
+    fields.push_back(f(field_id::lobby, tv_label("lobby#9")));
+    fields.push_back(f(field_id::reason, tv_enum("sole_owner_leave")));
+    const std::string line = serialize_net(make_envelope(), "lobby_terminal", fields, "c#4");
+    CHECK(line == prefix +
+                      "\"kind\":\"net\",\"event\":\"lobby_terminal\",\"corr\":\"c#4\","
+                      "\"lobby\":\"lobby#9\",\"reason\":\"sole_owner_leave\"}");
+}
+
+TEST_CASE("a terminal Lobby net record rejects an invalid correlation and raw lobby id") {
+    const std::string raw_lobby = "genuine-lobby-id-must-not-leak";
+    std::vector<trace_field> fields;
+    fields.push_back(f(field_id::lobby, tv_label(raw_lobby)));
+    fields.push_back(f(field_id::reason, tv_enum("sole_owner_leave")));
+    const std::string redacted = serialize_net(
+        make_envelope(), "lobby_terminal", fields, "c#4");
+    CHECK(redacted == prefix +
+                          "\"kind\":\"net\",\"event\":\"lobby_terminal\",\"corr\":\"c#4\","
+                          "\"reason\":\"sole_owner_leave\"}");
+    CHECK(redacted.find(raw_lobby) == std::string::npos);
+
+    fields[0] = f(field_id::lobby, tv_label("lobby#9"));
+    const std::string rejected = serialize_net(
+        make_envelope(), "lobby_terminal", fields, "bad corr");
+    CHECK(rejected.empty());
 }
 
 TEST_CASE("an absent instance label is emitted as null") {

@@ -152,7 +152,10 @@ target_include_directories(eosr_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include/eos
 )
 target_compile_definitions(eosr_core PUBLIC EOS_BUILDING_SDK=1)
-target_compile_definitions(eosr_core PRIVATE "EOSR_BUILD_ID=\"${EOSR_BUILD_ID}\"")
+target_compile_definitions(eosr_core PRIVATE
+    "EOSR_BUILD_ID=\"${EOSR_BUILD_ID}\""
+    "EOSR_BUILD_CONFIG=\"$<CONFIG>\""
+    "EOSR_BUILD_COMPILER=\"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\"")
 
 # The identity, crypto, and authenticated-channel primitives now live in eosr_mesh; the core links
 # it publicly so every interface and the flat ABI keep resolving those symbols transitively. Only
@@ -197,6 +200,19 @@ add_library(eos_shared SHARED
     src/flat/eos_userinfo_flat.cpp
     src/flat/eos_stubs_flat.cpp
 )
+# Mono can propagate a managed delegate failure through a native callback as Windows structured
+# unwinding rather than a C++ exception. The default MSVC /EHsc skips catches and destructors in
+# that case, which would leave callback_manager::ticking_, sdk_platform::tick_depth_, and the
+# Platform Tick's thread-local execution scope permanently active. Keep asynchronous unwinding
+# limited to the three native frames that own that recovery state; other platforms and sources
+# retain the project's normal exception model.
+if(MSVC)
+    set_property(SOURCE
+        src/core/callback_manager.cpp
+        src/core/platform.cpp
+        src/flat/eos_platform_flat.cpp
+        APPEND PROPERTY COMPILE_OPTIONS /EHa)
+endif()
 target_link_libraries(eos_shared PRIVATE eosr_core)
 set_target_properties(eos_shared PROPERTIES
     CXX_VISIBILITY_PRESET hidden

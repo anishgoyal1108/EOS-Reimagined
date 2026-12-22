@@ -31,6 +31,8 @@ using callback_type_id = int;
 class frame_result {
 public:
     frame_result();
+    frame_result(const frame_result&) = default;
+    frame_result& operator=(const frame_result&) = default;
 
     // Allocate a fresh zeroed payload of `size` bytes tagged with `type_id`, record the
     // delegate and the minimum age before delivery, and reset the delivery state so the

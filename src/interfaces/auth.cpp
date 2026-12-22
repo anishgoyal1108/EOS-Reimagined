@@ -205,15 +205,19 @@ void sdk_auth::login(const EOS_Auth_LoginOptions* options, void* client_data,
     // resolves to the one stable local Epic account derived from the persistent profile key.
     EOS_EpicAccountId self =
         id_registry::instance().get_epic_account_id(settings_.epic_account_id());
-    accounts_.push_back(self);
-    known_accounts_.insert(self);
 
     info->ResultCode = EOS_EResult::EOS_Success;
     info->LocalUserId = self;
     info->SelectedAccountId = self;
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
 
+    // A dropped completion must not silently log an account in or emit a status transition the
+    // game can never correlate with its request.
+    accounts_.push_back(self);
+    known_accounts_.insert(self);
     status_transition change;
     change.user = self;
     change.previous = EOS_ELoginStatus::EOS_LS_NotLoggedIn;
@@ -244,7 +248,9 @@ void sdk_auth::logout(const EOS_Auth_LogoutOptions* options, void* client_data,
     info->ClientData = client_data;
     info->LocalUserId = user;
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
 
     if (matches_self) {
         accounts_.clear();
@@ -406,12 +412,13 @@ bool sdk_auth::cb_run_frame() {
     std::vector<status_transition> changes;
     changes.swap(pending_status_changes_);
     for (std::size_t i = 0; i < changes.size(); i++) {
-        // Re-look-up each notification by id before firing: a fired callback may remove another.
+        // Clone each persistent registration into an event owned by the manager. Delivery occurs
+        // outside its lock, so a game may remove this or another notification re-entrantly.
         std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_login_status_changed);
         for (std::size_t n = 0; n < ids.size(); n++) {
-            frame_result* note = callbacks_.find_notification(this, ids[n]);
-            if (note == 0) {
+            std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
+            if (!note) {
                 continue;
             }
             EOS_Auth_LoginStatusChangedCallbackInfo* info =
@@ -419,7 +426,7 @@ bool sdk_auth::cb_run_frame() {
             info->LocalUserId = changes[i].user;
             info->PrevStatus = changes[i].previous;
             info->CurrentStatus = changes[i].current;
-            note->fire();
+            callbacks_.queue_notification(this, ids[n], std::move(note));
         }
     }
     return false;

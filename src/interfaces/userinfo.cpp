@@ -168,7 +168,8 @@ void sdk_userinfo::emu_deinit() {
 }
 
 bool sdk_userinfo::is_local_user(EOS_EpicAccountId id) const {
-    return id != 0 && id->valid && id->id_str == settings_.epic_account_id();
+    return id_registry::instance().owns_epic_account_id(id) && id->valid &&
+           id->id_str == settings_.epic_account_id();
 }
 
 bool sdk_userinfo::resolve(const std::string& epic_id, user_record& out) const {
@@ -233,7 +234,9 @@ void sdk_userinfo::query_user_info(const EOS_UserInfo_QueryUserInfoOptions* opti
     }
     const completion_delegate cb = reinterpret_cast<completion_delegate>(delegate);
     if (options == 0 || !version_ok(options->ApiVersion, EOS_USERINFO_QUERYUSERINFO_API_LATEST) ||
-        options->LocalUserId == 0 || options->TargetUserId == 0 || !options->LocalUserId->valid ||
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
+        !id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
+        !options->LocalUserId->valid ||
         !options->TargetUserId->valid) {
         deliver_query(client_data, cb, EOS_EResult::EOS_InvalidParameters, std::string(),
                       std::string());
@@ -263,7 +266,8 @@ void sdk_userinfo::query_user_info_by_display_name(
     std::string target;
     if (options != 0 &&
         version_ok(options->ApiVersion, EOS_USERINFO_QUERYUSERINFOBYDISPLAYNAME_API_LATEST) &&
-        options->LocalUserId != 0 && options->LocalUserId->valid && options->DisplayName != 0) {
+        id_registry::instance().owns_epic_account_id(options->LocalUserId) &&
+        options->LocalUserId->valid && options->DisplayName != 0) {
         local = options->LocalUserId->id_str;
         if (!is_local_user(options->LocalUserId)) {
             code = EOS_EResult::EOS_InvalidUser;
@@ -304,7 +308,8 @@ void sdk_userinfo::query_user_info_by_external_account(
     EOS_EExternalAccountType account_type = EOS_EExternalAccountType::EOS_EAT_EPIC;
     if (options != 0 &&
         version_ok(options->ApiVersion, EOS_USERINFO_QUERYUSERINFOBYEXTERNALACCOUNT_API_LATEST) &&
-        options->LocalUserId != 0 && options->LocalUserId->valid && options->ExternalAccountId != 0) {
+        id_registry::instance().owns_epic_account_id(options->LocalUserId) &&
+        options->LocalUserId->valid && options->ExternalAccountId != 0) {
         local = options->LocalUserId->id_str;
         account_type = options->AccountType;
         code = is_local_user(options->LocalUserId) ? EOS_EResult::EOS_NotFound
@@ -340,7 +345,9 @@ EOS_EResult sdk_userinfo::copy_user_info(const EOS_UserInfo_CopyUserInfoOptions*
     if (!version_ok(options->ApiVersion, EOS_USERINFO_COPYUSERINFO_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    if (options->LocalUserId == 0 || options->TargetUserId == 0 || !options->TargetUserId->valid) {
+    if (!id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
+        !id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
+        !options->TargetUserId->valid) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     user_record record;
@@ -407,7 +414,8 @@ EOS_EResult sdk_userinfo::copy_best_display_name(
     if (!version_ok(options->ApiVersion, EOS_USERINFO_COPYBESTDISPLAYNAME_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    if (options->TargetUserId == 0 || !options->TargetUserId->valid) {
+    if (!id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
+        !options->TargetUserId->valid) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     user_record record;
@@ -432,7 +440,8 @@ EOS_EResult sdk_userinfo::copy_best_display_name_with_platform(
     if (!version_ok(options->ApiVersion, EOS_USERINFO_COPYBESTDISPLAYNAMEWITHPLATFORM_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    if (options->TargetUserId == 0 || !options->TargetUserId->valid) {
+    if (!id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
+        !options->TargetUserId->valid) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // The only display name we hold is the Epic one. Asked for a specific other platform, we have no

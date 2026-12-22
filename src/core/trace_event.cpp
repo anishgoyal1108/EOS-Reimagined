@@ -105,6 +105,7 @@ bool field_info(field_id id, const char*& name, trace_value::kind& kind) {
         case field_id::lobby: name = "lobby"; kind = trace_value::v_label; return true;
         case field_id::session: name = "session"; kind = trace_value::v_label; return true;
         case field_id::cred_type: name = "cred_type"; kind = trace_value::v_enum; return true;
+        case field_id::account_type: name = "account_type"; kind = trace_value::v_enum; return true;
         case field_id::status: name = "status"; kind = trace_value::v_enum; return true;
         case field_id::index: name = "index"; kind = trace_value::v_uint; return true;
         case field_id::count: name = "count"; kind = trace_value::v_uint; return true;
@@ -138,9 +139,10 @@ bool field_allowed(record_kind body, field_id id) {
                    id == field_id::channel || id == field_id::reliability ||
                    id == field_id::port || id == field_id::port_first ||
                    id == field_id::port_last || id == field_id::reason || id == field_id::socket ||
-                   id == field_id::count;
+                   id == field_id::count || id == field_id::lobby;
         case rk_call:
-            return id == field_id::cred_type || id == field_id::local || id == field_id::target ||
+            return id == field_id::cred_type || id == field_id::account_type ||
+                   id == field_id::local || id == field_id::target ||
                    id == field_id::account || id == field_id::socket || id == field_id::channel ||
                    id == field_id::reliability || id == field_id::status || id == field_id::index ||
                    id == field_id::count || id == field_id::len || id == field_id::port_first ||
@@ -510,14 +512,18 @@ std::string serialize_notify(const trace_envelope& env, const std::string& event
 }
 
 std::string serialize_net(const trace_envelope& env, const std::string& event,
-                          const std::vector<trace_field>& fields) {
-    if (!valid_ident(event, max_name_bytes)) {
+                          const std::vector<trace_field>& fields,
+                          const std::string& corr) {
+    if (!valid_ident(event, max_name_bytes) || (!corr.empty() && !valid_label(corr))) {
         return std::string();
     }
     json_writer writer(max_record_bytes);
     writer.begin_object();
     write_envelope(writer, env, "net");
     writer.field_string("event", event);
+    if (!corr.empty()) {
+        writer.field_string("corr", corr);
+    }
     write_fields(writer, rk_net, fields);
     writer.end_object();
     return finish(writer);
