@@ -128,6 +128,7 @@ private:
                               std::string& account_id) const;
     EOS_EResult copy_external_account(EOS_ProductUserId target,
                                       EOS_Connect_ExternalAccountInfo** out) const;
+    EOS_EResult mapping_result(const std::vector<EOS_ProductUserId>& targets) const;
     bool deliver_login_result(EOS_EResult result_code, EOS_ProductUserId user, void* client_data,
                               EOS_Connect_OnLoginCallback delegate);
 
@@ -142,6 +143,8 @@ private:
     // messages. This is the roster used to resolve id mappings for peers.
     std::map<std::string, std::string> peers_;
     std::vector<status_transition> pending_status_changes_;
+    // The players of each mapping query that waits for its callback.
+    std::map<const frame_result*, std::vector<EOS_ProductUserId> > pending_mapping_queries_;
     bool registered_;
 };
 

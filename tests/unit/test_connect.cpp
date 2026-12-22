@@ -98,6 +98,19 @@ EOS_Connect_LoginOptions login_options(EOS_Connect_Credentials& credentials) {
     return options;
 }
 
+net_envelope announcement_of(const std::string& peer) {
+    connect_infos infos;
+    infos.product_user_id = peer;
+    infos.display_name = "Peer";
+    byte_writer writer;
+    serialize(writer, infos);
+    net_envelope message;
+    message.type_tag = static_cast<u16>(message_type::connect_response);
+    message.source_id = peer;
+    message.payload = writer.data();
+    return message;
+}
+
 // A fixture bundling the engine pieces sdk_connect depends on.
 struct connect_fixture {
     sdk_settings settings;
@@ -531,6 +544,57 @@ TEST_CASE("mapping copies reject invalid unknown and disconnected product users"
     CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
           EOS_EResult::EOS_NotFound);
     CHECK((out == 0));
+}
+
+TEST_CASE("a mapping query reports a player who left before its callback") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+    const std::string peer = "0123456789abcdef0123456789abcdef";
+    REQUIRE(fx.connect.on_network_message(announcement_of(peer)));
+    EOS_ProductUserId targets[2] = {self, id_registry::instance().get_product_user_id(peer)};
+
+    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.ProductUserIds = targets;
+    query.ProductUserIdCount = 2;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    net_envelope left;
+    left.type_tag = static_cast<u16>(message_type::peer_disconnected);
+    left.source_id = peer;
+    REQUIRE(fx.connect.on_network_message(left));
+    fx.callbacks.tick();
+    REQUIRE(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_NotFound);
+
+    REQUIRE(fx.connect.on_network_message(announcement_of(peer)));
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    fx.callbacks.tick();
+    REQUIRE(g_query_count == 2);
+    CHECK(g_query_result == EOS_EResult::EOS_Success);
+}
+
+TEST_CASE("a mapping query reports a logout before its callback") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+
+    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.ProductUserIds = &self;
+    query.ProductUserIdCount = 1;
+    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
+    EOS_Connect_LogoutOptions logout = {};
+    logout.ApiVersion = EOS_CONNECT_LOGOUT_API_LATEST;
+    logout.LocalUserId = self;
+    fx.connect.logout(&logout, 0, on_logout);
+    fx.callbacks.tick();
+    REQUIRE(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_InvalidUser);
 }
 
 TEST_CASE("mapping query backpressure drops the callback and leaves the mapping readable") {

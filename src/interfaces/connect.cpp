@@ -266,6 +266,7 @@ void sdk_connect::query_product_user_id_mappings(
         options->LocalUserId->valid;
     EOS_ProductUserId local = local_handle_valid ? options->LocalUserId : 0;
     EOS_EResult code = EOS_EResult::EOS_InvalidParameters;
+    std::vector<EOS_ProductUserId> targets;
 
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST)) {
@@ -274,20 +275,9 @@ void sdk_connect::query_product_user_id_mappings(
         code = EOS_EResult::EOS_InvalidUser;
     } else if (options != 0 && local_handle_valid && options->ProductUserIds != 0 &&
                options->ProductUserIdCount != 0) {
-        code = EOS_EResult::EOS_Success;
-        for (u32 i = 0; i < options->ProductUserIdCount; ++i) {
-            EOS_ProductUserId target = options->ProductUserIds[i];
-            if (!id_registry::instance().owns_product_user_id(target) || !target->valid) {
-                code = EOS_EResult::EOS_InvalidParameters;
-                break;
-            }
-            std::string display_name;
-            std::string account_id;
-            if (!external_account_for(target, display_name, account_id)) {
-                code = EOS_EResult::EOS_NotFound;
-                break;
-            }
-        }
+        targets.assign(options->ProductUserIds,
+                       options->ProductUserIds + options->ProductUserIdCount);
+        code = mapping_result(targets);
     }
 
     std::unique_ptr<frame_result> result(new frame_result());
@@ -299,8 +289,26 @@ void sdk_connect::query_product_user_id_mappings(
     info->ResultCode = code;
     info->ClientData = client_data;
     info->LocalUserId = local;
-    result->set_done(true);
+    if (code == EOS_EResult::EOS_Success) {
+        pending_mapping_queries_[result.get()].swap(targets);
+    } else {
+        result->set_done(true);
+    }
     callbacks_.add_callback(this, std::move(result));
+}
+
+EOS_EResult sdk_connect::mapping_result(const std::vector<EOS_ProductUserId>& targets) const {
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        if (!id_registry::instance().owns_product_user_id(targets[i]) || !targets[i]->valid) {
+            return EOS_EResult::EOS_InvalidParameters;
+        }
+        std::string display_name;
+        std::string account_id;
+        if (!external_account_for(targets[i], display_name, account_id)) {
+            return EOS_EResult::EOS_NotFound;
+        }
+    }
+    return EOS_EResult::EOS_Success;
 }
 
 EOS_EResult sdk_connect::get_product_user_id_mapping(
@@ -561,11 +569,22 @@ bool sdk_connect::cb_run_frame() {
     return false;
 }
 
-bool sdk_connect::run_callbacks(frame_result&) {
-    return false;
+bool sdk_connect::run_callbacks(frame_result& result) {
+    const std::map<const frame_result*, std::vector<EOS_ProductUserId> >::const_iterator query =
+        pending_mapping_queries_.find(&result);
+    if (query == pending_mapping_queries_.end()) {
+        return false;
+    }
+    // A peer may have left, or the user logged out, since the call; success promises readable copies.
+    EOS_Connect_QueryProductUserIdMappingsCallbackInfo* info =
+        result.get_callback<EOS_Connect_QueryProductUserIdMappingsCallbackInfo>();
+    info->ResultCode = info->LocalUserId == local_user() ? mapping_result(query->second)
+                                                         : EOS_EResult::EOS_InvalidUser;
+    return true;
 }
 
-void sdk_connect::free_callback(frame_result&) {
+void sdk_connect::free_callback(frame_result& result) {
+    pending_mapping_queries_.erase(&result);
 }
 
 bool sdk_connect::on_network_message(const net_envelope& message) {
