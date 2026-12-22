@@ -92,8 +92,9 @@ A join is answered when its outcome is known, not when it is received:
 The broker asks for the peer's Lobby first, then for a Session, then for its join string. It goes on
 only if nothing was raised in the game, so a join raises one event at most, and it stops if the peer
 did not answer. If no route raises the join, a full room is reported before a game that does not
-listen. A companion that hangs up takes its unanswered join with it. Join-via-presence rooms open to an accepted join; invite-only ones do not. A Session has no accept
-mark on the wire, because its host shows a join-via-presence Session to every search.
+listen. A companion that hangs up takes its unanswered join with it. Join-via-presence rooms open to
+an accepted join; invite-only ones do not. A Session has no accept mark on the wire, because its
+host shows a join-via-presence Session to every search.
 
 A peer offers a join string if its game set one with `EOS_PresenceModification_SetJoinInfo` and its
 status is not Offline. Peers send their presence when it changes, so this route asks nothing over the
@@ -103,12 +104,13 @@ the companion. A peer that is not signed in to Connect is joined by its string o
 game could not enter its rooms.
 
 A room is: room id, route, candidate id of its host, host name, bucket, players, seats, access (0
-public, 1 join-via-presence). A peer that offers a join string is listed as a room of route 3 with an
-empty bucket and zeros; its id joins by the string even if the peer also has a Lobby. `rooms` asks every connected peer for its Lobbies and Sessions and is
-answered when all have replied, or after 5 seconds with the number of peers that stayed silent. A
-peer lists at most 200 Lobbies and 200 Sessions, and one reply holds at most 256; `total` counts the rooms
-found, so a cut shows. Names and buckets are cut to 64 bytes, and attributes are not sent. A join by
-room id takes exactly that room, and a room that has closed since is refused.
+public, 1 join-via-presence). A peer that offers a join string is listed as a room of route 3 with
+an empty bucket and zeros; its id joins by the string even if the peer also has a Lobby. `rooms`
+asks every connected peer for its Lobbies and Sessions and is answered when all have replied, or
+after 5 seconds with the number of peers that stayed silent. A peer lists at most 200 Lobbies and
+200 Sessions, and one reply holds at most 256; `total` counts the rooms found, so a cut shows. Names
+and buckets are cut to 64 bytes, and attributes are not sent. A join by room id takes exactly that
+room, and a room that has closed since is refused.
 
 `add-peer` dials an address as an entry of `peer_seeds` with a port does; an address without a port is
 refused, and so is a 17th. `remove-peer` forgets the peer's addresses, ends every dial and handshake
