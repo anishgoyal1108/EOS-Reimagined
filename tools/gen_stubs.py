@@ -16,6 +16,8 @@ not built answer honestly:
   * a *_Release is a no-op, because there is nothing we allocated to free.
 
 Nothing here pretends to work. The point is that the game runs far enough to tell us what it needs.
+
+With --check nothing is written: it fails when the file in the tree is not what would be generated.
 """
 
 import re
@@ -276,7 +278,13 @@ def main():
             lines.append("}")
             lines.append("")
 
-    OUT.write_text("\n".join(lines).rstrip("\n") + "\n")  # exactly one trailing newline
+    generated = "\n".join(lines).rstrip("\n") + "\n"  # exactly one trailing newline
+    if "--check" in sys.argv:
+        if OUT.read_text() == generated:
+            return 0
+        print("%s is not what tools/gen_stubs.py writes: run it again" % OUT)
+        return 1
+    OUT.write_text(generated)
     print("wrote %s: %d stubs across %d headers" % (OUT, len(todo), len(by_header)))
     return 0
 

@@ -98,6 +98,11 @@ if(Python3_Interpreter_FOUND)
         NAME inspect_game_tests
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_inspect_game.py
     )
+    add_test(
+        NAME generated_stubs_current
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tools/gen_stubs.py --check
+        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    )
 endif()
 
 # Integration tests load the real built library through the C ABI, exactly like a game would,
