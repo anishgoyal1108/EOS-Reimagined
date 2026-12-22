@@ -1289,3 +1289,42 @@ TEST_CASE("releasing an in-flight Session search cancels and frees it on the nex
         CHECK(fx.sessions.pending_operation_count() == 0);
     }
 }
+
+TEST_CASE("a companion join takes no session its peer has no right to offer") {
+    sessions_fixture fx;
+    const std::string peer = "0002aaaabbbbccccddddeeeeffff0099";
+    session_infos good;
+    good.session_id = "offered";
+    good.owner_id = peer;
+    good.max_players = 4;
+    good.open_slots = 4;
+    good.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+    const auto outcome = [&](const session_infos& row) {
+        const u64 id = fx.sessions.begin_join_accept(
+            id_registry::instance().get_product_user_id(peer), fx.me());
+        session_search_response answer;
+        answer.search_id = std::to_string(id);
+        answer.sessions.push_back(row);
+        byte_writer writer;
+        serialize(writer, answer);
+        net_envelope envelope;
+        envelope.type_tag = static_cast<u16>(message_type::session_search_response);
+        envelope.source_id = peer;
+        envelope.payload = writer.data();
+        fx.sessions.on_network_message(envelope);
+        return fx.sessions.requests().find(id)->outcome;
+    };
+    CHECK(outcome(good) == join_outcome::waiting);
+    CHECK(fx.events.live_count() == 1);
+    session_infos other = good;
+    other.owner_id = "0002aaaabbbbccccddddeeeeffff0098";
+    CHECK(outcome(other) == join_outcome::no_room);
+    other = good;
+    other.permission_level =
+        static_cast<i32>(EOS_EOnlineSessionPermissionLevel::EOS_OSPF_InviteOnly);
+    CHECK(outcome(other) == join_outcome::no_room);
+    other = good;
+    other.session_id = std::string(65, 'x');
+    CHECK(outcome(other) == join_outcome::no_room);
+    CHECK(fx.events.live_count() == 1);
+}

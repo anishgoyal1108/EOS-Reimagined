@@ -467,6 +467,27 @@ bool ctrl_list(const sdk_api& api, EOS_HPlatform platform, ctrl_conn& c, uint64_
     return true;
 }
 
+// Whether the room list holds exactly the one room of `candidate_id` on `wanted_route`.
+bool ctrl_rooms(const sdk_api& api, EOS_HPlatform platform, ctrl_conn& c, uint64_t nonce,
+                const std::string& candidate_id, uint8_t wanted_route) {
+    eosr::control::frame frame;
+    if (!ctrl_send(c, eosr::control::cmd_rooms, nonce, std::vector<uint8_t>()) ||
+        !ctrl_recv(api, platform, c, frame, 700) || frame.command != eosr::control::cmd_rooms) {
+        return false;
+    }
+    eosr::byte_reader reader(frame.body.data(), frame.body.size());
+    uint64_t silent = 0;
+    uint64_t total = 0;
+    uint64_t count = 0;
+    std::string room_id;
+    uint8_t route = 0;
+    std::string owner;
+    return reader.get_var(silent) && reader.get_var(total) && reader.get_var(count) &&
+           silent == 0 && total == 1 && count == 1 && reader.get_string(room_id) &&
+           reader.get_u8(route) && reader.get_string(owner) && route == wanted_route &&
+           owner == candidate_id;
+}
+
 bool ctrl_join(const sdk_api& api, EOS_HPlatform platform, ctrl_conn& c, uint64_t nonce,
                const std::string& candidate_id, bool& accepted) {
     eosr::byte_writer writer;
@@ -768,6 +789,12 @@ int main(int argc, char** argv) {
                 return false;
             })) {
             return fail(result_path, "candidate_discovery");
+        }
+
+        if (!ctrl_rooms(api, platform, conn, nonce, candidate_id,
+                        static_cast<uint8_t>(sessions ? eosr::control::route_session
+                                                      : eosr::control::route_lobby))) {
+            return fail(result_path, "room_list");
         }
 
         bool accepted = false;

@@ -43,7 +43,6 @@ struct join_request {
 class join_requests {
 public:
     static const std::size_t max_requests = 16;
-    static const std::size_t max_rooms_per_peer = 200;
 
     explicit join_requests(ui_event_store& events);
 
@@ -69,7 +68,7 @@ public:
         }
         const row* found = 0;
         bool full = false;
-        for (std::size_t i = 0; i < rows.size() && i < max_rooms_per_peer && found == 0; i++) {
+        for (std::size_t i = 0; i < rows.size() && found == 0; i++) {
             room_summary room;
             if (!summarize(rows[i], room) ||
                 (!request->room_id.empty() && request->room_id != room.room_id)) {

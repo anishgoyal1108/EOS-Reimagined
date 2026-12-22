@@ -13,6 +13,7 @@
 #include "common/ids.h"
 #include "control/control_protocol.h"
 #include "core/config.h"
+#include "core/join_requests.h"
 #include "core/platform.h"
 #include "platform/paths.h"
 #include "platform/socket.h"
@@ -332,6 +333,42 @@ const EOS_ELobbyPermissionLevel lobby_public = EOS_ELobbyPermissionLevel::EOS_LP
 
 } // namespace
 
+struct listed_room {
+    std::string room_id;
+    u8 route = 0;
+    std::string candidate_id;
+    std::string host_name;
+    std::string bucket;
+    u32 players = 0;
+    u32 max_players = 0;
+    u8 permission = 0;
+};
+
+struct room_list {
+    bool valid = false;
+    u64 silent = 0;
+    u64 total = 0;
+    std::vector<listed_room> rows;
+};
+
+room_list read_rooms(const reply& answer) {
+    room_list out;
+    byte_reader reader(answer.body.data(), answer.body.size());
+    u64 count = 0;
+    out.valid = answer.command == control::cmd_rooms && reader.get_var(out.silent) &&
+                reader.get_var(out.total) && reader.get_var(count);
+    for (u64 i = 0; out.valid && i < count; i++) {
+        listed_room row;
+        out.valid = reader.get_string(row.room_id) && reader.get_u8(row.route) &&
+                    reader.get_string(row.candidate_id) && reader.get_string(row.host_name) &&
+                    reader.get_string(row.bucket) && reader.get_u32(row.players) &&
+                    reader.get_u32(row.max_players) && reader.get_u8(row.permission);
+        out.rows.push_back(row);
+    }
+    out.valid = out.valid && reader.at_end();
+    return out;
+}
+
 TEST_CASE("a companion join of a session raises one event the game can copy and consume") {
     pair p;
     p.guest.listen_for_sessions();
@@ -478,16 +515,24 @@ TEST_CASE("the companion is told when the peer does not answer a join") {
     spin(3000, [](node& n) { return n.sdk.connect().known_peer_count() == 1; });
 
     companion c(guest, guest);
+    companion lister(guest, guest);
     const std::string candidate = c.candidate(guest, guest);
+    lister.send(control::cmd_rooms, std::vector<u8>());
     const reply late = c.join(guest, guest, candidate, 7000);
     CHECK(late.arrived);
     CHECK_FALSE(late.done);
     CHECK(late.message == "the peer did not answer");
+    const room_list rooms = read_rooms(lister.wait(guest, guest));
+    CHECK(rooms.valid);
+    CHECK(rooms.silent == 1);
+    CHECK(rooms.rows.empty());
 
     c.send_text(control::cmd_join, candidate);
+    lister.send(control::cmd_rooms, std::vector<u8>());
     run(guest, guest, []() { return false; }, 50);
     silent.router.stop();
     CHECK(c.wait(guest, guest, 2000).message == "the peer did not answer");
+    CHECK(read_rooms(lister.wait(guest, guest, 2000)).valid);
     CHECK(guest.lobby_seen.count == 0);
 }
 
@@ -503,6 +548,44 @@ TEST_CASE("a companion that hangs up takes its unanswered join with it") {
     }
     run(p.guest, p.host, []() { return false; }, 200);
     CHECK(p.guest.lobby_seen.count == 0);
+}
+
+TEST_CASE("a room list waits for every peer it asked and requests are bounded") {
+    ui_event_store events;
+    join_requests requests(events);
+    const auto summarize = [](const session_infos& infos, room_summary& room) {
+        room.room_id = infos.session_id;
+        return true;
+    };
+    std::vector<session_infos> rows(1);
+    rows[0].session_id = "first";
+    const u64 list = requests.begin_list("1", {"a", "b"});
+    requests.answer("1", "other", rows, summarize);
+    requests.answer("2", "a", rows, summarize);
+    CHECK(requests.find(list)->rooms.empty());
+    requests.answer("1", "a", rows, summarize);
+    requests.answer("1", "a", rows, summarize);
+    CHECK(requests.find(list)->outcome == join_outcome::waiting);
+    requests.answer("1", "b", rows, summarize);
+    CHECK(requests.find(list)->outcome == join_outcome::accepted);
+    CHECK(requests.find(list)->rooms.size() == 2);
+    CHECK(events.live_count() == 0);
+
+    const u64 join = requests.begin_join("2", "a", "me", "");
+    rows[0].max_players = 1;
+    requests.answer("2", "a", rows, [](const session_infos& infos, room_summary& room) {
+        room.max_players = infos.max_players;
+        return true;
+    });
+    CHECK(events.live_count() == 1);
+    requests.run_frame([](EOS_ProductUserId, EOS_UI_EventId) { return false; });
+    CHECK(requests.find(join)->outcome == join_outcome::no_listener);
+    CHECK(events.live_count() == 0);
+
+    for (std::size_t i = 2; i < join_requests::max_requests; i++) {
+        CHECK(requests.begin_list("3", {"a"}) != 0);
+    }
+    CHECK(requests.begin_list("3", {"a"}) == 0);
 }
 
 TEST_CASE("unacknowledged events are bounded and an id names nothing after its platform") {
@@ -522,42 +605,6 @@ TEST_CASE("unacknowledged events are bounded and an id names nothing after its p
     ui_event_store next;
     CHECK(next.mint(0, lobby_infos()) > last);
     CHECK((next.find(last, ui_event_store::route_session) == 0));
-}
-
-struct listed_room {
-    std::string room_id;
-    u8 route = 0;
-    std::string candidate_id;
-    std::string host_name;
-    std::string bucket;
-    u32 players = 0;
-    u32 max_players = 0;
-    u8 permission = 0;
-};
-
-struct room_list {
-    bool valid = false;
-    u64 silent = 0;
-    u64 total = 0;
-    std::vector<listed_room> rows;
-};
-
-room_list read_rooms(const reply& answer) {
-    room_list out;
-    byte_reader reader(answer.body.data(), answer.body.size());
-    u64 count = 0;
-    out.valid = answer.command == control::cmd_rooms && reader.get_var(out.silent) &&
-                reader.get_var(out.total) && reader.get_var(count);
-    for (u64 i = 0; out.valid && i < count; i++) {
-        listed_room row;
-        out.valid = reader.get_string(row.room_id) && reader.get_u8(row.route) &&
-                    reader.get_string(row.candidate_id) && reader.get_string(row.host_name) &&
-                    reader.get_string(row.bucket) && reader.get_u32(row.players) &&
-                    reader.get_u32(row.max_players) && reader.get_u8(row.permission);
-        out.rows.push_back(row);
-    }
-    out.valid = out.valid && reader.at_end();
-    return out;
 }
 
 TEST_CASE("the room list shows the open lobbies and sessions of a peer and joins the one chosen") {

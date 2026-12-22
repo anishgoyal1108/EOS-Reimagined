@@ -9,7 +9,6 @@ const std::chrono::milliseconds answer_timeout(5000);
 } // namespace
 
 const std::size_t join_requests::max_requests;
-const std::size_t join_requests::max_rooms_per_peer;
 
 join_requests::join_requests(ui_event_store& events) : events_(events), next_id_(1) {}
 
