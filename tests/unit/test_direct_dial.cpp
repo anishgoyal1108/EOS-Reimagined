@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <atomic>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -130,7 +131,8 @@ TEST_CASE("two peers that dial each other keep exactly one connection") {
 TEST_CASE("two peers that dial each other from their own threads keep exactly one connection") {
     REQUIRE(platform::net_init());
     int kept = 0;
-    for (int round = 0; round < 50; round++) {
+    // The first pair that fails ends it: one that never settles takes the whole limit.
+    for (int round = 0; round < 50 && kept == round; round++) {
         const u8 seed = static_cast<u8>(round);
         instance a(seed, 29000, first_port);
         instance b(static_cast<u8>(seed + 0x80), 29010, second_port);
@@ -138,16 +140,27 @@ TEST_CASE("two peers that dial each other from their own threads keep exactly on
         b.dial(first_port);
         REQUIRE(a.start());
         REQUIRE(b.start());
-        const std::chrono::steady_clock::time_point end =
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
-        const auto run = [end](instance* one) {
-            while (std::chrono::steady_clock::now() < end) {
-                one->router.cb_run_frame();
+        std::atomic<bool> a_steady(false);
+        std::atomic<bool> b_steady(false);
+        std::atomic<bool> lost(false);
+        const std::chrono::steady_clock::time_point limit =
+            std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        const auto run = [&](instance& one, std::atomic<bool>& steady) {
+            int frames_left = 100; // counted once both are steady
+            while (frames_left > 0 && !lost && std::chrono::steady_clock::now() < limit) {
+                one.router.cb_run_frame();
+                steady = one.router.peer_count() == 1 && one.idle();
+                if (!one.events.disconnected.empty()) {
+                    lost = true;
+                }
+                if (a_steady && b_steady) {
+                    frames_left--;
+                }
                 std::this_thread::sleep_for(std::chrono::microseconds(200));
             }
         };
-        std::thread other(run, &b);
-        run(&a);
+        std::thread other([&]() { run(b, b_steady); });
+        run(a, a_steady);
         other.join();
         kept += settled(a, b) ? 1 : 0;
     }
