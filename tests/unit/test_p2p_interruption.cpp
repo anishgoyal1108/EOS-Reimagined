@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -40,6 +41,8 @@ struct player {
     instance side;
     sdk_p2p p2p;
     std::vector<net_envelope> sent;
+    int room = 1 << 20; // how many more envelopes the test transport takes
+    message_type refused = message_type::none; // and the one kind it never takes
     // r: request, n: new connection, b: back again, i: interrupted, c: closed
     std::string events;
     std::string sockets; // the first letter of the socket of each event
@@ -68,6 +71,10 @@ struct player {
     void use_test_transport() {
         side.router.set_test_outbound_transport(
             [this](const net_envelope& envelope, const std::vector<u8>&) {
+                if (room == 0 || envelope.type_tag == static_cast<u16>(refused)) {
+                    return false;
+                }
+                room--;
                 sent.push_back(envelope);
                 return true;
             });
@@ -832,5 +839,197 @@ TEST_CASE("a restarted game that never answers hears a request and nothing else"
     CHECK(b->send(a, "", true, true, true) == EOS_EResult::EOS_NoConnection);
     CHECK(meshed(a.side, b->side));
     b.reset();
+    platform::net_shutdown();
+}
+
+TEST_CASE("a packet the mesh does not take is refused and can be sent again") {
+    open_pair pair;
+    pair.a.room = 1;
+    CHECK(pair.a.send(pair.b, "one") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "two") == EOS_EResult::EOS_LimitExceeded);
+    CHECK(pair.a.send(pair.b, "two", true, true) == EOS_EResult::EOS_LimitExceeded);
+    CHECK(pair.a.send(pair.b, "any", false) == EOS_EResult::EOS_LimitExceeded);
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 0);
+    pair.a.room = 2;
+    CHECK(pair.a.send(pair.b, "two") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "any", false) == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    CHECK(pair.b.receive() == "one two any ");
+}
+
+TEST_CASE("held packets the mesh does not take yet stay held in order") {
+    open_pair pair;
+    pair.lose();
+    CHECK(pair.a.send(pair.b, "one") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "two") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "three") == EOS_EResult::EOS_Success);
+    pair.a.room = 3; // the request, the answer and one packet
+    pair.meet();
+    CHECK(pair.a.events == "ib");
+    CHECK(pair.b.events == "ib");
+    CHECK(pair.b.receive() == "one ");
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 2);
+
+    pair.a.room = 1;
+    CHECK(pair.a.send(pair.b, "four") == EOS_EResult::EOS_LimitExceeded);
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 1);
+    pair.a.room = 2;
+    pair.a.frame();
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 0);
+    CHECK(pair.a.send(pair.b, "four") == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    CHECK(pair.b.receive() == "two three four ");
+}
+
+TEST_CASE("closing an open connection drops what is still held") {
+    open_pair pair;
+    pair.lose();
+    CHECK(pair.a.send(pair.b, "old") == EOS_EResult::EOS_Success);
+    pair.a.room = 2; // the request and the answer
+    pair.meet();
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 1);
+    pair.a.room = 100;
+    CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 0);
+    deliver(pair.a, pair.b);
+    pair.open("game");
+    CHECK(pair.b.receive() == "");
+}
+
+TEST_CASE("an answer the mesh does not take yet goes out before any packet") {
+    for (int way = 0; way < 3; way++) {
+        CAPTURE(way);
+        asked_pair pair;
+        pair.a.room = 0;
+        if (way == 0) {
+            CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
+        } else {
+            CHECK(pair.a.send(pair.b, "one") == EOS_EResult::EOS_LimitExceeded);
+        }
+        pair.a.room = 100;
+        pair.a.refused = message_type::p2p_connect_response;
+        CHECK(pair.a.send(pair.b, "one") == EOS_EResult::EOS_LimitExceeded);
+        CHECK(pair.a.sent.empty());
+        pair.a.refused = message_type::none;
+        if (way == 1) {
+            pair.a.frame();
+            CHECK(pair.a.sent.size() == 1);
+        }
+        CHECK(pair.a.send(pair.b, "one") == EOS_EResult::EOS_Success);
+        pair.a.frame();
+        CHECK(pair.a.sent.size() == 2);
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == "rn");
+        CHECK(pair.b.events == "n");
+        CHECK(pair.b.receive() == "one ");
+    }
+}
+
+TEST_CASE("a request the mesh does not take yet is made on a later tick") {
+    for (int way = 0; way < 2; way++) {
+        CAPTURE(way);
+        player a(low_seed);
+        player b(high_seed);
+        a.use_test_transport();
+        b.use_test_transport();
+        a.room = 0;
+        if (way == 0) {
+            CHECK(a.accept(b) == EOS_EResult::EOS_Success);
+        }
+        CHECK(a.send(b, "one", true, true) == EOS_EResult::EOS_Success);
+        a.room = 100;
+        a.frame();
+        a.frame();
+        CHECK(a.sent.size() == 1);
+        deliver(a, b);
+        CHECK(b.events == "r");
+        CHECK(b.accept(a) == EOS_EResult::EOS_Success);
+        deliver(a, b);
+        CHECK(a.events == "n");
+        CHECK(b.receive() == "one ");
+    }
+}
+
+TEST_CASE("an interrupted connection comes back though the mesh takes nothing at first") {
+    for (int way = 0; way < 3; way++) {
+        CAPTURE(way);
+        open_pair pair;
+        if (way == 2) {
+            pair.b.lose(pair.a); // a never noticed
+        } else {
+            pair.lose();
+        }
+        pair.a.room = 0;
+        if (way == 0) {
+            pair.a.meet(pair.b);
+        } else {
+            pair.b.meet(pair.a);
+            deliver(pair.a, pair.b);
+        }
+        CHECK(pair.b.events == "i");
+        pair.a.room = 100;
+        pair.a.frame();
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == (way == 2 ? "" : "ib"));
+        CHECK(pair.b.events == "ib");
+    }
+}
+
+TEST_CASE("a peer that stops reading loses no packet the game was told is sent") {
+    REQUIRE(platform::net_init());
+    player a(low_seed, 30000, 29310, mesh_port);
+    player b(high_seed, 30000, 29320, mesh_port + 20);
+    relay to_b(mesh_port + 20);
+    a.side.dial(to_b.local.port);
+    REQUIRE(a.side.start());
+    REQUIRE(b.side.start());
+    const auto run_until = [&](const std::function<bool()>& done) {
+        return pump(a.side, b.side, [&]() {
+            for (int i = 0; i < 64; i++) {
+                to_b.run();
+            }
+            a.callbacks.tick();
+            b.callbacks.tick();
+            return done();
+        }, 10000);
+    };
+    REQUIRE(run_until([&]() { return meshed(a.side, b.side); }));
+    REQUIRE(a.accept(b) == EOS_EResult::EOS_Success);
+    REQUIRE(run_until([&]() { return b.events == "r"; }));
+    REQUIRE(b.accept(a) == EOS_EResult::EOS_Success);
+    REQUIRE(run_until([&]() { return a.events == "n"; }));
+
+    to_b.deafen(false, true);
+    std::string expected;
+    std::string read;
+    int count = 0;
+    const auto send_next = [&]() {
+        std::string packet = std::to_string(count);
+        packet.resize(EOS_P2P_MAX_PACKET_SIZE, '.');
+        if (a.send(b, packet) != EOS_EResult::EOS_Success) {
+            return false;
+        }
+        count++;
+        expected += packet.substr(0, 64) + " "; // receive() reads that much of each
+        return true;
+    };
+    while (count < 20000 && send_next()) {
+    }
+    CHECK(count < 20000);
+    to_b.deafen(false, false);
+    CHECK(run_until([&]() {
+        read += b.receive();
+        return read.size() >= expected.size();
+    }));
+    CHECK(send_next());
+    run_until([&]() {
+        read += b.receive();
+        return read.size() >= expected.size();
+    });
+    CHECK((read == expected));
+    CHECK(a.send(b, "any", false) == EOS_EResult::EOS_Success);
+    CHECK(a.side.router.datagrams_sent() == 1);
+    CHECK(a.events == "n");
+    CHECK(b.events == "rn");
     platform::net_shutdown();
 }

@@ -246,6 +246,12 @@ queue setting is zero/unlimited, incoming and delayed queues retain at most 4 Mi
 each; pending connection events, overflow records, and notification fan-out attempts are each capped
 at 4,096.
 
+`SendPacket` on an open connection returns `EOS_LimitExceeded` when the peer's output queue has no
+room, and the packet is not sent. What waited for a connection to open and does not fit then stays
+held in order; it is tried again on every tick, and until it is gone a reliable packet is refused. A
+connect request or answer that did not fit goes out before any of it. Closing the connection drops
+what is still held.
+
 When a peer leaves the mesh, its open P2P connections are interrupted and stay for the peer timeout,
 with their unread and unsent packets. When it is back, both sides send a connect request for each
 connection they still hold; a request that meets a pending one is the answer, and both report a

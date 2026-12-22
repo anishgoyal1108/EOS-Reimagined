@@ -259,6 +259,8 @@ TEST_CASE("accepted P2P sends and delivered receives expose bounded byte diagnos
     REQUIRE(global_tracer().active());
 
     p2p_fixture fx;
+    fx.network.set_test_outbound_transport(
+        [](const net_envelope&, const std::vector<u8>&) { return true; });
     fx.open_connection("game");
     EOS_P2P_SocketId socket = make_socket("game");
     const std::string private_payload = "credential-like-payload";

@@ -147,6 +147,7 @@ private:
         std::vector<delayed_packet> delayed;
         bool interrupted = false; // was open until the mesh lost the peer; pending again
         bool closing = false; // closes once `waited` reaches the grace time
+        bool handshake_due = false; // the mesh has not taken our request, or our answer, yet
         std::chrono::milliseconds waited = std::chrono::milliseconds(0);
     };
 
@@ -188,8 +189,8 @@ private:
     // Frame one P2P message and get it to `peer`. A packet the game does not need to arrive goes by
     // datagram; everything else -- and anything the datagram path cannot carry yet -- goes over the
     // reliable mesh. Control messages are always reliable: a connection request that is allowed to
-    // vanish is a connection that never opens.
-    void send_p2p(message_type type, const std::string& peer, const std::string& socket, u8 channel,
+    // vanish is a connection that never opens. False when the mesh did not take it.
+    bool send_p2p(message_type type, const std::string& peer, const std::string& socket, u8 channel,
                   const std::vector<u8>& data, bool reliable);
     // EOS permits at most EOS_P2P_MAX_CONNECTIONS socket ids per remote user. The router also has
     // a finite authenticated-peer cap, so enforcing both bounds the whole connection map.
@@ -207,8 +208,8 @@ private:
     // Both sides ask when they meet again, and each takes the other's request as its answer.
     void ask_again(const std::string& peer);
     void expire_connections();
-    // Push out everything we held back while the connection was being agreed.
-    void flush_delayed(const connection_key& key, connection& entry);
+    // Our request or answer first, then what is held, in order. True once an open one owes nothing.
+    bool send_waiting(const connection_key& key, connection& entry);
     // Throw away what we are holding to send. An empty peer or socket means every one of them.
     void discard_delayed(const std::string& peer, const std::string& socket);
     void remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* socket_filter);

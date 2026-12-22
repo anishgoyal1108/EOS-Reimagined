@@ -414,9 +414,9 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
         // Auto-accept opens the connection from our side and asks the peer to agree.
         connection entry;
         entry.state = connection_pending;
+        entry.handshake_due = true;
         it = connections_.insert(std::make_pair(key, entry)).first;
-        send_p2p(message_type::p2p_connect_request, key.peer, key.socket, 0, std::vector<u8>(),
-                 true);
+        send_waiting(key, it->second);
     }
 
     if (it->second.state != connection_open) {
@@ -436,13 +436,17 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
         return EOS_EResult::EOS_Success;
     }
 
-    send_p2p(message_type::p2p_data, key.peer, key.socket, options->Channel, data, reliable);
+    // What is still held goes first, so a reliable packet never overtakes it.
+    if ((reliable && !send_waiting(key, it->second)) ||
+        !send_p2p(message_type::p2p_data, key.peer, key.socket, options->Channel, data, reliable)) {
+        return EOS_EResult::EOS_LimitExceeded;
+    }
     trace_packet("p2p_send", key.peer, key.socket, options->Channel, data.size(), true, reliable);
     return EOS_EResult::EOS_Success;
 }
 
 void sdk_p2p::accept_request(const connection_key& key, connection& entry) {
-    send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(), true);
+    entry.handshake_due = true;
     establish(key, entry);
 }
 
@@ -452,7 +456,7 @@ void sdk_p2p::establish(const connection_key& key, connection& entry) {
                 EOS_EConnectionClosedReason::EOS_CCR_Unknown, entry.interrupted);
     entry.interrupted = false;
     entry.closing = false;
-    flush_delayed(key, entry);
+    send_waiting(key, entry);
 }
 
 void sdk_p2p::forget_request(const connection_key& key) {
@@ -508,8 +512,8 @@ void sdk_p2p::ask_again(const std::string& peer) {
         }
         it->second.waited = std::chrono::milliseconds(0);
         it->second.closing = it->second.interrupted;
-        send_p2p(message_type::p2p_connect_request, peer, it->first.socket, 0, std::vector<u8>(),
-                 true);
+        it->second.handshake_due = true;
+        send_waiting(it->first, it->second);
     }
 }
 
@@ -541,16 +545,27 @@ void sdk_p2p::expire_connections() {
     }
 }
 
-void sdk_p2p::flush_delayed(const connection_key& key, connection& entry) {
-    for (std::size_t i = 0; i < entry.delayed.size(); i++) {
-        const delayed_packet& held = entry.delayed[i];
-        send_p2p(message_type::p2p_data, key.peer, key.socket, held.channel, held.data,
-                 held.reliable);
+bool sdk_p2p::send_waiting(const connection_key& key, connection& entry) {
+    const bool open = entry.state == connection_open;
+    if (entry.handshake_due) {
+        entry.handshake_due = !send_p2p(
+            open ? message_type::p2p_connect_response : message_type::p2p_connect_request,
+            key.peer, key.socket, 0, std::vector<u8>(), true);
     }
-    entry.delayed.clear();
+    if (entry.handshake_due || !open) {
+        return false;
+    }
+    std::size_t sent = 0;
+    while (sent < entry.delayed.size() &&
+           send_p2p(message_type::p2p_data, key.peer, key.socket, entry.delayed[sent].channel,
+                    entry.delayed[sent].data, entry.delayed[sent].reliable)) {
+        sent++;
+    }
+    entry.delayed.erase(entry.delayed.begin(), entry.delayed.begin() + sent);
+    return entry.delayed.empty();
 }
 
-void sdk_p2p::send_p2p(message_type type, const std::string& peer, const std::string& socket,
+bool sdk_p2p::send_p2p(message_type type, const std::string& peer, const std::string& socket,
                        u8 channel, const std::vector<u8>& data, bool reliable) {
     p2p_data payload;
     payload.socket_name = socket;
@@ -569,7 +584,7 @@ void sdk_p2p::send_p2p(message_type type, const std::string& peer, const std::st
     // promise kept too well, never one broken, so the fallback is always safe.
     if (!reliable && type == message_type::p2p_data &&
         network_.send_datagram(peer, writer.data())) {
-        return;
+        return true;
     }
 
     net_envelope envelope;
@@ -578,7 +593,7 @@ void sdk_p2p::send_p2p(message_type type, const std::string& peer, const std::st
     envelope.dest_id = peer;
     envelope.game_id = settings_.product_id();
     envelope.payload = writer.data();
-    network_.send(envelope);
+    return network_.send(envelope);
 }
 
 EOS_EResult sdk_p2p::get_next_received_packet_size(
@@ -670,10 +685,10 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
         }
         connection entry;
         entry.state = connection_pending;
-        connections_.insert(std::make_pair(key, entry));
+        it = connections_.insert(std::make_pair(key, entry)).first;
     }
-    send_p2p(message_type::p2p_connect_request, key.peer, key.socket, 0, std::vector<u8>(),
-             true);
+    it->second.handshake_due = true;
+    send_waiting(key, it->second);
     return EOS_EResult::EOS_Success;
 }
 
@@ -1113,6 +1128,11 @@ void sdk_p2p::fire_queue_full_notifications(const std::vector<EOS_NotificationId
 }
 
 bool sdk_p2p::cb_run_frame() {
+    std::map<connection_key, connection>::iterator it = connections_.begin();
+    for (; it != connections_.end(); ++it) {
+        send_waiting(it->first, it->second);
+    }
+
     notification_batch batch;
     // At most five registration-table scans occur in a frame, regardless of event count. Skip
     // whole families that have no retained events.
@@ -1285,15 +1305,13 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
         if (it->second.state == connection_pending) {
             // We both reached for the connection at once. Each side already wants it, so agreeing
             // is all that is left.
-            send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(),
-                 true);
-            establish(key, it->second);
+            accept_request(key, it->second);
             return true;
         }
         if (it->second.state == connection_open) {
             // It asked again for one we have already opened; confirm so its side settles too.
-            send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(),
-                 true);
+            it->second.handshake_due = true;
+            send_waiting(key, it->second);
         }
         return true;
     }
