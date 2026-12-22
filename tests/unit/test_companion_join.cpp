@@ -66,6 +66,7 @@ struct accepted_game {
     EOS_EpicAccountId local_user = 0;
     EOS_EpicAccountId target_user = 0;
     std::string join_info;
+    const char* join_info_at = 0;
     sdk_platform* acknowledge_with = 0;
 };
 
@@ -82,6 +83,7 @@ void EOS_CALL on_game_accepted(const EOS_Presence_JoinGameAcceptedCallbackInfo* 
         CHECK(seen->acknowledge_with->ui().acknowledge_event_id(&options) ==
               EOS_EResult::EOS_Success);
     }
+    seen->join_info_at = info->JoinInfo;
     seen->join_info = info->JoinInfo != 0 ? info->JoinInfo : "(null)";
 }
 
@@ -938,16 +940,23 @@ TEST_CASE("a full lobby is reported as full when nobody listens for the join str
     CHECK(p.guest.game_seen.count == 1);
 }
 
-TEST_CASE("the join string outlives an acknowledge inside the callback") {
+TEST_CASE("each listener gets its own join string, which outlives an acknowledge") {
     pair p;
     p.guest.game_seen.acknowledge_with = &p.guest.sdk;
     p.guest.listen_for_games();
+    accepted_game second;
+    REQUIRE(p.guest.sdk.presence().add_notify_join_game_accepted(&second, on_game_accepted) !=
+            EOS_INVALID_NOTIFICATIONID);
     const std::string text = "a join string that no small buffer holds";
     advertise(p, text.c_str());
     companion c(p.guest, p.host);
     CHECK(c.join(p.guest, p.host, c.candidate(p.guest, p.host)).done);
     REQUIRE(p.guest.game_seen.count == 1);
     CHECK(p.guest.game_seen.join_info == text);
+    REQUIRE(second.count == 1);
+    CHECK(second.join_info == text);
+    CHECK(second.event == p.guest.game_seen.event);
+    CHECK((second.join_info_at != p.guest.game_seen.join_info_at));
     CHECK(p.guest.acknowledge(p.guest.game_seen.event) == EOS_EResult::EOS_NotFound);
 }
 
