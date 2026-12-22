@@ -221,6 +221,37 @@ else()
 endif()
 eosr_apply_warnings(eos_shared)
 
+# ---------------------------------------------------------------------------
+# eosr_companion: the command-line social companion.
+#
+# An SDK-side diagnostic and automation tool, so it always builds beside eos_shared (it is not a
+# manager component and is not gated by BUILD_MANAGER). It links only the portable socket shim and
+# byte codec from eosr_mesh plus the shared control protocol; it never loads or links the SDK, it
+# only speaks the loopback control channel to a running instance. See companion-client.qmd.
+# ---------------------------------------------------------------------------
+add_executable(eosr_companion
+    src/companion/main.cpp
+    src/control/control_protocol.cpp
+)
+target_include_directories(eosr_companion PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/eos
+)
+target_link_libraries(eosr_companion PRIVATE eosr_mesh)
+if(WIN32)
+    set_target_properties(eosr_companion PROPERTIES
+        OUTPUT_NAME "EOSReimaginedCompanion" SUFFIX ".exe")
+else()
+    set_target_properties(eosr_companion PROPERTIES OUTPUT_NAME "eosr-companion")
+endif()
+if(MSVC)
+    set_property(TARGET eosr_companion PROPERTY MSVC_RUNTIME_LIBRARY
+                 "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+elseif(MINGW)
+    target_link_options(eosr_companion PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+eosr_apply_warnings(eosr_companion)
+
 if(BUILD_MANAGER)
     # The manager vendors one pinned static GUI toolkit. Disable everything outside the desktop
     # shell's needs before adding FLTK so no tools, shared GUI runtime, GL, or docs reach a package.
