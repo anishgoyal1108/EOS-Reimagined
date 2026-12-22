@@ -20,6 +20,7 @@
 #include "eos_friends.h"
 #include "eos_init.h"
 #include "eos_lobby.h"
+#include "eos_presence.h"
 #include "eos_sdk.h"
 #include "eos_sessions.h"
 #include "eos_ui.h"
@@ -68,6 +69,13 @@ struct sdk_api {
     decltype(&EOS_Sessions_CopySessionHandleByUiEventId) copy_session_by_ui_event;
     decltype(&EOS_Sessions_JoinSession) join_session;
     decltype(&EOS_SessionDetails_Release) release_session_details;
+    decltype(&EOS_Platform_GetPresenceInterface) get_presence;
+    decltype(&EOS_Presence_CreatePresenceModification) create_presence_modification;
+    decltype(&EOS_PresenceModification_SetJoinInfo) set_join_info;
+    decltype(&EOS_PresenceModification_Release) release_presence_modification;
+    decltype(&EOS_Presence_SetPresence) set_presence;
+    decltype(&EOS_Presence_AddNotifyJoinGameAccepted) add_notify_game_accepted;
+    decltype(&EOS_Presence_RemoveNotifyJoinGameAccepted) remove_notify_game_accepted;
 };
 
 #define LOAD_API(field, name) \
@@ -111,6 +119,13 @@ bool load_api(eosr::platform::dynamic_library& library, sdk_api& api) {
     LOAD_API(copy_session_by_ui_event, EOS_Sessions_CopySessionHandleByUiEventId)
     LOAD_API(join_session, EOS_Sessions_JoinSession)
     LOAD_API(release_session_details, EOS_SessionDetails_Release)
+    LOAD_API(get_presence, EOS_Platform_GetPresenceInterface)
+    LOAD_API(create_presence_modification, EOS_Presence_CreatePresenceModification)
+    LOAD_API(set_join_info, EOS_PresenceModification_SetJoinInfo)
+    LOAD_API(release_presence_modification, EOS_PresenceModification_Release)
+    LOAD_API(set_presence, EOS_Presence_SetPresence)
+    LOAD_API(add_notify_game_accepted, EOS_Presence_AddNotifyJoinGameAccepted)
+    LOAD_API(remove_notify_game_accepted, EOS_Presence_RemoveNotifyJoinGameAccepted)
     return true;
 }
 
@@ -132,6 +147,9 @@ std::string g_created_lobby_id;
 const sdk_api* g_api = 0;
 EOS_HLobby g_lobby = 0;
 EOS_HSessions g_sessions = 0;
+EOS_HPresence g_presence = 0;
+EOS_EpicAccountId g_join_local_epic = 0;
+EOS_EpicAccountId g_join_target_epic = 0;
 EOS_HSessionDetails g_copy_session = 0;
 bool g_join_accepted = false;
 EOS_ProductUserId g_join_local = 0;
@@ -221,6 +239,47 @@ void EOS_CALL on_join_session_accepted(const EOS_Sessions_JoinSessionAcceptedCal
         join.LocalUserId = g_local_product;
         g_api->join_session(g_sessions, &join, 0, on_join_session);
     }
+}
+
+const char* const hosted_join_info = "probe://join?room=4";
+
+void EOS_CALL on_set_presence(const EOS_Presence_SetPresenceCallbackInfo* info) {
+    g_create_done = true;
+    g_create_result = info->ResultCode;
+}
+
+// The string is all this route gives, so holding the right one completes the join.
+void EOS_CALL on_join_game_accepted(const EOS_Presence_JoinGameAcceptedCallbackInfo* info) {
+    g_join_accepted = true;
+    g_join_event = info->UiEventId;
+    g_join_local_epic = info->LocalUserId;
+    g_join_target_epic = info->TargetUserId;
+    g_join_done = true;
+    g_join_result = info->JoinInfo != 0 && std::strcmp(info->JoinInfo, hosted_join_info) == 0
+                        ? EOS_EResult::EOS_Success
+                        : EOS_EResult::EOS_UnexpectedError;
+}
+
+bool host_join_info(const sdk_api& api) {
+    EOS_Presence_CreatePresenceModificationOptions create = {};
+    create.ApiVersion = EOS_PRESENCE_CREATEPRESENCEMODIFICATION_API_LATEST;
+    create.LocalUserId = g_local_epic;
+    EOS_HPresenceModification change = 0;
+    if (api.create_presence_modification(g_presence, &create, &change) !=
+        EOS_EResult::EOS_Success) {
+        return false;
+    }
+    EOS_PresenceModification_SetJoinInfoOptions join = {};
+    join.ApiVersion = EOS_PRESENCEMODIFICATION_SETJOININFO_API_LATEST;
+    join.JoinInfo = hosted_join_info;
+    const bool set = api.set_join_info(change, &join) == EOS_EResult::EOS_Success;
+    EOS_Presence_SetPresenceOptions update = {};
+    update.ApiVersion = EOS_PRESENCE_SETPRESENCE_API_LATEST;
+    update.LocalUserId = g_local_epic;
+    update.PresenceModificationHandle = change;
+    api.set_presence(g_presence, &update, 0, on_set_presence);
+    api.release_presence_modification(change);
+    return set;
 }
 
 bool host_session(const sdk_api& api) {
@@ -554,7 +613,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     const bool sessions = permission == "session";
-    if (permission != "public" && permission != "presence" && !sessions) {
+    const bool join_info = permission == "join-info";
+    if (permission != "public" && permission != "presence" && !sessions && !join_info) {
         return 2;
     }
     const EOS_ELobbyPermissionLevel permission_level =
@@ -617,9 +677,10 @@ int main(int argc, char** argv) {
     EOS_HFriends friends = api.get_friends(platform);
     g_lobby = api.get_lobby(platform);
     g_sessions = api.get_sessions(platform);
+    g_presence = api.get_presence(platform);
     EOS_HUI ui = api.get_ui(platform);
     if (auth == 0 || connect == 0 || friends == 0 || g_lobby == 0 || g_sessions == 0 ||
-        ui == 0) {
+        g_presence == 0 || ui == 0) {
         return fail(result_path, "interface_getter");
     }
 
@@ -676,6 +737,11 @@ int main(int argc, char** argv) {
         if (!host_session(api) || !pump_until(api, platform, []() { return g_create_done; }) ||
             g_create_result != EOS_EResult::EOS_Success || !write_text(host_ready_path, "ready")) {
             return fail(result_path, "session_host");
+        }
+    } else if (host && join_info) {
+        if (!host_join_info(api) || !pump_until(api, platform, []() { return g_create_done; }) ||
+            g_create_result != EOS_EResult::EOS_Success || !write_text(host_ready_path, "ready")) {
+            return fail(result_path, "join_info_host");
         }
     } else if (host) {
         EOS_Lobby_CreateLobbyOptions create = {};
@@ -742,8 +808,12 @@ int main(int argc, char** argv) {
         notify.ApiVersion = EOS_LOBBY_ADDNOTIFYJOINLOBBYACCEPTED_API_LATEST;
         EOS_Sessions_AddNotifyJoinSessionAcceptedOptions notify_session = {};
         notify_session.ApiVersion = EOS_SESSIONS_ADDNOTIFYJOINSESSIONACCEPTED_API_LATEST;
+        EOS_Presence_AddNotifyJoinGameAcceptedOptions notify_game = {};
+        notify_game.ApiVersion = EOS_PRESENCE_ADDNOTIFYJOINGAMEACCEPTED_API_LATEST;
         const EOS_NotificationId notify_id =
-            sessions ? api.add_notify_session_accepted(g_sessions, &notify_session, 0,
+            join_info ? api.add_notify_game_accepted(g_presence, &notify_game, 0,
+                                                     on_join_game_accepted)
+            : sessions ? api.add_notify_session_accepted(g_sessions, &notify_session, 0,
                                                        on_join_session_accepted)
                      : api.add_notify_join_accepted(g_lobby, &notify, 0, on_join_lobby_accepted);
         if (notify_id == EOS_INVALID_NOTIFICATIONID) {
@@ -792,8 +862,9 @@ int main(int argc, char** argv) {
         }
 
         if (!ctrl_rooms(api, platform, conn, nonce, candidate_id,
-                        static_cast<uint8_t>(sessions ? eosr::control::route_session
-                                                      : eosr::control::route_lobby))) {
+                        static_cast<uint8_t>(join_info  ? eosr::control::route_presence
+                                             : sessions ? eosr::control::route_session
+                                                        : eosr::control::route_lobby))) {
             return fail(result_path, "room_list");
         }
 
@@ -806,10 +877,22 @@ int main(int argc, char** argv) {
         if (!pump_until(api, platform, []() { return g_join_accepted; })) {
             return fail(result_path, "callback_wait");
         }
-        if (g_join_local != g_local_product || g_join_event == 0) {
+        if ((join_info ? g_join_local_epic != g_local_epic || g_join_target_epic == 0 ||
+                             g_join_target_epic == g_local_epic
+                       : g_join_local != g_local_product) ||
+            g_join_event == 0) {
             return fail(result_path, "callback_fields");
         }
-        if (g_copy_result != EOS_EResult::EOS_Success ||
+        if (join_info) {
+            EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions copy = {};
+            copy.ApiVersion = EOS_LOBBY_COPYLOBBYDETAILSHANDLEBYUIEVENTID_API_LATEST;
+            copy.UiEventId = g_join_event;
+            EOS_HLobbyDetails details = 0;
+            if (api.copy_details_by_ui_event(g_lobby, &copy, &details) !=
+                EOS_EResult::EOS_NotFound) {
+                return fail(result_path, "copy_by_ui_event");
+            }
+        } else if (g_copy_result != EOS_EResult::EOS_Success ||
             (sessions ? g_copy_session == 0 : g_copy_details == 0)) {
             return fail(result_path, "copy_by_ui_event");
         }
@@ -833,7 +916,9 @@ int main(int argc, char** argv) {
         if (g_copy_details != 0) {
             api.release_details(g_copy_details);
         }
-        if (sessions) {
+        if (join_info) {
+            api.remove_notify_game_accepted(g_presence, notify_id);
+        } else if (sessions) {
             api.release_session_details(g_copy_session);
             api.remove_notify_session_accepted(g_sessions, notify_id);
         } else {

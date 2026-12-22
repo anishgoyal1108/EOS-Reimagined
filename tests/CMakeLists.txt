@@ -284,6 +284,17 @@ add_test(
         -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
 )
 set_tests_properties(integration_abi_join_session PROPERTIES TIMEOUT 120)
+add_test(
+    NAME integration_abi_join_info
+    COMMAND ${CMAKE_COMMAND}
+        "-DWORKER=$<TARGET_FILE:abi_join_probe>"
+        "-DLIBRARY=$<TARGET_FILE:eos_shared>"
+        "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-join-info-probe"
+        "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
+        "-DHOST_PERMISSION=join-info"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
+)
+set_tests_properties(integration_abi_join_info PROPERTIES TIMEOUT 120)
 
 # A RoR2-shaped Lobby probe: two standalone processes load only the public C ABI and drive the
 # complete create/search/details/join/roster/notification/leave/destroy lifecycle. Each CTest run

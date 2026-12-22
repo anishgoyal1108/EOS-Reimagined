@@ -23,7 +23,7 @@ namespace eosr {
 // Spec: wiki/developers/internals/companion-client.qmd (UI-event lifecycle)
 class ui_event_store {
 public:
-    enum route_kind { route_lobby = 1, route_session = 2 };
+    enum route_kind { route_lobby = 1, route_session = 2, route_presence = 3 };
 
     // The oldest event goes when one more is minted: a game need not acknowledge any.
     static const std::size_t max_live_events = 16;
@@ -34,6 +34,7 @@ public:
         EOS_ProductUserId local_user;
         lobby_infos infos; // the immutable snapshot the join is accepted against
         session_infos session; // the same for route_session
+        presence_info presence;
         u64 revision;
         bool acknowledged;
     };
@@ -46,6 +47,7 @@ public:
     // Mint a fresh, non-zero, never-reused event id bound to `local_user` and `snapshot`.
     EOS_UI_EventId mint(EOS_ProductUserId local_user, const lobby_infos& snapshot);
     EOS_UI_EventId mint(EOS_ProductUserId local_user, const session_infos& snapshot);
+    EOS_UI_EventId mint(EOS_ProductUserId local_user, const presence_info& snapshot);
 
     // Null if `route` never minted it or it is acknowledged. Reading does not consume the event.
     const entry* find(EOS_UI_EventId id, route_kind route) const;

@@ -33,9 +33,9 @@ The three callbacks are not identical:
 - **Lobby** carries a UI event id. The game resolves it with
   `EOS_Lobby_CopyLobbyDetailsHandleByUiEventId`, then calls `EOS_Lobby_JoinLobby`.
 
-The Lobby and Sessions routes work today: the control broker mints a UI event, the notification
-fires on the next tick, and the matching `Copy*ByUiEventId` resolves it. The Presence notification
-is registered, but nothing fires it yet.
+All three routes work today: the control broker mints a UI event and the notification fires on the
+tick. The matching `Copy*ByUiEventId` resolves a Lobby or Session event; a Presence event has nothing
+to copy, because its callback already carries the join string.
 
 ## Architecture
 
@@ -72,7 +72,7 @@ nonce, body length) and a body of at most 65,536 bytes; strings are length-prefi
 | Command | Request | Reply |
 |---|---|---|
 | 0 error | | reason; the connection then closes |
-| 1 hello | empty | product, PUID, EAID, name, nonce, routes (1 Lobby, 2 Session) |
+| 1 hello | empty | product, PUID, EAID, name, nonce, routes (1 Lobby, 2 Session, 3 Presence) |
 | 2 list | empty | per connected peer: candidate id, PUID, EAID, name, route |
 | 3 join | candidate id or room id | flag, message |
 | 4 rooms | empty | silent peers, total, count, then the rooms |
@@ -84,20 +84,29 @@ A join is answered when its outcome is known, not when it is received:
 | Message | Meaning |
 |---|---|
 | accepted | the game was notified; the flag is set |
-| no room open to you at that peer | the peer hosts nothing, or only invite-only rooms |
+| no room open to you at that peer | the peer hosts nothing or only invite-only rooms, and offers no join string |
 | the room is full | nothing was raised in the game |
 | the peer did not answer | 5 seconds passed, or the peer left |
 | the game does not listen for joins | no matching accepted notification is registered |
 
-The broker asks for the peer's Lobby first. It asks for a Session only if the Lobby raised nothing in
-the game, and not if the peer did not answer. A companion that hangs up takes its unanswered join with
-it. Join-via-presence rooms open to an accepted join; invite-only ones do not. A Session has no accept
+The broker asks for the peer's Lobby first, then for a Session, then for its join string. It goes on
+only if nothing was raised in the game, so a join raises one event at most, and it stops if the peer
+did not answer. If no route raises the join, a full room is reported before a game that does not
+listen. A companion that hangs up takes its unanswered join with it. Join-via-presence rooms open to an accepted join; invite-only ones do not. A Session has no accept
 mark on the wire, because its host shows a join-via-presence Session to every search.
 
+A peer offers a join string if its game set one with `EOS_PresenceModification_SetJoinInfo` and its
+status is not Offline. Peers send their presence when it changes, so this route asks nothing over the
+mesh and is answered at once. The game gets the string, both Epic account ids and a UI event id to
+acknowledge; `Copy*ByUiEventId` answers `EOS_NotFound` for that id. The string itself is never sent to
+the companion. A peer that is not signed in to Connect is joined by its string only, because the
+game could not enter its rooms.
+
 A room is: room id, route, candidate id of its host, host name, bucket, players, seats, access (0
-public, 1 join-via-presence). `rooms` asks every connected peer for its Lobbies and Sessions and is
+public, 1 join-via-presence). A peer that offers a join string is listed as a room of route 3 with an
+empty bucket and zeros; its id joins by the string even if the peer also has a Lobby. `rooms` asks every connected peer for its Lobbies and Sessions and is
 answered when all have replied, or after 5 seconds with the number of peers that stayed silent. A
-peer lists at most 200 rooms on each route, and one reply holds at most 256; `total` counts the rooms
+peer lists at most 200 Lobbies and 200 Sessions, and one reply holds at most 256; `total` counts the rooms
 found, so a cut shows. Names and buckets are cut to 64 bytes, and attributes are not sent. A join by
 room id takes exactly that room, and a room that has closed since is refused.
 
@@ -108,8 +117,8 @@ The peer then stays out, also when it advertises or dials us, until its address 
 again. Its own game may show us coming and going meanwhile, because it learns of the refusal only when
 the connection closes. Both changes last until the game ends; the configuration file is not written.
 
-An older companion shows route 2 as "Unknown" and gives up on a join after 2 seconds. An older library
-answers a command it does not know with an error, which the companion prints.
+An older companion shows a route it does not know as "Unknown" and gives up on a join after 2 seconds.
+An older library answers a command it does not know with an error, which the companion prints.
 
 At most 16 UI events live at once; the oldest goes first. An event no listener heard of is dropped.
 

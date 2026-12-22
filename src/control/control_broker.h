@@ -18,6 +18,7 @@ class message_router;
 class sdk_connect;
 class sdk_lobby;
 class sdk_sessions;
+class sdk_presence;
 
 // The SDK side of the local control channel. It binds a loopback-only TCP listener on the first free
 // port in a small range and, polled from EOS_Platform_Tick, accepts a companion connection, validates
@@ -32,7 +33,7 @@ class sdk_sessions;
 class control_broker {
 public:
     control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
-                   sdk_lobby& lobby, sdk_sessions& sessions);
+                   sdk_lobby& lobby, sdk_sessions& sessions, sdk_presence& presence);
     ~control_broker();
 
     control_broker(const control_broker&) = delete;
@@ -63,12 +64,12 @@ private:
         std::string join_peer;
         std::string join_room; // with join_route, the one room to join; empty takes any
         u8 join_route;
-        u64 lobby_request;
-        u64 session_request;
-        join_outcome lobby_outcome;
+        u8 asked_route;
+        u64 requests[control::route_presence + 1]; // by route
+        join_outcome told; // what the companion hears if no route raises the join
         connection()
-            : dead(false), joining(false), listing(false), join_route(0), lobby_request(0), session_request(0),
-              lobby_outcome(join_outcome::no_room) {}
+            : dead(false), joining(false), listing(false), join_route(0), asked_route(0),
+              requests(), told(join_outcome::no_room) {}
     };
 
     void accept_connections();
@@ -80,9 +81,10 @@ private:
     void write_hello(std::vector<u8>& out) const;
     void write_list(std::vector<u8>& out);
     void begin_join(connection& c, const std::vector<u8>& body);
-    // Asks the lobby first, then the session, and answers once either raised the join or both failed.
+    void ask_route(connection& c, u8 route);
+    // Asks the lobby, the session, then the join string, until one raised the join in the game.
     void advance_join(connection& c);
-    void begin_session_join(connection& c);
+    join_requests& requests_of(u8 route);
     void begin_rooms(connection& c, const std::vector<u8>& body);
     void advance_rooms(connection& c);
     void finish_join(connection& c, join_outcome outcome);
@@ -103,6 +105,7 @@ private:
     sdk_connect& connect_;
     sdk_lobby& lobby_;
     sdk_sessions& sessions_;
+    sdk_presence& presence_;
 
     platform::socket listener_;
     u16 port_;

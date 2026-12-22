@@ -191,11 +191,10 @@ A game resolves every `EOS_*` symbol it imports when the library loads; one it c
 - **What connection-binding did not cover, and what closed it:** first contact was self-asserted, the presence epic-account id travelled in a payload, and P2P packets were unauthenticated. All three are closed by the Authenticated Mesh Identity milestone above. What remains true, permanently: none of this attests a real Epic account or game ownership. That is impossible without Epic, and we do not claim it. What EOS Reimagined authenticates is that a peer holds the key its identity is derived from — which is what stops one player wearing another's identity, and is the whole of what a backendless emulator can honestly offer.
 - **Known gaps / deferred (tracked, not bugs):**
   - Thread-safety: the whole engine is single-threaded-tick by design (only the info-struct free registries are mutex-guarded, because those frees are bare C entry points). A game calling an interface off its tick thread is not yet serialized; if we commit to the SDK's any-thread contract it needs one platform-wide lock across all interfaces, not a per-interface patch.
-  - The three overlay-originated join notifications have no trigger yet: Presence
-    `JoinGameAccepted`, Lobby `JoinLobbyAccepted`, and Sessions `JoinSessionAccepted` register but
-    never fire. This is not permanently tied to an injected renderer. The planned external social
-    companion supplies the click over a loopback control channel and lets the SDK fire the normal
-    callback on the game tick; see [companion-client.md](companion-client.qmd).
+  - The three overlay-originated join notifications, Presence `JoinGameAccepted`, Lobby
+    `JoinLobbyAccepted`, and Sessions `JoinSessionAccepted`, fire when the companion accepts a join over
+    the loopback control channel; see [companion-client.md](companion-client.qmd). No join
+    through them has been seen in a real game yet.
 
 ## Long-term milestone: external social companion (planned)
 

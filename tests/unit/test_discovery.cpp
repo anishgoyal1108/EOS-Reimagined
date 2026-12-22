@@ -956,8 +956,10 @@ TEST_CASE("one instance sets rich presence and another sees it over the mesh") {
     callback_manager guest_cb;
     message_router host_net;
     message_router guest_net;
-    sdk_presence host(host_settings, host_cb, host_net);
-    sdk_presence guest(guest_settings, guest_cb, guest_net);
+    ui_event_store host_events;
+    ui_event_store guest_events;
+    sdk_presence host(host_settings, host_cb, host_net, host_events);
+    sdk_presence guest(guest_settings, guest_cb, guest_net, guest_events);
     host.emu_init();
     guest.emu_init();
 

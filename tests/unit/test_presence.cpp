@@ -42,9 +42,10 @@ struct presence_fixture {
     sdk_settings settings;
     callback_manager callbacks;
     message_router network;
+    ui_event_store ui_events;
     sdk_presence presence;
 
-    presence_fixture() : presence(settings, callbacks, network) {
+    presence_fixture() : presence(settings, callbacks, network, ui_events) {
         presence.emu_init();
         g_set_fired = false;
         g_query_fired = false;

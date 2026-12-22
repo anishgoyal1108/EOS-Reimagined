@@ -106,6 +106,7 @@ malformed, and `by_accept` does not open a by-ID join.
 A Session carries no such mark: its host answers every search with its public and join-via-presence
 Sessions. An invite-only Session is in no answer, and its host refuses a join request from a player
 who is not registered in it, also when that player knows the Session ID.
+A join by a peer's join string sends nothing: it uses the presence that peer last sent.
 An already-seated details-handle member remains idempotently successful. The by-ID probe
 fan-out is eligible only for a public-advertised Lobby whose host explicitly enabled join-by-ID;
 knowing a restricted Lobby ID is not treated as authorization.

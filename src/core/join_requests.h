@@ -23,6 +23,7 @@ struct room_summary {
     u32 players = 0;
     u32 max_players = 0;
     i32 permission_level = 0;
+    bool has_seats = true; // false for a join string
 };
 
 // What the companion asked one interface for: a join to raise in the game, or a list of rooms.
@@ -39,7 +40,7 @@ struct join_request {
     std::vector<room_summary> rooms;
 };
 
-// Lobby and Sessions each hold one of these; it is used on the tick thread only.
+// Lobby, Sessions and Presence each hold one of these; it is used on the tick thread only.
 class join_requests {
 public:
     static const std::size_t max_requests = 16;
@@ -76,7 +77,7 @@ public:
             }
             if (request->listing) {
                 request->rooms.push_back(room);
-            } else if (room.players >= room.max_players) {
+            } else if (room.has_seats && room.players >= room.max_players) {
                 full = true;
             } else {
                 found = &rows[i];

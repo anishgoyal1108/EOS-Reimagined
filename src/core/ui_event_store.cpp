@@ -32,6 +32,14 @@ EOS_UI_EventId ui_event_store::mint(EOS_ProductUserId local_user, const session_
     return add(item);
 }
 
+EOS_UI_EventId ui_event_store::mint(EOS_ProductUserId local_user, const presence_info& snapshot) {
+    entry item;
+    item.route = route_presence;
+    item.local_user = local_user;
+    item.presence = snapshot;
+    return add(item);
+}
+
 EOS_UI_EventId ui_event_store::add(entry& item) {
     std::lock_guard<std::mutex> lock(mutex_);
     item.id = next_event_id.fetch_add(1);

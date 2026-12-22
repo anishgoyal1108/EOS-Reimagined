@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "eos_lobby.h"
+#include "eos_presence.h"
 #include "eos_sessions.h"
 #include "eos_ui.h"
 
@@ -59,6 +60,35 @@ void EOS_CALL on_lobby_accepted(const EOS_Lobby_JoinLobbyAcceptedCallbackInfo* i
     seen->local_user = info->LocalUserId;
 }
 
+struct accepted_game {
+    int count = 0;
+    EOS_UI_EventId event = 0;
+    EOS_EpicAccountId local_user = 0;
+    EOS_EpicAccountId target_user = 0;
+    std::string join_info;
+    sdk_platform* acknowledge_with = 0;
+};
+
+void EOS_CALL on_game_accepted(const EOS_Presence_JoinGameAcceptedCallbackInfo* info) {
+    accepted_game* seen = static_cast<accepted_game*>(info->ClientData);
+    seen->count++;
+    seen->event = info->UiEventId;
+    seen->local_user = info->LocalUserId;
+    seen->target_user = info->TargetUserId;
+    if (seen->acknowledge_with != 0) {
+        EOS_UI_AcknowledgeEventIdOptions options = {};
+        options.ApiVersion = EOS_UI_ACKNOWLEDGEEVENTID_API_LATEST;
+        options.UiEventId = info->UiEventId;
+        CHECK(seen->acknowledge_with->ui().acknowledge_event_id(&options) ==
+              EOS_EResult::EOS_Success);
+    }
+    seen->join_info = info->JoinInfo != 0 ? info->JoinInfo : "(null)";
+}
+
+void EOS_CALL keep_presence(const EOS_Presence_SetPresenceCallbackInfo* info) {
+    *static_cast<EOS_EResult*>(info->ClientData) = info->ResultCode;
+}
+
 void EOS_CALL keep_join(const EOS_Sessions_JoinSessionCallbackInfo* info) {
     *static_cast<EOS_EResult*>(info->ClientData) = info->ResultCode;
 }
@@ -68,8 +98,10 @@ struct node {
     sdk_platform sdk;
     accepted_join session_seen;
     accepted_join lobby_seen;
+    accepted_game game_seen;
 
-    node(const std::string& name, u16 discovery_port, u16 mesh_port, u16 dial_port) {
+    node(const std::string& name, u16 discovery_port, u16 mesh_port, u16 dial_port,
+         bool sign_in = true) {
         resolved_config config;
         config.data_dir = std::string(EOSR_TEST_PROFILE_DIR) + "/companion-" + name;
         config.run_dir = config.data_dir;
@@ -86,6 +118,9 @@ struct node {
         options.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;
         options.ProductId = product;
         REQUIRE(sdk.create(&options));
+        if (!sign_in) {
+            return;
+        }
 
         EOS_Connect_Credentials credentials = {};
         credentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
@@ -112,6 +147,65 @@ struct node {
         options.ApiVersion = EOS_LOBBY_ADDNOTIFYJOINLOBBYACCEPTED_API_LATEST;
         REQUIRE(sdk.lobby().add_notify_join_lobby_accepted(
                     &options, &lobby_seen, on_lobby_accepted) != EOS_INVALID_NOTIFICATIONID);
+    }
+
+    EOS_EpicAccountId epic() {
+        return id_registry::instance().get_epic_account_id(sdk.settings().epic_account_id());
+    }
+
+    void listen_for_games() {
+        REQUIRE(sdk.presence().add_notify_join_game_accepted(&game_seen, on_game_accepted) !=
+                EOS_INVALID_NOTIFICATIONID);
+    }
+
+    void set_presence(const char* join_info, EOS_Presence_EStatus status) {
+        EOS_Presence_CreatePresenceModificationOptions create = {};
+        create.ApiVersion = EOS_PRESENCE_CREATEPRESENCEMODIFICATION_API_LATEST;
+        create.LocalUserId = epic();
+        EOS_HPresenceModification change = 0;
+        REQUIRE(sdk.presence().create_presence_modification(&create, &change) ==
+                EOS_EResult::EOS_Success);
+        EOS_PresenceModification_SetJoinInfoOptions join = {};
+        join.ApiVersion = EOS_PRESENCEMODIFICATION_SETJOININFO_API_LATEST;
+        join.JoinInfo = join_info;
+        REQUIRE(sdk.presence().modification_set_join_info(change, &join) ==
+                EOS_EResult::EOS_Success);
+        EOS_PresenceModification_SetStatusOptions online = {};
+        online.ApiVersion = EOS_PRESENCEMODIFICATION_SETSTATUS_API_LATEST;
+        online.Status = status;
+        REQUIRE(sdk.presence().modification_set_status(change, &online) ==
+                EOS_EResult::EOS_Success);
+        EOS_EResult result = EOS_EResult::EOS_UnexpectedError;
+        EOS_Presence_SetPresenceOptions set = {};
+        set.ApiVersion = EOS_PRESENCE_SETPRESENCE_API_LATEST;
+        set.LocalUserId = epic();
+        set.PresenceModificationHandle = change;
+        sdk.presence().set_presence(&set, &result, keep_presence);
+        sdk.tick();
+        sdk.presence().modification_release(change);
+        REQUIRE(result == EOS_EResult::EOS_Success);
+    }
+
+    // What this node holds of `target`: its status and join string.
+    std::string known_presence(node& target) {
+        EOS_Presence_CopyPresenceOptions copy = {};
+        copy.ApiVersion = EOS_PRESENCE_COPYPRESENCE_API_LATEST;
+        copy.LocalUserId = epic();
+        copy.TargetUserId = target.epic();
+        EOS_Presence_Info* info = 0;
+        if (sdk.presence().copy_presence(&copy, &info) != EOS_EResult::EOS_Success) {
+            return std::string();
+        }
+        const int status = static_cast<int>(info->Status);
+        release_presence_info(info);
+        EOS_Presence_GetJoinInfoOptions get = {};
+        get.ApiVersion = EOS_PRESENCE_GETJOININFO_API_LATEST;
+        get.LocalUserId = epic();
+        get.TargetUserId = target.epic();
+        char text[EOS_PRESENCEMODIFICATION_JOININFO_MAX_LENGTH + 1] = {};
+        i32 length = sizeof(text);
+        sdk.presence().get_join_info(&get, text, &length);
+        return std::to_string(status) + text;
     }
 
     std::string host_lobby(u32 seats, EOS_ELobbyPermissionLevel level) {
@@ -323,6 +417,16 @@ struct pair {
     }
 };
 
+const EOS_Presence_EStatus online = EOS_Presence_EStatus::EOS_PS_Online;
+const EOS_Presence_EStatus offline = EOS_Presence_EStatus::EOS_PS_Offline;
+
+void advertise(pair& p, const char* join_info, EOS_Presence_EStatus status = online) {
+    p.host.set_presence(join_info, status);
+    const std::string wanted =
+        std::to_string(static_cast<int>(status)) + (join_info != 0 ? join_info : "");
+    REQUIRE(run(p.guest, p.host, [&]() { return p.guest.known_presence(p.host) == wanted; }));
+}
+
 const EOS_EOnlineSessionPermissionLevel session_public =
     EOS_EOnlineSessionPermissionLevel::EOS_OSPF_PublicAdvertised;
 const EOS_EOnlineSessionPermissionLevel session_presence =
@@ -374,7 +478,8 @@ TEST_CASE("a companion join of a session raises one event the game can copy and 
     p.guest.listen_for_sessions();
     p.host.host_session("match", 4, session_presence);
     companion c(p.guest, p.host);
-    CHECK(c.routes == std::vector<u8>({control::route_lobby, control::route_session}));
+    CHECK(c.routes == std::vector<u8>({control::route_lobby, control::route_session,
+                                       control::route_presence}));
 
     const reply answer = c.join(p.guest, p.host, c.candidate(p.guest, p.host));
     CHECK(answer.command == control::cmd_join);
@@ -746,4 +851,159 @@ TEST_CASE("the companion adds and removes a peer by address, candidate and id") 
     REQUIRE(run(p.guest, p.host, connected));
     CHECK(ask(control::cmd_remove_peer, p.host.id()).done);
     REQUIRE(run(p.guest, p.host, gone, 500));
+}
+
+TEST_CASE("a companion join of a join string raises one event with the string and both accounts") {
+    pair p;
+    p.guest.listen_for_games();
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    const std::string longest(EOS_PRESENCEMODIFICATION_JOININFO_MAX_LENGTH, 'j');
+    advertise(p, longest.c_str());
+    const reply answer = c.join(p.guest, p.host, candidate);
+    CHECK(answer.done);
+    CHECK(answer.message == "accepted");
+    run(p.guest, p.host, []() { return false; }, 50);
+    REQUIRE(p.guest.game_seen.count == 1);
+    CHECK(p.guest.game_seen.join_info == longest);
+    CHECK((p.guest.game_seen.local_user == p.guest.epic()));
+    CHECK((p.guest.game_seen.target_user == p.host.epic()));
+
+    const EOS_UI_EventId event = p.guest.game_seen.event;
+    CHECK(event != 0);
+    EOS_HSessionDetails session = 0;
+    EOS_HLobbyDetails lobby = 0;
+    CHECK(p.guest.copy_session(event, &session) == EOS_EResult::EOS_NotFound);
+    CHECK(p.guest.copy_lobby(event, &lobby) == EOS_EResult::EOS_NotFound);
+    CHECK(p.guest.acknowledge(event) == EOS_EResult::EOS_Success);
+    CHECK(p.guest.acknowledge(event) == EOS_EResult::EOS_NotFound);
+}
+
+TEST_CASE("a peer without a join string or with an offline status raises nothing") {
+    pair p;
+    p.guest.listen_for_games();
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    const auto refused = [&]() {
+        const reply answer = c.join(p.guest, p.host, candidate);
+        CHECK_FALSE(answer.done);
+        CHECK(answer.message == "no room open to you at that peer");
+    };
+    refused();
+    advertise(p, "match", offline);
+    refused();
+    CHECK(p.guest.game_seen.count == 0);
+    advertise(p, "match");
+    CHECK(c.join(p.guest, p.host, candidate).done);
+    advertise(p, 0);
+    refused();
+    CHECK(p.guest.game_seen.count == 1);
+}
+
+TEST_CASE("a companion join asks the lobby, then the session, then the join string") {
+    pair p;
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    const auto counts = [&]() {
+        return std::to_string(p.guest.lobby_seen.count) +
+               std::to_string(p.guest.session_seen.count) + std::to_string(p.guest.game_seen.count);
+    };
+    advertise(p, "match");
+    CHECK(c.join(p.guest, p.host, candidate).message == "the game does not listen for joins");
+    p.host.host_session("match", 4, session_public);
+    p.host.host_lobby(4, lobby_public);
+
+    p.guest.listen_for_games();
+    CHECK(c.join(p.guest, p.host, candidate).done);
+    CHECK(counts() == "001");
+    p.guest.listen_for_sessions();
+    CHECK(c.join(p.guest, p.host, candidate).done);
+    CHECK(counts() == "011");
+    p.guest.listen_for_lobbies();
+    CHECK(c.join(p.guest, p.host, candidate).done);
+    CHECK(counts() == "111");
+}
+
+TEST_CASE("a full lobby is reported as full when nobody listens for the join string") {
+    pair p;
+    p.guest.listen_for_lobbies();
+    p.host.host_lobby(1, lobby_public);
+    advertise(p, "match");
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    CHECK(c.join(p.guest, p.host, candidate).message == "the room is full");
+    p.guest.listen_for_games();
+    CHECK(c.join(p.guest, p.host, candidate).message == "accepted");
+    CHECK(p.guest.lobby_seen.count == 0);
+    CHECK(p.guest.game_seen.count == 1);
+}
+
+TEST_CASE("the join string outlives an acknowledge inside the callback") {
+    pair p;
+    p.guest.game_seen.acknowledge_with = &p.guest.sdk;
+    p.guest.listen_for_games();
+    const std::string text = "a join string that no small buffer holds";
+    advertise(p, text.c_str());
+    companion c(p.guest, p.host);
+    CHECK(c.join(p.guest, p.host, c.candidate(p.guest, p.host)).done);
+    REQUIRE(p.guest.game_seen.count == 1);
+    CHECK(p.guest.game_seen.join_info == text);
+    CHECK(p.guest.acknowledge(p.guest.game_seen.event) == EOS_EResult::EOS_NotFound);
+}
+
+TEST_CASE("the room list shows who can be joined by a join string and joins by it alone") {
+    pair p;
+    p.guest.listen_for_lobbies();
+    p.guest.listen_for_games();
+    p.host.host_lobby(4, lobby_public);
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    const auto rooms = [&]() {
+        c.send(control::cmd_rooms, std::vector<u8>());
+        const reply answer = c.wait(p.guest, p.host);
+        CHECK(std::string(answer.body.begin(), answer.body.end()).find("secret") ==
+              std::string::npos);
+        return read_rooms(answer);
+    };
+    CHECK(rooms().rows.size() == 1);
+    advertise(p, "secret");
+    for (std::size_t i = 0; i < join_requests::max_requests; i++) {
+        CHECK(rooms().rows.size() == 2);
+    }
+    const room_list list = rooms();
+    REQUIRE(list.valid);
+    CHECK(list.silent == 0);
+    CHECK(list.total == 2);
+    REQUIRE(list.rows.size() == 2);
+    const listed_room& row = list.rows[1];
+    CHECK(row.route == control::route_presence);
+    CHECK(row.candidate_id == candidate);
+    CHECK(row.host_name == "host");
+    CHECK(row.bucket.empty());
+    CHECK(row.max_players == 0);
+
+    CHECK(c.join(p.guest, p.host, row.room_id).done);
+    CHECK(p.guest.lobby_seen.count == 0);
+    CHECK(p.guest.game_seen.count == 1);
+    CHECK(p.guest.game_seen.join_info == "secret");
+    advertise(p, 0);
+    CHECK(c.join(p.guest, p.host, row.room_id).message == "no room open to you at that peer");
+    CHECK(p.guest.lobby_seen.count == 0);
+}
+
+TEST_CASE("a peer that never signed in to connect is joined by its join string") {
+    node host("host", 45900, first_mesh_port, 0, false);
+    node guest("guest", 45910, 0, first_mesh_port, false);
+    guest.listen_for_lobbies();
+    guest.listen_for_games();
+    host.host_lobby(4, lobby_public);
+    host.set_presence("match", online);
+    REQUIRE(run(guest, host, [&]() { return guest.known_presence(host) == "1match"; }));
+    companion c(guest, host);
+    const std::string candidate = c.candidate(guest, host);
+    CHECK_FALSE(guest.sdk.connect().is_known_peer(host.id()));
+    CHECK(c.join(guest, host, candidate).message == "accepted");
+    CHECK(guest.lobby_seen.count == 0);
+    CHECK(guest.game_seen.count == 1);
+    CHECK(guest.game_seen.join_info == "match");
 }

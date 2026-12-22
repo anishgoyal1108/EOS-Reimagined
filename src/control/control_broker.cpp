@@ -7,6 +7,7 @@
 #include "core/settings.h"
 #include "interfaces/connect.h"
 #include "interfaces/lobby.h"
+#include "interfaces/presence.h"
 #include "interfaces/sessions.h"
 #include "net/message_router.h"
 #include "platform/rng.h"
@@ -70,9 +71,10 @@ const char* outcome_text(join_outcome outcome) {
 } // namespace
 
 control_broker::control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
-                               sdk_lobby& lobby, sdk_sessions& sessions)
+                               sdk_lobby& lobby, sdk_sessions& sessions, sdk_presence& presence)
     : settings_(settings), network_(network), connect_(connect), lobby_(lobby),
-      sessions_(sessions), port_(0), nonce_(0), running_(false), next_candidate_(1) {}
+      sessions_(sessions), presence_(presence), port_(0), nonce_(0), running_(false),
+      next_candidate_(1) {}
 
 control_broker::~control_broker() {
     stop();
@@ -263,9 +265,10 @@ void control_broker::write_hello(std::vector<u8>& out) const {
     writer.put_string(settings_.epic_account_id());
     writer.put_string(settings_.username());
     writer.put_u64(nonce_);
-    writer.put_var(2); // the join routes
+    writer.put_var(3); // the join routes
     writer.put_u8(static_cast<u8>(control::route_lobby));
     writer.put_u8(static_cast<u8>(control::route_session));
+    writer.put_u8(static_cast<u8>(control::route_presence));
     out = writer.data();
 }
 
@@ -296,7 +299,7 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     const std::map<std::string, room_target>::const_iterator room = rooms_.find(candidate_id);
     const std::string peer_id = resolve_candidate(
         room != rooms_.end() ? candidate_for_peer(room->second.peer) : candidate_id);
-    if (peer_id.empty() || !connect_.is_known_peer(peer_id)) {
+    if (peer_id.empty()) {
         answer(c, control::cmd_join, false, "unknown or stale candidate");
         return;
     }
@@ -304,53 +307,62 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     c.join_peer = peer_id;
     c.join_room = room != rooms_.end() ? room->second.room_id : std::string();
     c.join_route = room != rooms_.end() ? room->second.route : 0;
-    c.lobby_outcome = join_outcome::no_room;
-    if (c.join_route == control::route_session) {
-        begin_session_join(c);
-        return;
+    c.told = join_outcome::no_room;
+    if (c.join_route != 0) {
+        ask_route(c, c.join_route);
+    } else {
+        // JoinLobby and JoinSession refuse the rooms of a peer that is not signed in to Connect.
+        ask_route(c, connect_.is_known_peer(peer_id) ? control::route_lobby
+                                                     : control::route_presence);
     }
-    c.lobby_request = lobby_.begin_join_accept(
-        id_registry::instance().get_product_user_id(peer_id),
-        id_registry::instance().get_product_user_id(settings_.product_user_id()), c.join_room);
 }
 
-void control_broker::begin_session_join(connection& c) {
-    c.session_request = sessions_.begin_join_accept(
-        id_registry::instance().get_product_user_id(c.join_peer),
-        id_registry::instance().get_product_user_id(settings_.product_user_id()), c.join_room);
+join_requests& control_broker::requests_of(u8 route) {
+    switch (route) {
+        case control::route_lobby: return lobby_.requests();
+        case control::route_session: return sessions_.requests();
+        default: return presence_.requests();
+    }
+}
+
+void control_broker::ask_route(connection& c, u8 route) {
+    const EOS_ProductUserId peer = id_registry::instance().get_product_user_id(c.join_peer);
+    const EOS_ProductUserId me =
+        id_registry::instance().get_product_user_id(settings_.product_user_id());
+    c.asked_route = route;
+    if (route == control::route_lobby) {
+        c.requests[route] = lobby_.begin_join_accept(peer, me, c.join_room);
+    } else if (route == control::route_session) {
+        c.requests[route] = sessions_.begin_join_accept(peer, me, c.join_room);
+    } else {
+        c.requests[route] = presence_.begin_join_accept(peer, me, c.join_room);
+    }
 }
 
 void control_broker::advance_join(connection& c) {
     if (!c.joining) {
         return;
     }
-    if (c.lobby_request != 0) {
-        const join_request* request = lobby_.requests().find(c.lobby_request);
-        if (request != 0 && request->outcome == join_outcome::waiting) {
-            return;
-        }
-        const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
-        lobby_.requests().drop(c.lobby_request);
-        c.lobby_request = 0;
-        if (outcome == join_outcome::accepted || outcome == join_outcome::no_answer ||
-            c.join_route == control::route_lobby) {
-            finish_join(c, outcome);
-            return;
-        }
-        c.lobby_outcome = outcome;
-        begin_session_join(c);
-    } else if (c.session_request != 0) {
-        const join_request* request = sessions_.requests().find(c.session_request);
-        if (request != 0 && request->outcome == join_outcome::waiting) {
-            return;
-        }
-        const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
-        sessions_.requests().drop(c.session_request);
-        c.session_request = 0;
-        finish_join(c, outcome == join_outcome::no_room ? c.lobby_outcome : outcome);
-    } else {
-        finish_join(c, join_outcome::no_answer);
+    const u8 route = c.asked_route;
+    const join_request* request = requests_of(route).find(c.requests[route]);
+    if (request != 0 && request->outcome == join_outcome::waiting) {
+        return;
     }
+    const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
+    requests_of(route).drop(c.requests[route]);
+    c.requests[route] = 0;
+    if (outcome == join_outcome::accepted || outcome == join_outcome::no_answer) {
+        finish_join(c, outcome);
+        return;
+    }
+    if (outcome != join_outcome::no_room && c.told != join_outcome::room_full) {
+        c.told = outcome;
+    }
+    if (c.join_route != 0 || route == control::route_presence) {
+        finish_join(c, c.told);
+        return;
+    }
+    ask_route(c, static_cast<u8>(route + 1));
 }
 
 void control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
@@ -363,19 +375,20 @@ void control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
     const std::vector<std::string> connected = network_.peer_ids();
     const std::set<std::string> peers(connected.begin(), connected.end());
     c.listing = true;
-    c.lobby_request = lobby_.begin_room_list(peers);
-    c.session_request = sessions_.begin_room_list(peers);
+    c.requests[control::route_lobby] = lobby_.begin_room_list(peers);
+    c.requests[control::route_session] = sessions_.begin_room_list(peers);
+    c.requests[control::route_presence] = presence_.begin_room_list(peers);
 }
 
 void control_broker::advance_rooms(connection& c) {
     if (!c.listing) {
         return;
     }
-    const join_request* requests[2] = {lobby_.requests().find(c.lobby_request),
-                                       sessions_.requests().find(c.session_request)};
+    const join_request* requests[control::route_presence + 1] = {};
     std::set<std::string> silent;
     std::size_t total = 0;
-    for (int r = 0; r < 2; r++) {
+    for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
+        requests[r] = requests_of(r).find(c.requests[r]);
         if (requests[r] == 0) {
             continue;
         }
@@ -393,13 +406,12 @@ void control_broker::advance_rooms(connection& c) {
     writer.put_var(total);
     std::size_t left = total < max_listed_rooms ? total : max_listed_rooms;
     writer.put_var(left);
-    for (int r = 0; r < 2; r++) {
-        const u8 route = r == 0 ? control::route_lobby : control::route_session;
+    for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
         for (std::size_t i = 0; requests[r] != 0 && i < requests[r]->rooms.size() && left > 0;
              i++, left--) {
             const room_summary& room = requests[r]->rooms[i];
-            writer.put_string(room_token(route, room));
-            writer.put_u8(route);
+            writer.put_string(room_token(r, room));
+            writer.put_u8(r);
             writer.put_string(candidate_for_peer(room.owner_id));
             writer.put_string(shortened(connect_.peer_display_name(room.owner_id)));
             writer.put_string(shortened(room.bucket_id));
@@ -475,10 +487,10 @@ void control_broker::answer(connection& c, u16 command, bool done, const std::st
 }
 
 void control_broker::cancel(connection& c) {
-    lobby_.requests().drop(c.lobby_request);
-    sessions_.requests().drop(c.session_request);
-    c.lobby_request = 0;
-    c.session_request = 0;
+    for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
+        requests_of(r).drop(c.requests[r]);
+        c.requests[r] = 0;
+    }
 }
 
 std::string control_broker::candidate_for_peer(const std::string& peer_id) {

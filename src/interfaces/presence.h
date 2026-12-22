@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "core/frame_result.h"
 #include "core/i_run_callback.h"
 #include "core/i_run_network.h"
+#include "core/join_requests.h"
 #include "net/messages.h"
 
 namespace eosr {
@@ -30,7 +32,8 @@ class message_router;
 // Spec: EOSSDK_Presence (wiki/developers/internals/presence.qmd), presence protocol (wiki/developers/internals/protocol.qmd)
 class sdk_presence : public i_run_callback, public i_run_network {
 public:
-    sdk_presence(sdk_settings& settings, callback_manager& callbacks, message_router& network);
+    sdk_presence(sdk_settings& settings, callback_manager& callbacks, message_router& network,
+                 ui_event_store& ui_events);
     ~sdk_presence();
 
     sdk_presence(const sdk_presence&) = delete;
@@ -59,6 +62,12 @@ public:
     EOS_NotificationId add_notify_join_game_accepted(
         void* client_data, EOS_Presence_OnJoinGameAcceptedCallback delegate);
     void remove_notify_join_game_accepted(EOS_NotificationId id);
+
+    // The companion's join path, as in Lobby, but answered from the presence the peer already sent.
+    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
+                          const std::string& epic_id = std::string());
+    u64 begin_room_list(const std::set<std::string>& peers);
+    join_requests& requests() { return requests_; }
 
     // --- PresenceModification sub-handle ---
     EOS_EResult modification_set_status(void* handle,
@@ -107,12 +116,17 @@ private:
     void deliver_query(void* client_data, EOS_Presence_OnQueryPresenceCompleteCallback delegate,
                        const std::string& local, const std::string& target, EOS_EResult code);
     void fire_presence_changed(const std::string& changed_epic_id);
+    void answer_request(const std::string& search_id, const std::string& peer);
+    bool fire_join_game_accepted(EOS_UI_EventId ui_event);
     presence_info* find_presence(const std::string& epic_id);
     const presence_info* find_presence(const std::string& epic_id) const;
 
     sdk_settings& settings_;
     callback_manager& callbacks_;
     message_router& network_;
+    ui_event_store& ui_events_;
+    join_requests requests_;
+    u64 next_search_id_;
 
     // Every account we know a presence for, our own included, keyed by Epic account id.
     std::map<std::string, presence_info> presences_;

@@ -109,10 +109,10 @@ Ecom actually answers ownership checks.
 
 There is no overlay, on purpose — this is a headless library, and it reports the overlay as never
 visible rather than pretending. Games whose *only* join path is an overlay click (Presence/
-Session/Lobby "join accepted" notifications) can register those notifications, but nothing fires
-them yet. The designed answer is the [external social companion](../developers/internals/companion-client.qmd):
-a separate local app that shows your authenticated LAN peers and tells the SDK inside the game to
-fire the normal join callback. It's a planned milestone, not shipped.
+Session/Lobby "join accepted" notifications) are joined with the
+[companion](../developers/internals/companion-client.qmd), a separate command-line program:
+`eosr-companion instances` shows your running game, `list` its LAN peers, and `join` tells the game to
+join one of them.
 
 ## Frequently asked
 

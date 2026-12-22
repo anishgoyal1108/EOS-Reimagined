@@ -56,6 +56,13 @@ bool version_ok(i32 version, i32 latest) {
     return version > 0 && version <= latest;
 }
 
+// The callback struct points at this copy, which free_callback deletes.
+const char* duplicate(const std::string& text) {
+    char* copy = new char[text.size() + 1];
+    std::memcpy(copy, text.c_str(), text.size() + 1);
+    return copy;
+}
+
 std::string text_or_empty(const char* value) {
     return (value != 0) ? value : std::string();
 }
@@ -149,8 +156,9 @@ EOS_Presence_Info* build_presence_info(const presence_info& from) {
 } // namespace
 
 sdk_presence::sdk_presence(sdk_settings& settings, callback_manager& callbacks,
-                           message_router& network)
-    : settings_(settings), callbacks_(callbacks), network_(network), registered_(false) {}
+                           message_router& network, ui_event_store& ui_events)
+    : settings_(settings), callbacks_(callbacks), network_(network), ui_events_(ui_events),
+      requests_(ui_events), next_search_id_(1), registered_(false) {}
 
 sdk_presence::~sdk_presence() {
     emu_deinit();
@@ -186,6 +194,7 @@ void sdk_presence::emu_deinit() {
     peer_epic_.clear();
     modifications_.clear();
     pending_queries_.clear();
+    requests_.clear();
     registered_ = false;
 }
 
@@ -499,8 +508,6 @@ void sdk_presence::remove_notify_on_presence_changed(EOS_NotificationId id) {
     callbacks_.remove_notification(this, id);
 }
 
-// The overlay is where a friend clicks "join game"; without it this notification has no trigger, so
-// it is registered (a game must be able to) but never fires. Documented in wiki/developers/internals/presence.qmd.
 EOS_NotificationId sdk_presence::add_notify_join_game_accepted(
     void* client_data, EOS_Presence_OnJoinGameAcceptedCallback delegate) {
     if (delegate == 0) {
@@ -517,6 +524,73 @@ EOS_NotificationId sdk_presence::add_notify_join_game_accepted(
 
 void sdk_presence::remove_notify_join_game_accepted(EOS_NotificationId id) {
     callbacks_.remove_notification(this, id);
+}
+
+bool sdk_presence::fire_join_game_accepted(EOS_UI_EventId ui_event) {
+    const ui_event_store::entry* event =
+        ui_events_.find(ui_event, ui_event_store::route_presence);
+    if (event == 0) {
+        return false;
+    }
+    bool queued = false;
+    const std::vector<EOS_NotificationId> ids = callbacks_.notification_ids(this, cb_join_accepted);
+    for (std::size_t n = 0; n < ids.size(); n++) {
+        std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
+        if (!note) {
+            continue;
+        }
+        EOS_Presence_JoinGameAcceptedCallbackInfo* info =
+            note->get_callback<EOS_Presence_JoinGameAcceptedCallbackInfo>();
+        info->JoinInfo = duplicate(event->presence.join_info);
+        info->LocalUserId =
+            id_registry::instance().get_epic_account_id(settings_.epic_account_id());
+        info->TargetUserId = id_registry::instance().get_epic_account_id(event->presence.epic_id);
+        info->UiEventId = ui_event;
+        queued = callbacks_.queue_notification(this, ids[n], std::move(note)) || queued;
+    }
+    return queued;
+}
+
+u64 sdk_presence::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
+                                    const std::string& epic_id) {
+    if (target_peer == 0 || local_user == 0) {
+        return 0;
+    }
+    const std::string search_id = std::to_string(next_search_id_++);
+    const u64 id =
+        requests_.begin_join(search_id, target_peer->id_str, local_user->id_str, epic_id);
+    if (id != 0) {
+        answer_request(search_id, target_peer->id_str);
+    }
+    return id;
+}
+
+u64 sdk_presence::begin_room_list(const std::set<std::string>& peers) {
+    const std::string search_id = std::to_string(next_search_id_++);
+    const u64 id = requests_.begin_list(search_id, peers);
+    if (id != 0) {
+        for (const std::string& peer : peers) {
+            answer_request(search_id, peer);
+        }
+    }
+    return id;
+}
+
+void sdk_presence::answer_request(const std::string& search_id, const std::string& peer) {
+    const std::map<std::string, std::string>::const_iterator account = peer_epic_.find(peer);
+    const presence_info* known = account != peer_epic_.end() ? find_presence(account->second) : 0;
+    const std::vector<presence_info> rows(known != 0 ? 1 : 0,
+                                          known != 0 ? *known : presence_info());
+    requests_.answer(search_id, peer, rows, [&](const presence_info& info, room_summary& room) {
+        if (info.join_info.empty() ||
+            info.status == static_cast<i32>(EOS_Presence_EStatus::EOS_PS_Offline)) {
+            return false;
+        }
+        room.room_id = info.epic_id;
+        room.owner_id = peer;
+        room.has_seats = false;
+        return true;
+    });
 }
 
 // --- PresenceModification sub-handle ---
@@ -810,6 +884,9 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
 // --- i_run_callback ---
 
 bool sdk_presence::cb_run_frame() {
+    requests_.run_frame([this](EOS_ProductUserId, EOS_UI_EventId ui_event) {
+        return fire_join_game_accepted(ui_event);
+    });
     return true;
 }
 
@@ -833,6 +910,12 @@ bool sdk_presence::run_callbacks(frame_result& result) {
 
 void sdk_presence::free_callback(frame_result& result) {
     pending_queries_.erase(&result);
+    if (result.type_id() == cb_join_accepted) {
+        EOS_Presence_JoinGameAcceptedCallbackInfo* info =
+            result.get_callback<EOS_Presence_JoinGameAcceptedCallbackInfo>();
+        delete[] info->JoinInfo;
+        info->JoinInfo = 0;
+    }
 }
 
 std::size_t sdk_presence::pending_query_count() const {

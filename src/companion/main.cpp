@@ -7,7 +7,7 @@
 //   instances                     scan the control-port range on 127.0.0.1 and print each running
 //                                 game's display name, product, and supported join routes
 //   list  <port|instance>         print the current join candidates of one instance
-//   rooms <port|instance>         print the open lobbies and sessions of the connected peers
+//   rooms <port|instance>         print what can be joined at the connected peers
 //   join  <port|instance> <cand>  accept a candidate by its opaque id
 //   add-peer, remove-peer         change the peers of one instance until its game ends
 //
@@ -28,7 +28,7 @@ using namespace eosr;
 using namespace eosr::platform;
 
 const int recv_timeout_ms = 2000;
-const int join_timeout_ms = 12000; // the library waits up to 5 seconds on each of the two routes
+const int join_timeout_ms = 12000; // the library waits up to 5 seconds twice: lobby, session
 
 struct instance_info {
     u16 port;
@@ -74,6 +74,7 @@ const char* route_name(u8 route) {
     switch (route) {
         case control::route_lobby: return "Lobby";
         case control::route_session: return "Session";
+        case control::route_presence: return "Presence";
         default: return "Unknown";
     }
 }
@@ -348,6 +349,11 @@ int cmd_rooms(const std::string& target) {
     }
     for (std::size_t i = 0; i < rooms.size(); i++) {
         const room_info& room = rooms[i];
+        if (room.route == control::route_presence) {
+            std::printf("%s route=%s host=\"%s\"\n", room.room_id.c_str(), route_name(room.route),
+                        printable(room.host_name).c_str());
+            continue;
+        }
         std::printf("%s route=%s host=\"%s\" players=%u/%u access=%s bucket=\"%s\"\n",
                     room.room_id.c_str(), route_name(room.route),
                     printable(room.host_name).c_str(), static_cast<unsigned>(room.players),
