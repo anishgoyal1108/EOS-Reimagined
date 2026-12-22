@@ -23,36 +23,39 @@ struct active_call {
     const callback_manager* manager;
     const void* state;
     i_run_callback* owner;
+    active_call* next;
 };
 
-thread_local std::vector<active_call> active_owner_calls;
-thread_local std::vector<active_call> active_notification_calls;
+// Plain pointers: a thread_local with a destructor keeps the library loaded until its thread ends.
+thread_local active_call* active_owner_calls = 0;
+thread_local active_call* active_notification_calls = 0;
 
-void mark_active_call(std::vector<active_call>& calls,
-                      const callback_manager* manager, const void* state,
+void mark_active_call(active_call*& calls, const callback_manager* manager, const void* state,
                       i_run_callback* owner) {
-    active_call call;
-    call.manager = manager;
-    call.state = state;
-    call.owner = owner;
-    calls.push_back(call);
+    active_call* call = new active_call();
+    call->manager = manager;
+    call->state = state;
+    call->owner = owner;
+    call->next = calls;
+    calls = call;
 }
 
-void unmark_active_call(std::vector<active_call>& calls,
-                        const callback_manager* manager, const void* state) {
-    for (std::size_t i = calls.size(); i > 0; --i) {
-        if (calls[i - 1].manager == manager && calls[i - 1].state == state) {
-            calls.erase(calls.begin() + static_cast<std::ptrdiff_t>(i - 1));
+void unmark_active_call(active_call*& calls, const callback_manager* manager, const void* state) {
+    for (active_call** link = &calls; *link != 0; link = &(*link)->next) {
+        active_call* call = *link;
+        if (call->manager == manager && call->state == state) {
+            *link = call->next;
+            delete call;
             return;
         }
     }
 }
 
-std::size_t count_active_calls(const std::vector<active_call>& calls,
-                               const callback_manager* manager, const void* state) {
+std::size_t count_active_calls(const active_call* calls, const callback_manager* manager,
+                               const void* state) {
     std::size_t count = 0;
-    for (std::size_t i = 0; i < calls.size(); ++i) {
-        if (calls[i].manager == manager && calls[i].state == state) {
+    for (const active_call* call = calls; call != 0; call = call->next) {
+        if (call->manager == manager && call->state == state) {
             ++count;
         }
     }
@@ -260,9 +263,8 @@ std::size_t callback_manager::owner_calls_on_this_thread(
 }
 
 bool callback_manager::owner_active_on_this_thread(i_run_callback* owner) const {
-    for (std::size_t i = 0; i < active_owner_calls.size(); ++i) {
-        if (active_owner_calls[i].manager == this &&
-            active_owner_calls[i].owner == owner) {
+    for (const active_call* call = active_owner_calls; call != 0; call = call->next) {
+        if (call->manager == this && call->owner == owner) {
             return true;
         }
     }
@@ -270,8 +272,8 @@ bool callback_manager::owner_active_on_this_thread(i_run_callback* owner) const 
 }
 
 bool callback_manager::any_owner_active_on_this_thread() const {
-    for (std::size_t i = 0; i < active_owner_calls.size(); ++i) {
-        if (active_owner_calls[i].manager == this) {
+    for (const active_call* call = active_owner_calls; call != 0; call = call->next) {
+        if (call->manager == this) {
             return true;
         }
     }
@@ -284,8 +286,8 @@ std::size_t callback_manager::notification_calls_on_this_thread(
 }
 
 bool callback_manager::any_notification_active_on_this_thread() const {
-    for (std::size_t i = 0; i < active_notification_calls.size(); ++i) {
-        if (active_notification_calls[i].manager == this) {
+    for (const active_call* call = active_notification_calls; call != 0; call = call->next) {
+        if (call->manager == this) {
             return true;
         }
     }

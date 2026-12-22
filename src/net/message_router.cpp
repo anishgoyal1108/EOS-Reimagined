@@ -110,26 +110,30 @@ const std::size_t max_discovery_targets = 64;
 struct active_listener_call {
     const message_router* router;
     const void* registration;
+    const active_listener_call* outer;
 };
 
-thread_local std::vector<active_listener_call> active_listener_calls;
+// A plain pointer: a thread_local with a destructor keeps the library loaded until its thread ends.
+thread_local const active_listener_call* active_listener_calls = 0;
 
 class listener_call_scope {
 public:
     listener_call_scope(const message_router* router, const void* registration) {
-        active_listener_call call;
-        call.router = router;
-        call.registration = registration;
-        active_listener_calls.push_back(call);
+        call_.router = router;
+        call_.registration = registration;
+        call_.outer = active_listener_calls;
+        active_listener_calls = &call_;
     }
 
     ~listener_call_scope() {
-        active_listener_calls.pop_back();
+        active_listener_calls = call_.outer;
     }
 
 private:
     listener_call_scope(const listener_call_scope&);
     listener_call_scope& operator=(const listener_call_scope&);
+
+    active_listener_call call_;
 };
 
 bool peer_id_is_valid(const std::string& id) {
@@ -430,9 +434,8 @@ void message_router::unregister_listener(message_type type, i_run_network* liste
 std::size_t message_router::active_listener_calls_here(
     const listener_registration_ptr& registration) const {
     std::size_t count = 0;
-    for (std::size_t i = active_listener_calls.size(); i > 0; --i) {
-        const active_listener_call& call = active_listener_calls[i - 1];
-        if (call.router == this && call.registration == registration.get()) {
+    for (const active_listener_call* call = active_listener_calls; call != 0; call = call->outer) {
+        if (call->router == this && call->registration == registration.get()) {
             ++count;
         }
     }
