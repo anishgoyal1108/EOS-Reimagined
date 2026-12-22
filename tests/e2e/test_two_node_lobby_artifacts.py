@@ -49,6 +49,13 @@ class ProcessMemoryEvidenceTests(unittest.TestCase):
         self.assertGreater(current, 0)
         self.assertGreaterEqual(peak, current)
 
+    def test_proc_reader_takes_a_process_that_exits_between_open_and_read_as_gone(self) -> None:
+        with mock.patch.object(controller.Path, "is_file", return_value=True):
+            reader = controller._ProcStatusMemoryReader(1)
+        for error in (FileNotFoundError(), ProcessLookupError()):
+            with mock.patch.object(controller.Path, "read_text", side_effect=error):
+                self.assertIsNone(reader.read())
+
     def test_sampler_retains_bounded_samples_and_enforces_os_peak_cap(self) -> None:
         reader = FakeMemoryReader([(10, 12), (20, 24), (30, 36)])
         with mock.patch.object(controller, "MAX_RETAINED_MEMORY_SAMPLES", 2):

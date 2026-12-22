@@ -145,7 +145,7 @@ class _ProcStatusMemoryReader:
     def read(self) -> Optional[Tuple[int, int]]:
         try:
             lines = self._status_path.read_text(encoding="ascii").splitlines()
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             return None
         values: Dict[str, int] = {}
         for line in lines:
