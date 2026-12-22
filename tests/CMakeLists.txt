@@ -35,6 +35,7 @@ add_executable(unit_tests
     unit/test_connect.cpp
     unit/test_auth.cpp
     unit/test_p2p.cpp
+    unit/test_p2p_interruption.cpp
     unit/test_direct_dial.cpp
     unit/test_silent_peer.cpp
     unit/test_discovery.cpp

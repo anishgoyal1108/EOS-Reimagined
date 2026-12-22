@@ -6,6 +6,8 @@
 #include "core/trace_event.h"
 #include "core/tracer.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <memory>
 
@@ -46,6 +48,9 @@ const std::size_t hard_queue_packets = 4096;
 const std::size_t hard_pending_connection_events = 4096;
 const std::size_t hard_pending_overflow_events = 4096;
 const std::size_t hard_notification_attempts_per_frame = 4096;
+
+// The most one frame adds to a grace time: a game that did not run has not read its peers either.
+const std::chrono::milliseconds longest_frame(1000);
 
 u64 effective_queue_bytes(u64 configured) {
     if (configured == EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED || configured > hard_queue_bytes) {
@@ -176,6 +181,7 @@ sdk_p2p::sdk_p2p(sdk_settings& settings, callback_manager& callbacks, message_ro
       incoming_queue_max_bytes_(EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED),
       outgoing_queue_max_bytes_(EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED),
       last_notification_attempts_(0),
+      last_frame_(std::chrono::steady_clock::now()),
       registered_(false) {
 }
 
@@ -276,7 +282,8 @@ void sdk_p2p::remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* soc
 }
 
 void sdk_p2p::queue_event(pending_event::kind type, const std::string& peer,
-                          const std::string& socket, EOS_EConnectionClosedReason reason) {
+                          const std::string& socket, EOS_EConnectionClosedReason reason,
+                          bool reconnected) {
     // Drop newest deterministically. Retaining a notification about every hostile connect/close
     // cycle would otherwise leave the connection map bounded while moving the leak here.
     if (pending_events_.size() >= hard_pending_connection_events) {
@@ -287,6 +294,7 @@ void sdk_p2p::queue_event(pending_event::kind type, const std::string& peer,
     event.peer = peer;
     event.socket = socket;
     event.reason = reason;
+    event.reconnected = reconnected;
     pending_events_.push_back(event);
 
     tracer& trace = global_tracer();
@@ -379,11 +387,14 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     }
     const bool reliable = packet_must_arrive(options);
     const bool will_wait = it == connections_.end() || it->second.state != connection_open;
+    // An interrupted connection keeps every packet that has to arrive.
+    const bool may_wait = options->bAllowDelayedDelivery == EOS_TRUE ||
+                          (reliable && it != connections_.end() && it->second.interrupted);
 
     // Admission is transactional: a rejected delayed packet must not create a connection or send
     // its request first. The configured value remains EOS-visible, while the effective value is
     // always finite and the packet count handles empty payloads.
-    if (will_wait && options->bAllowDelayedDelivery == EOS_TRUE) {
+    if (will_wait && may_wait) {
         const u64 held = outgoing_queued_bytes();
         const u64 limit = effective_queue_bytes(outgoing_queue_max_bytes_);
         if (exceeds_byte_limit(held, static_cast<u64>(data.size()), limit) ||
@@ -407,7 +418,7 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     if (it->second.state != connection_open) {
         // The peer has not agreed yet. Delayed delivery means holding the packet until it does;
         // without it the packet is dropped, which is what the API promises.
-        if (options->bAllowDelayedDelivery != EOS_TRUE) {
+        if (!may_wait) {
             return EOS_EResult::EOS_Success;
         }
         // Capacity was admitted above before any connection or network side effect.
@@ -424,6 +435,80 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     send_p2p(message_type::p2p_data, key.peer, key.socket, options->Channel, data, reliable);
     trace_packet("p2p_send", key.peer, key.socket, options->Channel, data.size(), true, reliable);
     return EOS_EResult::EOS_Success;
+}
+
+void sdk_p2p::establish(const connection_key& key, connection& entry) {
+    entry.state = connection_open;
+    queue_event(pending_event::established, key.peer, key.socket,
+                EOS_EConnectionClosedReason::EOS_CCR_Unknown, entry.interrupted);
+    entry.interrupted = false;
+    entry.closing = false;
+    flush_delayed(key, entry);
+}
+
+void sdk_p2p::lose_peer(const std::string& peer) {
+    std::map<connection_key, connection>::iterator it = connections_.begin();
+    while (it != connections_.end()) {
+        connection& entry = it->second;
+        if (it->first.peer != peer) {
+            ++it;
+            continue;
+        }
+        if (entry.state == connection_requested) {
+            connections_.erase(it++); // the game never accepted it, and a returning peer asks again
+            continue;
+        }
+        if (entry.state == connection_open) {
+            entry.state = connection_pending;
+            entry.interrupted = true;
+            queue_event(pending_event::interrupted, peer, it->first.socket,
+                        EOS_EConnectionClosedReason::EOS_CCR_Unknown);
+        }
+        entry.closing = true;
+        entry.waited = std::chrono::milliseconds(0);
+        ++it;
+    }
+}
+
+void sdk_p2p::ask_again(const std::string& peer) {
+    std::map<connection_key, connection>::iterator it = connections_.begin();
+    for (; it != connections_.end(); ++it) {
+        if (it->first.peer != peer || it->second.state != connection_pending) {
+            continue;
+        }
+        it->second.waited = std::chrono::milliseconds(0);
+        it->second.closing = it->second.interrupted;
+        send_p2p(message_type::p2p_connect_request, peer, it->first.socket, 0, std::vector<u8>(),
+                 true);
+    }
+}
+
+void sdk_p2p::expire_connections() {
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    const std::chrono::milliseconds frame = std::min(
+        longest_frame, std::chrono::duration_cast<std::chrono::milliseconds>(now - last_frame_));
+    last_frame_ += std::chrono::duration_cast<std::chrono::milliseconds>(now - last_frame_);
+    std::map<connection_key, connection>::iterator it = connections_.begin();
+    while (it != connections_.end()) {
+        connection& entry = it->second;
+        if (entry.closing) {
+            entry.waited += frame;
+        }
+        if (!entry.closing || entry.waited < network_.peer_timeout()) {
+            ++it;
+            continue;
+        }
+        const connection_key key = it->first;
+        const bool was_open = entry.interrupted;
+        connections_.erase(it++);
+        // A peer that is back but never answered must not keep our request.
+        send_p2p(message_type::p2p_connection_close, key.peer, key.socket, 0, std::vector<u8>(),
+                 true);
+        flush_packets(key.peer, key.socket);
+        queue_event(pending_event::closed, key.peer, key.socket,
+                    was_open ? EOS_EConnectionClosedReason::EOS_CCR_ConnectionClosed
+                             : EOS_EConnectionClosedReason::EOS_CCR_ConnectionFailed);
+    }
 }
 
 void sdk_p2p::flush_delayed(const connection_key& key, connection& entry) {
@@ -544,12 +629,9 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
     if (it != connections_.end() && it->second.state == connection_requested) {
         // The peer asked and the game has now said yes, so both sides have agreed: the connection
         // is open, and telling the peer completes it on its side too.
-        it->second.state = connection_open;
         send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(),
                  true);
-        queue_event(pending_event::established, key.peer, key.socket,
-                    EOS_EConnectionClosedReason::EOS_CCR_Unknown);
-        flush_delayed(key, it->second);
+        establish(key, it->second);
         return EOS_EResult::EOS_Success;
     }
 
@@ -942,7 +1024,9 @@ void sdk_p2p::fire_connection_notifications(const notification_batch& batch,
                 info->LocalUserId = local;
                 info->RemoteUserId = remote;
                 info->SocketId = event_socket;
-                info->ConnectionType = EOS_EConnectionEstablishedType::EOS_CET_NewConnection;
+                info->ConnectionType = event.reconnected
+                                           ? EOS_EConnectionEstablishedType::EOS_CET_Reconnection
+                                           : EOS_EConnectionEstablishedType::EOS_CET_NewConnection;
                 info->NetworkType = EOS_ENetworkConnectionType::EOS_NCT_DirectConnection;
             } else if (event.type == pending_event::interrupted) {
                 EOS_P2P_OnPeerConnectionInterruptedInfo* info =
@@ -1024,6 +1108,8 @@ bool sdk_p2p::cb_run_frame() {
         fire_queue_full_notifications(batch.queue_full, attempts);
     }
     last_notification_attempts_ = attempts;
+    // Last, when no event waits: the closed events are the first of the next frame and always fit.
+    expire_connections();
     return false;
 }
 
@@ -1076,23 +1162,12 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
     // A peer whose connection to us went away takes its connections with it. The mesh tells us
     // through these synthetic events, which is the only warning the game will get.
     if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
-        std::map<connection_key, connection>::iterator it = connections_.begin();
-        while (it != connections_.end()) {
-            if (it->first.peer == message.source_id) {
-                // The peer may come back, so the connection is interrupted rather than closed,
-                // which is exactly what the interrupted notification is for.
-                queue_event(pending_event::interrupted, it->first.peer, it->first.socket,
-                            EOS_EConnectionClosedReason::EOS_CCR_Unknown);
-                connections_.erase(it++);
-            } else {
-                ++it;
-            }
-        }
-        flush_packets(message.source_id, std::string());
+        lose_peer(message.source_id);
         return true;
     }
     if (message.type_tag == static_cast<u16>(message_type::peer_connected)) {
-        return true; // nothing to do until the game opens a connection with it
+        ask_again(message.source_id);
+        return true;
     }
 
     // A peer controls every byte of this envelope, so nothing here is trusted. We drop our own
@@ -1182,12 +1257,9 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
         if (it->second.state == connection_pending) {
             // We both reached for the connection at once. Each side already wants it, so agreeing
             // is all that is left.
-            it->second.state = connection_open;
             send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(),
                  true);
-            queue_event(pending_event::established, key.peer, key.socket,
-                        EOS_EConnectionClosedReason::EOS_CCR_Unknown);
-            flush_delayed(key, it->second);
+            establish(key, it->second);
             return true;
         }
         if (it->second.state == connection_open) {
@@ -1202,10 +1274,7 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
         // Only a connection we asked for can be established by a response; an unsolicited one is a
         // peer trying to open a connection we never agreed to.
         if (it != connections_.end() && it->second.state == connection_pending) {
-            it->second.state = connection_open;
-            queue_event(pending_event::established, key.peer, key.socket,
-                        EOS_EConnectionClosedReason::EOS_CCR_Unknown);
-            flush_delayed(key, it->second);
+            establish(key, it->second);
         }
         return true;
     }

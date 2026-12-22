@@ -238,7 +238,17 @@ later listener from inside an earlier callback are safe.
 The P2P interface caps socket IDs at 32 per remote and 2,048 aggregate. Even when the EOS-visible
 queue setting is zero/unlimited, incoming and delayed queues retain at most 4 MiB and 4,096 packets
 each; pending connection events, overflow records, and notification fan-out attempts are each capped
-at 4,096. Callback management separately caps retained one-shot completions, live notification
+at 4,096.
+
+When a peer leaves the mesh, its open P2P connections are interrupted and stay for the peer timeout,
+with their unread and unsent packets. When it is back, both sides send a connect request for each
+connection they still hold; a request that meets a pending one is the answer, and both report a
+reconnection. A game that restarted holds none, so there the request is a new one it has to accept. A
+connection nobody confirmed in that time is reported closed and its packets are dropped. The time
+counts only while the game ticks, at most a second a tick. A request the game had not accepted is
+forgotten without a notification.
+
+Callback management separately caps retained one-shot completions, live notification
 registrations, and queued notification deliveries at 4,096 each. Lobby retains at most 4,096 pending
 plus quarantined join operations. Hidden quarantines retry at 5-second intervals with at most 16
 records serviced in one frame. Future-authority retention is capped at 16 snapshot revisions per

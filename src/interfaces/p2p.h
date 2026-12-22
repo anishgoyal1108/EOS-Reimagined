@@ -1,6 +1,7 @@
 #ifndef EOSR_INTERFACES_P2P_H
 #define EOSR_INTERFACES_P2P_H
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <string>
@@ -144,6 +145,9 @@ private:
     struct connection {
         connection_state state;
         std::vector<delayed_packet> delayed;
+        bool interrupted = false; // was open until the mesh lost the peer; pending again
+        bool closing = false; // closes once `waited` reaches the grace time
+        std::chrono::milliseconds waited = std::chrono::milliseconds(0);
     };
 
     // A connection notification to deliver on the next frame, so firing happens on the tick.
@@ -152,6 +156,7 @@ private:
         std::string peer;
         std::string socket;
         EOS_EConnectionClosedReason reason;
+        bool reconnected;
     };
 
     // A packet the incoming queue had no room for. The game is told which packet it lost, so we keep
@@ -189,13 +194,19 @@ private:
     // EOS permits at most EOS_P2P_MAX_CONNECTIONS socket ids per remote user. The router also has
     // a finite authenticated-peer cap, so enforcing both bounds the whole connection map.
     bool can_create_connection(const std::string& peer) const;
+    // Both sides agreed: report it and send what waited.
+    void establish(const connection_key& key, connection& entry);
+    void lose_peer(const std::string& peer);
+    // Both sides ask when they meet again, and each takes the other's request as its answer.
+    void ask_again(const std::string& peer);
+    void expire_connections();
     // Push out everything we held back while the connection was being agreed.
     void flush_delayed(const connection_key& key, connection& entry);
     // Throw away what we are holding to send. An empty peer or socket means every one of them.
     void discard_delayed(const std::string& peer, const std::string& socket);
     void remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* socket_filter);
     void queue_event(pending_event::kind type, const std::string& peer, const std::string& socket,
-                     EOS_EConnectionClosedReason reason);
+                     EOS_EConnectionClosedReason reason, bool reconnected = false);
     void fire_connection_notifications(const notification_batch& batch, std::size_t& attempts);
     void fire_queue_full_notifications(const std::vector<EOS_NotificationId>& ids,
                                        std::size_t& attempts);
@@ -227,6 +238,7 @@ private:
     u64 incoming_queue_max_bytes_;
     u64 outgoing_queue_max_bytes_;
     std::size_t last_notification_attempts_;
+    std::chrono::steady_clock::time_point last_frame_;
     bool registered_;
 };
 

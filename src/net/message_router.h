@@ -77,6 +77,7 @@ public:
     void set_identity(const identity& profile, const std::string& product_id,
                       const std::string& sandbox_id, const std::string& deployment_id);
     void set_config(const net_config& config);
+    std::chrono::milliseconds peer_timeout() const { return config_.peer_timeout; }
 
     // Bind a discovery slot, open the mesh listener, and establish the loopback self-pipe.
     // Returns false without a profile key, if no discovery port in the range is free, or if a

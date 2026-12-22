@@ -1,0 +1,593 @@
+#include "doctest.h"
+
+#include <chrono>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "common/ids.h"
+#include "core/callback_manager.h"
+#include "core/settings.h"
+#include "interfaces/p2p.h"
+#include "net/message_router.h"
+#include "net/messages.h"
+#include "platform/socket.h"
+
+#include "router_instance.h"
+
+using namespace eosr;
+using namespace eosr::test;
+
+namespace {
+
+const u16 mesh_port = 29300;
+const u8 low_seed = 0x11;
+const u8 high_seed = 0x71;
+
+EOS_P2P_SocketId socket_named(const char* name) {
+    EOS_P2P_SocketId socket = {};
+    socket.ApiVersion = EOS_P2P_SOCKETID_API_LATEST;
+    std::strncpy(socket.SocketName, name, EOS_P2P_SOCKETID_SOCKETNAME_SIZE - 1);
+    return socket;
+}
+
+// One game with its P2P interface. What it sends waits in `sent` until a test delivers it.
+struct player {
+    sdk_settings settings;
+    callback_manager callbacks;
+    instance side;
+    sdk_p2p p2p;
+    std::vector<net_envelope> sent;
+    // r: request, n: new connection, b: back again, i: interrupted, c: closed
+    std::string events;
+    std::string sockets; // the first letter of the socket of each event
+    EOS_EConnectionClosedReason reason = EOS_EConnectionClosedReason::EOS_CCR_Unknown;
+
+    explicit player(u8 seed, int grace_ms = 30000, u16 discovery_port = 29310, u16 port = 0)
+        : side(seed, discovery_port, port), p2p(settings, callbacks, side.router) {
+        seed_profile(settings.profile(), seed);
+        EOS_Platform_Options options = {};
+        options.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;
+        options.ProductId = game;
+        settings.apply_platform_options(&options);
+        REQUIRE(settings.product_user_id() == side.router.product_user_id());
+        side.config.peer_timeout = ms(grace_ms);
+        side.router.set_config(side.config);
+        p2p.emu_init();
+        p2p.add_notify_connection_request(0, this, on_request);
+        p2p.add_notify_connection_established(this, on_established);
+        p2p.add_notify_connection_interrupted(this, on_interrupted);
+        p2p.add_notify_connection_closed(this, on_closed);
+    }
+
+    ~player() { p2p.emu_deinit(); }
+
+    // Without a network of its own: a test carries every envelope by hand.
+    void use_test_transport() {
+        side.router.set_test_outbound_transport(
+            [this](const net_envelope& envelope, const std::vector<u8>&) {
+                sent.push_back(envelope);
+                return true;
+            });
+    }
+
+    void note(char event, const EOS_P2P_SocketId* socket) {
+        events += event;
+        sockets += socket->SocketName[0];
+    }
+
+    static void EOS_CALL on_request(const EOS_P2P_OnIncomingConnectionRequestInfo* info) {
+        static_cast<player*>(info->ClientData)->note('r', info->SocketId);
+    }
+    static void EOS_CALL on_established(const EOS_P2P_OnPeerConnectionEstablishedInfo* info) {
+        const bool again = info->ConnectionType == EOS_EConnectionEstablishedType::EOS_CET_Reconnection;
+        static_cast<player*>(info->ClientData)->note(again ? 'b' : 'n', info->SocketId);
+    }
+    static void EOS_CALL on_interrupted(const EOS_P2P_OnPeerConnectionInterruptedInfo* info) {
+        static_cast<player*>(info->ClientData)->note('i', info->SocketId);
+    }
+    static void EOS_CALL on_closed(const EOS_P2P_OnRemoteConnectionClosedInfo* info) {
+        static_cast<player*>(info->ClientData)->note('c', info->SocketId);
+        static_cast<player*>(info->ClientData)->reason = info->Reason;
+    }
+
+    const std::string& id() const { return settings.product_user_id(); }
+
+    static EOS_ProductUserId handle(const std::string& id) {
+        return id_registry::instance().get_product_user_id(id);
+    }
+
+    void frame() {
+        side.router.cb_run_frame();
+        callbacks.tick();
+    }
+
+    void frames_for(int duration_ms) {
+        const std::chrono::steady_clock::time_point end =
+            std::chrono::steady_clock::now() + ms(duration_ms);
+        while (std::chrono::steady_clock::now() < end) {
+            frame();
+            std::this_thread::sleep_for(ms(1));
+        }
+        frame();
+        frame();
+    }
+
+    void peer_event(message_type type, const player& other) {
+        net_envelope event;
+        event.type_tag = static_cast<u16>(type);
+        event.source_id = other.id();
+        p2p.on_network_message(event);
+    }
+    void lose(const player& other) { peer_event(message_type::peer_disconnected, other); }
+    void meet(const player& other) { peer_event(message_type::peer_connected, other); }
+
+    EOS_EResult accept(const player& other, const char* name = "game") {
+        EOS_P2P_SocketId socket = socket_named(name);
+        EOS_P2P_AcceptConnectionOptions options = {};
+        options.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST;
+        options.LocalUserId = handle(id());
+        options.RemoteUserId = handle(other.id());
+        options.SocketId = &socket;
+        return p2p.accept_connection(&options);
+    }
+
+    EOS_EResult close(const player& other, const char* name = "game") {
+        EOS_P2P_SocketId socket = socket_named(name);
+        EOS_P2P_CloseConnectionOptions options = {};
+        options.ApiVersion = EOS_P2P_CLOSECONNECTION_API_LATEST;
+        options.LocalUserId = handle(id());
+        options.RemoteUserId = handle(other.id());
+        options.SocketId = &socket;
+        return p2p.close_connection(&options);
+    }
+
+    EOS_EResult send(const player& other, const std::string& text, bool reliable = true,
+                     bool may_wait = false, bool accepted_only = false) {
+        EOS_P2P_SocketId socket = socket_named("game");
+        EOS_P2P_SendPacketOptions options = {};
+        options.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+        options.LocalUserId = handle(id());
+        options.RemoteUserId = handle(other.id());
+        options.SocketId = &socket;
+        options.DataLengthBytes = static_cast<u32>(text.size());
+        options.Data = text.data();
+        options.bAllowDelayedDelivery = may_wait ? EOS_TRUE : EOS_FALSE;
+        options.Reliability = reliable ? EOS_EPacketReliability::EOS_PR_ReliableOrdered
+                                       : EOS_EPacketReliability::EOS_PR_UnreliableUnordered;
+        options.bDisableAutoAcceptConnection = accepted_only ? EOS_TRUE : EOS_FALSE;
+        return p2p.send_packet(&options);
+    }
+
+    // Everything the game can read now, one word per packet.
+    std::string receive() {
+        std::string all;
+        for (;;) {
+            EOS_P2P_ReceivePacketOptions options = {};
+            options.ApiVersion = EOS_P2P_RECEIVEPACKET_API_LATEST;
+            options.LocalUserId = handle(id());
+            options.MaxDataSizeBytes = 64;
+            EOS_ProductUserId from = 0;
+            EOS_P2P_SocketId socket = {};
+            u8 channel = 0;
+            char data[64];
+            u32 size = 0;
+            if (p2p.receive_packet(&options, &from, &socket, &channel, data, &size) !=
+                EOS_EResult::EOS_Success) {
+                return all;
+            }
+            all += std::string(data, size) + " ";
+        }
+    }
+
+    EOS_P2P_PacketQueueInfo queues() const {
+        EOS_P2P_PacketQueueInfo info = {};
+        p2p.get_packet_queue_info(&info);
+        return info;
+    }
+};
+
+// Carries what waits from one player to the other, answers included, until nobody has anything.
+void deliver(player& a, player& b) {
+    while (!a.sent.empty() || !b.sent.empty()) {
+        for (int turn = 0; turn < 2; turn++) {
+            player& from = turn == 0 ? a : b;
+            player& to = turn == 0 ? b : a;
+            std::vector<net_envelope> batch;
+            batch.swap(from.sent);
+            for (std::size_t i = 0; i < batch.size(); i++) {
+                REQUIRE(batch[i].dest_id == to.id());
+                to.p2p.on_network_message(batch[i]);
+            }
+        }
+    }
+    a.frame();
+    b.frame();
+}
+
+// Two games without a real network, with one connection open between them.
+struct open_pair {
+    player a;
+    player b;
+
+    explicit open_pair(int grace_ms = 30000) : a(low_seed, grace_ms), b(high_seed, grace_ms) {
+        a.use_test_transport();
+        b.use_test_transport();
+        open("game");
+        REQUIRE(a.events == "n");
+        REQUIRE(b.events == "rn");
+        forget_events();
+    }
+
+    void open(const char* name) {
+        REQUIRE(a.accept(b, name) == EOS_EResult::EOS_Success);
+        deliver(a, b);
+        REQUIRE(b.accept(a, name) == EOS_EResult::EOS_Success);
+        deliver(a, b);
+    }
+
+    void forget_events() {
+        a.events.clear();
+        a.sockets.clear();
+        b.events.clear();
+        b.sockets.clear();
+    }
+
+    // What is under way when the mesh loses the connection never arrives.
+    void lose() {
+        a.sent.clear();
+        b.sent.clear();
+        a.lose(b);
+        b.lose(a);
+        a.sent.clear();
+        b.sent.clear();
+        a.frame();
+        b.frame();
+    }
+
+    void meet() {
+        a.sent.clear();
+        b.sent.clear();
+        a.meet(b);
+        b.meet(a);
+        deliver(a, b);
+    }
+};
+
+} // namespace
+
+TEST_CASE("a lost peer interrupts the connection at once and closes it after the grace time") {
+    open_pair pair(300);
+    pair.a.lose(pair.b);
+    pair.a.frame();
+    CHECK(pair.a.events == "i");
+    pair.a.frames_for(100);
+    CHECK(pair.a.events == "i");
+    pair.a.frames_for(300);
+    CHECK(pair.a.events == "ic");
+    CHECK(pair.a.reason == EOS_EConnectionClosedReason::EOS_CCR_ConnectionClosed);
+    pair.a.frames_for(400);
+    CHECK(pair.a.events == "ic");
+}
+
+TEST_CASE("a peer that returns within the grace time establishes the connection again") {
+    open_pair pair(300);
+    pair.lose();
+    pair.meet();
+    CHECK(pair.a.events == "ib");
+    CHECK(pair.b.events == "ib");
+    pair.a.frames_for(400);
+    pair.b.frames_for(1);
+    CHECK(pair.a.events == "ib");
+    CHECK(pair.b.events == "ib");
+    CHECK(pair.a.send(pair.b, "one", false) == EOS_EResult::EOS_Success);
+    CHECK(pair.b.send(pair.a, "two") == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    CHECK(pair.b.receive() == "one ");
+    CHECK(pair.a.receive() == "two ");
+}
+
+TEST_CASE("both sides come back whichever of them adopts the new connection first") {
+    for (int which = 0; which < 2; which++) {
+        CAPTURE(which);
+        open_pair pair;
+        player& first = which == 0 ? pair.a : pair.b;
+        player& second = which == 0 ? pair.b : pair.a;
+        first.lose(second);
+        first.meet(second);
+        first.frame();
+        CHECK(first.events == "i");
+        CHECK(second.events.empty());
+        second.lose(first);
+        second.meet(first);
+        deliver(first, second);
+        CHECK(first.events == "ib");
+        CHECK(second.events == "ib");
+    }
+}
+
+TEST_CASE("a side that never noticed the loss confirms the connection of the one that did") {
+    open_pair pair;
+    pair.a.lose(pair.b);
+    pair.a.meet(pair.b);
+    deliver(pair.a, pair.b);
+    CHECK(pair.a.events == "ib");
+    CHECK(pair.b.events.empty());
+}
+
+TEST_CASE("a restarted game is asked again and only its own yes establishes the connection") {
+    for (int answers = 0; answers < 2; answers++) {
+        CAPTURE(answers);
+        open_pair pair(600);
+        player again(high_seed);
+        again.use_test_transport();
+        pair.a.lose(pair.b);
+        pair.a.frames_for(400);
+        pair.a.meet(again);
+        again.meet(pair.a);
+        deliver(pair.a, again);
+        pair.a.frames_for(400); // the grace time began again with the return
+        CHECK(pair.a.events == "i");
+        CHECK(again.events == "r");
+        if (answers == 1) {
+            REQUIRE(again.accept(pair.a) == EOS_EResult::EOS_Success);
+            deliver(pair.a, again);
+            CHECK(again.events == "rn");
+        }
+        pair.a.frames_for(700);
+        CHECK(pair.a.events == (answers == 1 ? "ib" : "ic"));
+        // The request that nobody answered does not stay open over there.
+        const std::size_t told = pair.a.sent.size();
+        CHECK(told == static_cast<std::size_t>(answers == 1 ? 0 : 1));
+        deliver(pair.a, again);
+        CHECK(again.accept(pair.a) == EOS_EResult::EOS_Success);
+        CHECK(again.events.find('b') == std::string::npos);
+    }
+}
+
+TEST_CASE("a restarted game that asks by itself finds the connection still accepted") {
+    open_pair pair;
+    player again(high_seed);
+    again.use_test_transport();
+    pair.a.lose(pair.b);
+    pair.a.meet(again);
+    pair.a.sent.clear();
+    again.meet(pair.a);
+    CHECK(again.send(pair.a, "hello", true, true) == EOS_EResult::EOS_Success);
+    deliver(pair.a, again);
+    CHECK(pair.a.events == "ib");
+    CHECK(again.events == "n");
+    CHECK(pair.a.receive() == "hello ");
+}
+
+TEST_CASE("a lost peer takes every socket of its own and nothing of another peer") {
+    open_pair pair(300);
+    pair.open("voice");
+    player third(0x41);
+    third.use_test_transport();
+    REQUIRE(pair.a.accept(third) == EOS_EResult::EOS_Success);
+    deliver(pair.a, third);
+    REQUIRE(third.accept(pair.a) == EOS_EResult::EOS_Success);
+    deliver(pair.a, third);
+    pair.forget_events();
+
+    pair.a.lose(pair.b);
+    pair.a.frame();
+    CHECK(pair.a.events == "ii");
+    CHECK(pair.a.sockets == "gv");
+    pair.a.frames_for(400);
+    CHECK(pair.a.events == "iicc");
+    CHECK(pair.a.sockets == "gvgv");
+    pair.a.sent.clear();
+    CHECK(third.send(pair.a, "still") == EOS_EResult::EOS_Success);
+    deliver(pair.a, third);
+    CHECK(pair.a.receive() == "still ");
+}
+
+TEST_CASE("a game that closes an interrupted connection hears closed once") {
+    open_pair pair(200);
+    pair.lose();
+    CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+    pair.a.frame();
+    CHECK(pair.a.events == "ic");
+    CHECK(pair.a.reason == EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
+    pair.a.frames_for(300);
+    CHECK(pair.a.events == "ic");
+    pair.a.sent.clear();
+    pair.a.meet(pair.b);
+    CHECK(pair.a.sent.empty());
+}
+
+TEST_CASE("accepting an interrupted connection again changes nothing") {
+    open_pair pair;
+    pair.lose();
+    CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
+    pair.a.frame();
+    CHECK(pair.a.events == "i");
+    pair.meet();
+    CHECK(pair.a.events == "ib");
+    CHECK(pair.b.events == "ib");
+}
+
+TEST_CASE("what a game sends to an interrupted peer waits for it in order") {
+    open_pair pair;
+    pair.lose();
+    CHECK(pair.a.send(pair.b, "one") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "lost", false) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "two", false, true) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "three", true, false, true) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 3);
+
+    EOS_P2P_SetPacketQueueSizeOptions limit = {};
+    limit.ApiVersion = EOS_P2P_SETPACKETQUEUESIZE_API_LATEST;
+    limit.OutgoingPacketQueueMaxSizeBytes = 12;
+    REQUIRE(pair.a.p2p.set_packet_queue_size(&limit) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "four") == EOS_EResult::EOS_LimitExceeded);
+    CHECK(pair.a.send(pair.b, "lost", false) == EOS_EResult::EOS_Success);
+
+    pair.meet();
+    CHECK(pair.b.receive() == "one two three ");
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 0);
+}
+
+TEST_CASE("unread packets stay readable while interrupted and both queues end with the connection") {
+    open_pair pair(300);
+    CHECK(pair.b.send(pair.a, "one") == EOS_EResult::EOS_Success);
+    CHECK(pair.b.send(pair.a, "two") == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    pair.lose();
+    CHECK(pair.a.queues().IncomingPacketQueueCurrentPacketCount == 2);
+    CHECK(pair.a.receive() == "one two ");
+
+    pair.meet();
+    CHECK(pair.b.send(pair.a, "three") == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    pair.lose();
+    CHECK(pair.a.send(pair.b, "four") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.queues().IncomingPacketQueueCurrentPacketCount == 1);
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 1);
+    pair.a.frames_for(400);
+    CHECK(pair.a.queues().IncomingPacketQueueCurrentPacketCount == 0);
+    CHECK(pair.a.queues().OutgoingPacketQueueCurrentPacketCount == 0);
+}
+
+TEST_CASE("a request nobody accepted leaves with its peer and is made again when it returns") {
+    player a(low_seed, 200);
+    player b(high_seed);
+    a.use_test_transport();
+    b.use_test_transport();
+    REQUIRE(b.accept(a) == EOS_EResult::EOS_Success);
+    deliver(a, b);
+    REQUIRE(a.events == "r");
+    a.lose(b);
+    b.lose(a);
+    a.frames_for(300);
+    CHECK(a.events == "r");
+    a.meet(b);
+    b.meet(a);
+    deliver(a, b);
+    CHECK(a.events == "rr");
+    CHECK(a.accept(b) == EOS_EResult::EOS_Success);
+    deliver(a, b);
+    CHECK(a.events == "rrn");
+    CHECK(b.events == "n");
+}
+
+TEST_CASE("a connection the peer never agreed to is not interrupted and closes as failed") {
+    player a(low_seed, 200);
+    player b(high_seed);
+    a.use_test_transport();
+    REQUIRE(a.accept(b) == EOS_EResult::EOS_Success);
+    a.frames_for(300);
+    CHECK(a.events.empty());
+
+    a.lose(b);
+    a.meet(b);
+    a.frames_for(300);
+    CHECK(a.events.empty()); // back again, so it waits for the other game as before
+
+    a.lose(b);
+    a.frames_for(300);
+    CHECK(a.events == "c");
+    CHECK(a.reason == EOS_EConnectionClosedReason::EOS_CCR_ConnectionFailed);
+}
+
+TEST_CASE("a flood of connection events does not hide the end of an interrupted connection") {
+    open_pair pair(300);
+    pair.lose();
+    const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + ms(400);
+    int frames = 0;
+    while (std::chrono::steady_clock::now() < end || frames < 3) {
+        for (std::size_t i = 0; i < sdk_p2p::pending_connection_event_capacity(); i++) {
+            net_envelope request;
+            p2p_data payload;
+            payload.socket_name = "flood";
+            payload.channel = 0;
+            byte_writer writer;
+            serialize(writer, payload);
+            request.type_tag = static_cast<u16>(i % 2 == 0 ? message_type::p2p_connect_request
+                                                           : message_type::p2p_connection_close);
+            request.source_id = "0123456789abcdef0123456789abcdef";
+            request.payload = writer.data();
+            pair.a.p2p.on_network_message(request);
+        }
+        pair.a.frame();
+        frames++;
+    }
+    pair.a.frame();
+    std::size_t ended = 0;
+    for (std::size_t i = 0; i < pair.a.events.size(); i++) {
+        ended += pair.a.events[i] == 'c' && pair.a.sockets[i] == 'g';
+    }
+    CHECK(ended == 1);
+}
+
+TEST_CASE("the grace time does not run while the game does not") {
+    open_pair pair(1300);
+    pair.lose();
+    std::this_thread::sleep_for(ms(1500));
+    pair.a.frame();
+    pair.a.frame();
+    CHECK(pair.a.events == "i");
+    pair.b.frame();
+    pair.meet();
+    pair.a.frames_for(500);
+    CHECK(pair.a.events == "ib");
+    CHECK(pair.b.events == "ib");
+}
+
+TEST_CASE("a connection the mesh had to replace comes back on both sides and carries packets") {
+    for (int which = 0; which < 2; which++) {
+        CAPTURE(which);
+        REQUIRE(platform::net_init());
+        player a(which == 0 ? low_seed : high_seed, 30000, 29310, mesh_port);
+        player b(which == 0 ? high_seed : low_seed, 30000, 29320, mesh_port + 20);
+        relay to_b(mesh_port + 20);
+        a.side.config.replace_after = ms(500);
+        b.side.config.replace_after = ms(500);
+        a.side.dial(to_b.local.port);
+        REQUIRE(a.side.start());
+        REQUIRE(b.side.start());
+        const auto until = [&](const std::string& a_events, const std::string& b_events) {
+            const std::chrono::steady_clock::time_point end =
+                std::chrono::steady_clock::now() + ms(8000);
+            while ((a.events != a_events || b.events != b_events) &&
+                   std::chrono::steady_clock::now() < end) {
+                to_b.run();
+                a.frame();
+                b.frame();
+                std::this_thread::sleep_for(ms(1));
+            }
+            return a.events == a_events && b.events == b_events;
+        };
+        REQUIRE(pump(a.side, b.side, [&]() {
+            to_b.run();
+            return meshed(a.side, b.side);
+        }, 4000));
+        REQUIRE(a.accept(b) == EOS_EResult::EOS_Success);
+        REQUIRE(until("", "r"));
+        REQUIRE(b.accept(a) == EOS_EResult::EOS_Success);
+        REQUIRE(until("n", "rn"));
+
+        to_b.deafen(true, true);
+        CHECK(until("ni", "rni"));
+        CHECK(a.send(b, "one") == EOS_EResult::EOS_Success);
+        CHECK(until("nib", "rnib"));
+        CHECK(a.send(b, "two") == EOS_EResult::EOS_Success);
+        CHECK(b.send(a, "three") == EOS_EResult::EOS_Success);
+        std::string at_a;
+        std::string at_b;
+        CHECK(pump(a.side, b.side, [&]() {
+            to_b.run();
+            at_a += a.receive();
+            at_b += b.receive();
+            return at_a == "three " && at_b == "one two ";
+        }, 2000));
+        a.frame();
+        b.frame();
+        CHECK(a.events == "nib");
+        CHECK(b.events == "rnib");
+        platform::net_shutdown();
+    }
+}

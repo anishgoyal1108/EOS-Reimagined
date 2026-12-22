@@ -113,5 +113,8 @@ such as a game in a loading screen. A computer that lost power or its network an
 sooner is connected again after about 10 seconds of silence. The three values are
 [configuration keys](configuration.qmd).
 
+The game is told at once that its connection to a lost player is interrupted. If the player is not
+back within the peer timeout, counted again from there, it is told that the connection is closed.
+
 So on a healthy LAN, a freshly started copy should see its peers well inside five seconds. If it
 doesn't, walk the [troubleshooting checklist](troubleshooting.qmd#peers-dont-see-each-other).
