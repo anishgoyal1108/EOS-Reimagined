@@ -347,6 +347,9 @@ The network path is explicitly bounded:
 | UDP datagrams / accepted sockets per tick | 256 / 64 |
 | Lobby members / Lobby attributes / member attributes | 64 / 64 / 64 |
 | Search parameters / results | 64 / 200 |
+| One string value of a Lobby or member attribute or a search parameter | 8,192 bytes |
+| String values of one Lobby / one member together | 128 KiB / 32 KiB |
+| Lobby rows of one search answer; rows past it are left out | 2 MiB |
 | Join / membership-response cache, per family | 256 global, 32 per authenticated peer |
 | Shared Join/Leave/member-update replay window | 256 IDs per authenticated connection |
 | Deferred future-authority records | 16 snapshot revisions plus one newest terminal per source per Lobby |

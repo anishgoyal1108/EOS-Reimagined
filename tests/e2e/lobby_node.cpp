@@ -50,6 +50,7 @@ namespace {
 const char* const k_bucket = "gbx_internal";
 const char* const k_run_attribute = "build_id";
 const char* const k_machine_capacity_attribute = "_mh";
+const char* const k_long_attribute = "rulebook";
 const char* const k_public_member_attribute = "player_count";
 const char* const k_private_member_attribute = "eosr_e2e_private_member";
 const char* const k_private_member_attribute_value = "eosr-private-local-v1";
@@ -413,6 +414,15 @@ options parse_options(int argc, char** argv) {
     return parsed;
 }
 
+std::string long_attribute_value() {
+    std::string value;
+    for (int i = 0; value.size() < 8192; ++i) {
+        value += std::to_string(i) + '/';
+    }
+    value.resize(8192);
+    return value;
+}
+
 struct snapshot {
     bool found;
     std::string lobby_id;
@@ -420,6 +430,7 @@ struct snapshot {
     std::string bucket_id;
     std::string run_attribute;
     bool run_attribute_present;
+    std::string long_attribute;
     uint32_t max_members;
     uint32_t available_slots;
     uint32_t reported_member_count;
@@ -922,6 +933,14 @@ private:
             api_.attribute_release(attribute);
         }
 
+        attribute_options.AttrKey = k_long_attribute;
+        attribute = 0;
+        if (api_.details_copy_attribute(details, &attribute_options, &attribute) ==
+                EOS_EResult::EOS_Success) {
+            value.long_attribute = attribute->Data->Value.AsUtf8;
+            api_.attribute_release(attribute);
+        }
+
         EOS_LobbyDetails_GetMemberCountOptions count_options = {};
         count_options.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST;
         const uint32_t member_count = api_.details_member_count(details, &count_options);
@@ -983,6 +1002,7 @@ private:
             value.bucket_id != k_bucket || value.max_members != 4 ||
             value.permission != EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED ||
             !value.run_attribute_present || value.run_attribute != options_.run_id ||
+            value.long_attribute != long_attribute_value() ||
              value.members != expected ||
              value.reported_member_count != expected_member_count ||
              value.available_slots != static_cast<uint32_t>(4 - expected_member_count)) {
@@ -991,6 +1011,7 @@ private:
                   << ", owner=" << value.owner_id << ", bucket=" << value.bucket_id
                   << ", max=" << value.max_members << ", slots=" << value.available_slots
                   << ", attribute=" << value.run_attribute
+                  << ", long_attribute_bytes=" << value.long_attribute.size()
                   << ", members=" << json_string_array(value.members) << ')';
             throw std::runtime_error(error.str());
         }
@@ -1119,9 +1140,10 @@ private:
             throw std::runtime_error("EOS_Lobby_UpdateLobbyModification returned a null handle");
         }
 
-        const char* attribute_keys[] = {k_run_attribute, k_machine_capacity_attribute};
-        const std::string attribute_values[] = {options_.run_id, "4"};
-        for (std::size_t i = 0; i < 2; ++i) {
+        const char* attribute_keys[] = {k_run_attribute, k_machine_capacity_attribute,
+                                        k_long_attribute};
+        const std::string attribute_values[] = {options_.run_id, "4", long_attribute_value()};
+        for (std::size_t i = 0; i < 3; ++i) {
             EOS_Lobby_AttributeData attribute = {};
             attribute.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
             attribute.Key = attribute_keys[i];
@@ -1317,6 +1339,7 @@ private:
             discovered.owner_id != options_.peer_id || discovered.bucket_id != k_bucket ||
             discovered.max_members != 4 || discovered.available_slots != 3 ||
             !discovered.run_attribute_present || discovered.run_attribute != options_.run_id ||
+            discovered.long_attribute != long_attribute_value() ||
             discovered.reported_member_count != 0) {
             api_.details_release(details);
             throw std::runtime_error("discovered Lobby details did not match the hosted lobby");

@@ -59,6 +59,10 @@ const u64 max_request_replay_window = 256;
 const std::size_t max_wire_user_id_length = EOS_PRODUCTUSERID_MAX_LENGTH;
 const std::size_t max_wire_lobby_id_length = EOS_LOBBY_MAX_LOBBYIDOVERRIDE_LENGTH;
 const std::size_t max_wire_bucket_length = EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH;
+// String values of one attribute set together, so that a lobby of 64 full members fits one frame.
+const std::size_t max_lobby_value_bytes = 128 * 1024;
+const std::size_t max_member_value_bytes = 32 * 1024;
+const std::size_t max_search_answer_bytes = max_message_size / 2;
 
 // How many ticks a companion-accepted join waits for the target peer to answer before it is dropped.
 // Generous enough to cross the mesh yet bounded, so an unanswered accept never lingers.
@@ -153,7 +157,15 @@ bool valid_wire_attribute(const session_attribute& attribute) {
         return false;
     }
     return attribute.value_type != static_cast<i32>(EOS_EAttributeType::EOS_AT_STRING) ||
-           attribute.as_string.size() <= EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH;
+           attribute.as_string.size() <= max_attribute_value_length;
+}
+
+std::size_t string_value_bytes(const std::vector<session_attribute>& attributes) {
+    std::size_t bytes = 0;
+    for (const session_attribute& attribute : attributes) {
+        bytes += attribute.as_string.size();
+    }
+    return bytes;
 }
 
 bool is_public_attribute(const session_attribute& attribute) {
@@ -165,7 +177,8 @@ bool valid_wire_member(const lobby_member& member, bool require_revision = true,
                        bool require_public = false) {
     if (!bounded_nonempty_string(member.user_id, max_wire_user_id_length) ||
         (require_revision && member.revision == 0) ||
-        member.attributes.size() > EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES) {
+        member.attributes.size() > EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
+        string_value_bytes(member.attributes) > max_member_value_bytes) {
         return false;
     }
     std::set<std::string> keys;
@@ -315,8 +328,7 @@ bool read_attribute(const EOS_Lobby_AttributeData* data, session_attribute& out)
             if (data->Value.AsUtf8 == 0) {
                 return false;
             }
-            if (std::strlen(data->Value.AsUtf8) >
-                EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH) {
+            if (std::strlen(data->Value.AsUtf8) > max_attribute_value_length) {
                 return false;
             }
             out.as_string = data->Value.AsUtf8;
@@ -706,7 +718,8 @@ bool sdk_lobby::validate_network_lobby(const lobby_infos& infos, bool search_sum
         infos.permission_level > static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY) ||
         infos.max_members == 0 || infos.max_members > EOS_LOBBY_MAX_LOBBY_MEMBERS ||
         infos.available_slots > infos.max_members ||
-        infos.attributes.size() > EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES) {
+        infos.attributes.size() > EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
+        string_value_bytes(infos.attributes) > max_lobby_value_bytes) {
         return false;
     }
     std::set<std::string> lobby_attribute_keys;
@@ -3044,7 +3057,13 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
             EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
         combined_attribute_count(effective_public_member_attributes,
                                  effective_private_member_attributes) >
-            EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES) {
+            EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
+        string_value_bytes(effective_public_lobby_attributes) +
+                string_value_bytes(effective_private_lobby_attributes) >
+            max_lobby_value_bytes ||
+        string_value_bytes(effective_public_member_attributes) +
+                string_value_bytes(effective_private_member_attributes) >
+            max_member_value_bytes) {
         deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
                    reinterpret_cast<completion_delegate>(delegate), client_data,
                    EOS_EResult::EOS_InvalidParameters, object->lobby_id);
@@ -4155,6 +4174,13 @@ EOS_EResult sdk_lobby::modification_add_attribute(
         find_attribute(effective_private_attributes, attribute.key) == 0) {
         return EOS_EResult::EOS_LimitExceeded;
     }
+    remove_attribute(effective_public_attributes, attribute.key);
+    remove_attribute(effective_private_attributes, attribute.key);
+    if (string_value_bytes(effective_public_attributes) +
+            string_value_bytes(effective_private_attributes) + attribute.as_string.size() >
+        max_lobby_value_bytes) {
+        return EOS_EResult::EOS_LimitExceeded;
+    }
     attribute.advertisement = static_cast<i32>(options->Visibility);
     object->lobby_deleted.erase(
         std::remove(object->lobby_deleted.begin(), object->lobby_deleted.end(), attribute.key),
@@ -4243,6 +4269,13 @@ EOS_EResult sdk_lobby::modification_add_member_attribute(
             EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES &&
         find_attribute(effective_public_attributes, attribute.key) == 0 &&
         find_attribute(effective_private_attributes, attribute.key) == 0) {
+        return EOS_EResult::EOS_LimitExceeded;
+    }
+    remove_attribute(effective_public_attributes, attribute.key);
+    remove_attribute(effective_private_attributes, attribute.key);
+    if (string_value_bytes(effective_public_attributes) +
+            string_value_bytes(effective_private_attributes) + attribute.as_string.size() >
+        max_member_value_bytes) {
         return EOS_EResult::EOS_LimitExceeded;
     }
     attribute.advertisement = static_cast<i32>(options->Visibility);
@@ -4767,6 +4800,17 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
         lobby_search_response answer;
         answer.search_id = query.search_id;
         answer.lobbies = hosted_search_results(query);
+        // The router refuses a frame that is too large, and the searcher would get no row at all.
+        std::size_t answer_bytes = 0;
+        for (std::size_t i = 0; i < answer.lobbies.size(); ++i) {
+            byte_writer row;
+            serialize(row, answer.lobbies[i]);
+            answer_bytes += row.data().size();
+            if (answer_bytes > max_search_answer_bytes) {
+                answer.lobbies.resize(i);
+                break;
+            }
+        }
         global_tracer().record_search("lobby_request", message.source_id,
                                       answer.lobbies.size());
         byte_writer writer;

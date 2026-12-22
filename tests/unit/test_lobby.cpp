@@ -9034,3 +9034,467 @@ TEST_CASE("a signed absent roster retires a client whose earlier Leave response 
     CHECK(client.lobby.copy_lobby_details_handle(&copy, &details) == EOS_EResult::EOS_NotFound);
     CHECK(details == 0);
 }
+
+namespace {
+
+const std::size_t longest_value = 8192;
+
+// Text without a short period, so a cut or shifted copy cannot compare equal.
+std::string long_text(std::size_t length, unsigned seed) {
+    std::string text;
+    text.reserve(length);
+    unsigned state = seed;
+    while (text.size() < length) {
+        state = state * 1103515245u + 12345u;
+        text += static_cast<char>('A' + (state >> 16) % 26);
+    }
+    return text;
+}
+
+EOS_EResult add_lobby_value(lobby_fixture& fx, EOS_HLobbyModification modification,
+                            const std::string& key, const std::string& value,
+                            EOS_ELobbyAttributeVisibility visibility =
+                                EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC) {
+    EOS_Lobby_AttributeData data = string_attr(key.c_str(), value.c_str());
+    EOS_LobbyModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.Attribute = &data;
+    add.Visibility = visibility;
+    return fx.lobby.modification_add_attribute(modification, &add);
+}
+
+EOS_EResult add_member_value(lobby_fixture& fx, EOS_HLobbyModification modification,
+                             const std::string& key, const std::string& value,
+                             EOS_ELobbyAttributeVisibility visibility =
+                                 EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC) {
+    EOS_Lobby_AttributeData data = string_attr(key.c_str(), value.c_str());
+    EOS_LobbyModification_AddMemberAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDMEMBERATTRIBUTE_API_LATEST;
+    add.Attribute = &data;
+    add.Visibility = visibility;
+    return fx.lobby.modification_add_member_attribute(modification, &add);
+}
+
+EOS_EResult commit_result(lobby_fixture& fx, EOS_HLobbyModification modification) {
+    g_simple_result = EOS_EResult::EOS_UnexpectedError;
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    fx.lobby.update_lobby(&update, 0, on_update_lobby);
+    fx.callbacks.tick();
+    fx.lobby.modification_release(modification);
+    return g_simple_result;
+}
+
+std::string taken_text(EOS_EResult result, EOS_Lobby_Attribute* attribute) {
+    if (result != EOS_EResult::EOS_Success) {
+        return "not copied";
+    }
+    const std::string text = attribute->Data->Value.AsUtf8;
+    release_lobby_attribute(attribute);
+    return text;
+}
+
+std::string value_by_key(lobby_fixture& fx, EOS_HLobbyDetails details, const char* key) {
+    EOS_LobbyDetails_CopyAttributeByKeyOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST;
+    copy.AttrKey = key;
+    EOS_Lobby_Attribute* attribute = 0;
+    const EOS_EResult result = fx.lobby.details_copy_attribute_by_key(details, &copy, &attribute);
+    return taken_text(result, attribute);
+}
+
+std::string value_by_index(lobby_fixture& fx, EOS_HLobbyDetails details, u32 index) {
+    EOS_LobbyDetails_CopyAttributeByIndexOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYINDEX_API_LATEST;
+    copy.AttrIndex = index;
+    EOS_Lobby_Attribute* attribute = 0;
+    const EOS_EResult result =
+        fx.lobby.details_copy_attribute_by_index(details, &copy, &attribute);
+    return taken_text(result, attribute);
+}
+
+std::string member_value(lobby_fixture& fx, EOS_HLobbyDetails details, EOS_ProductUserId member,
+                         const char* key) {
+    EOS_LobbyDetails_CopyMemberAttributeByKeyOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYKEY_API_LATEST;
+    copy.TargetUserId = member;
+    copy.AttrKey = key;
+    EOS_Lobby_Attribute* attribute = 0;
+    const EOS_EResult result =
+        fx.lobby.details_copy_member_attribute_by_key(details, &copy, &attribute);
+    return taken_text(result, attribute);
+}
+
+EOS_HLobbySearch open_search(lobby_fixture& fx) {
+    EOS_Lobby_CreateLobbySearchOptions create = {};
+    create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    create.MaxResults = EOS_LOBBY_MAX_SEARCH_RESULTS;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+    return search;
+}
+
+EOS_EResult search_for(lobby_fixture& fx, EOS_HLobbySearch search, const std::string& key,
+                       const std::string& value) {
+    EOS_Lobby_AttributeData data = string_attr(key.c_str(), value.c_str());
+    EOS_LobbySearch_SetParameterOptions set = {};
+    set.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+    set.Parameter = &data;
+    set.ComparisonOp = EOS_EComparisonOp::EOS_CO_EQUAL;
+    return fx.lobby.search_set_parameter(search, &set);
+}
+
+void start_search(lobby_fixture& fx, EOS_HLobbySearch search) {
+    EOS_LobbySearch_FindOptions find = {};
+    find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.lobby.search_find(search, &find, 0, on_find);
+}
+
+EOS_HLobbyDetails search_row(lobby_fixture& fx, EOS_HLobbySearch search, u32 index) {
+    EOS_LobbySearch_CopySearchResultByIndexOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    copy.LobbyIndex = index;
+    EOS_HLobbyDetails details = 0;
+    REQUIRE(fx.lobby.search_copy_result(search, &copy, &details) == EOS_EResult::EOS_Success);
+    return details;
+}
+
+session_attribute wire_text(const std::string& key, const std::string& value) {
+    session_attribute attribute;
+    attribute.key = key;
+    attribute.value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_STRING);
+    attribute.as_string = value;
+    return attribute;
+}
+
+void deliver_next(lobby_fault_transport& faults, message_type type, lobby_fixture& from,
+                  lobby_fixture& to) {
+    const lobby_fault_transport::ticket ticket = faults.next(
+        type, from.settings.product_user_id(), to.settings.product_user_id());
+    REQUIRE(ticket != 0);
+    REQUIRE(faults.deliver(ticket));
+}
+
+} // namespace
+
+TEST_CASE("an owner copies the longest lobby string value back whole") {
+    lobby_fixture fx;
+    const std::string lobby_id =
+        fx.host("long-value", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_HLobbyDetails kept = fx.details_for(lobby_id);
+    const std::string value = long_text(longest_value, 1);
+
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    REQUIRE(add_lobby_value(fx, modification, "rulebook", value) == EOS_EResult::EOS_Success);
+    commit_host_modification(fx, modification);
+
+    EOS_HLobbyDetails fresh = fx.details_for(lobby_id);
+    CHECK(value_by_key(fx, fresh, "rulebook") == value);
+    CHECK(value_by_index(fx, fresh, 0) == value);
+    CHECK(value_by_key(fx, kept, "rulebook") == value);
+    CHECK(value_by_index(fx, kept, 0) == value);
+    fx.lobby.details_release(fresh);
+    fx.lobby.details_release(kept);
+}
+
+TEST_CASE("a long lobby string value and its change reach a second member and a search") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string lobby_id = join_over_fault_transport(host, client, faults, "long-value");
+    EOS_HLobbyDetails kept = client.details_for(lobby_id);
+
+    for (unsigned change = 1; change <= 2; ++change) {
+        const std::string value = long_text(longest_value, change);
+        EOS_HLobbyModification modification = open_host_modification(host, lobby_id);
+        REQUIRE(add_lobby_value(host, modification, "rulebook", value) ==
+                EOS_EResult::EOS_Success);
+        commit_host_modification(host, modification);
+        deliver_next(faults, message_type::lobby_infos, host, client);
+        client.callbacks.tick();
+
+        EOS_HLobbyDetails fresh = client.details_for(lobby_id);
+        CHECK(value_by_key(client, fresh, "rulebook") == value);
+        CHECK(value_by_index(client, fresh, 0) == value);
+        CHECK(value_by_key(client, kept, "rulebook") == value);
+        client.lobby.details_release(fresh);
+
+        EOS_HLobbySearch search = open_search(client);
+        REQUIRE(search_for(client, search, "rulebook", value) == EOS_EResult::EOS_Success);
+        start_search(client, search);
+        deliver_next(faults, message_type::lobby_search, client, host);
+        deliver_next(faults, message_type::lobby_search_response, host, client);
+        client.callbacks.tick();
+        REQUIRE(client.lobby.search_result_count(search) == 1);
+        EOS_HLobbyDetails found = search_row(client, search, 0);
+        CHECK(value_by_key(client, found, "rulebook") == value);
+        CHECK(value_by_index(client, found, 0) == value);
+        client.lobby.details_release(found);
+        client.lobby.search_release(search);
+    }
+    client.lobby.details_release(kept);
+}
+
+TEST_CASE("a member's long string value reaches the owner and comes back") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string lobby_id = join_over_fault_transport(host, client, faults, "long-member");
+    const std::string value = long_text(longest_value, 3);
+
+    EOS_HLobbyModification modification = open_host_modification(client, lobby_id);
+    REQUIRE(add_member_value(client, modification, "loadout", value) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    client.lobby.update_lobby(&update, 0, on_update_lobby);
+    client.lobby.modification_release(modification);
+    deliver_next(faults, message_type::lobby_member_update, client, host);
+    deliver_next(faults, message_type::lobby_member_update_response, host, client);
+    client.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_Success);
+
+    EOS_HLobbyDetails at_host = host.details_for(lobby_id);
+    EOS_HLobbyDetails at_client = client.details_for(lobby_id);
+    CHECK(member_value(host, at_host, client.me(), "loadout") == value);
+    CHECK(member_value(client, at_client, client.me(), "loadout") == value);
+    host.lobby.details_release(at_host);
+    client.lobby.details_release(at_client);
+}
+
+TEST_CASE("a lobby string value is bounded in bytes at each call that takes one") {
+    lobby_fixture fx;
+    const std::string lobby_id =
+        fx.host("value-bound", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    EOS_HLobbySearch search = open_search(fx);
+    std::string two_byte_text;
+    for (std::size_t i = 0; i < longest_value / 2; ++i) {
+        two_byte_text += "\xc3\xa9";
+    }
+    const std::string fitting[] = {long_text(longest_value, 4), two_byte_text};
+    for (const std::string& value : fitting) {
+        CHECK(add_lobby_value(fx, modification, "k", value) == EOS_EResult::EOS_Success);
+        CHECK(add_member_value(fx, modification, "k", value) == EOS_EResult::EOS_Success);
+        CHECK(search_for(fx, search, "k", value) == EOS_EResult::EOS_Success);
+        const std::string longer = value + "x";
+        CHECK(add_lobby_value(fx, modification, "k", longer) ==
+              EOS_EResult::EOS_InvalidParameters);
+        CHECK(add_member_value(fx, modification, "k", longer) ==
+              EOS_EResult::EOS_InvalidParameters);
+        CHECK(search_for(fx, search, "k", longer) == EOS_EResult::EOS_InvalidParameters);
+    }
+    fx.lobby.search_release(search);
+    fx.lobby.modification_release(modification);
+}
+
+TEST_CASE("a lobby attribute key stays bounded at 64 characters") {
+    lobby_fixture fx;
+    const std::string lobby_id =
+        fx.host("key-bound", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    EOS_HLobbySearch search = open_search(fx);
+    const std::string longest_key(64, 'k');
+    CHECK(add_lobby_value(fx, modification, longest_key, "v") == EOS_EResult::EOS_Success);
+    CHECK(add_member_value(fx, modification, longest_key, "v") == EOS_EResult::EOS_Success);
+    CHECK(search_for(fx, search, longest_key, "v") == EOS_EResult::EOS_Success);
+    CHECK(add_lobby_value(fx, modification, longest_key + "k", "v") ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK(add_member_value(fx, modification, longest_key + "k", "v") ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK(search_for(fx, search, longest_key + "k", "v") ==
+          EOS_EResult::EOS_InvalidParameters);
+    fx.lobby.search_release(search);
+    fx.lobby.modification_release(modification);
+}
+
+TEST_CASE("a peer's lobby string values are held to the same bounds") {
+    lobby_fixture fx;
+    const std::string lobby_id(32, 'b');
+    const std::string owner_id(32, 'c');
+    const lobby_infos joined = seed_joined_lobby(fx, lobby_id, owner_id);
+    EOS_HLobbyDetails kept = fx.details_for(lobby_id);
+    const std::string value = long_text(longest_value, 5);
+
+    lobby_infos refused = joined;
+    refused.attributes.push_back(wire_text("rulebook", value + "x"));
+    inject_lobby_infos(fx, refused, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 0);
+
+    refused = joined;
+    refused.attributes.push_back(wire_text(std::string(65, 'k'), "v"));
+    inject_lobby_infos(fx, refused, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 0);
+
+    refused = joined;
+    refused.members[0].attributes.push_back(wire_text("loadout", value + "x"));
+    refused.attributes.push_back(wire_text("seen", "v"));
+    inject_lobby_infos(fx, refused, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 0);
+
+    refused = joined;
+    for (int i = 0; i < 16; ++i) {
+        refused.attributes.push_back(wire_text("a" + std::to_string(i), value));
+    }
+    lobby_infos accepted = refused;
+    refused.attributes.push_back(wire_text("one-more", "x"));
+    inject_lobby_infos(fx, refused, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 0);
+
+    for (int i = 0; i < 4; ++i) {
+        accepted.members[0].attributes.push_back(wire_text("m" + std::to_string(i), value));
+    }
+    refused = accepted;
+    refused.members[0].attributes.push_back(wire_text("one-more", "x"));
+    inject_lobby_infos(fx, refused, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 0);
+
+    inject_lobby_infos(fx, accepted, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 16);
+    CHECK(value_by_key(fx, kept, "a15") == value);
+    CHECK(member_value(fx, kept, id_registry::instance().get_product_user_id(owner_id), "m3") ==
+          value);
+    fx.lobby.details_release(kept);
+}
+
+TEST_CASE("a peer's search for a value over the bound gets no answer") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    join_over_fault_transport(host, client, faults, "search-bound");
+    lobby_search query;
+    query.search_id = "1";
+    query.max_results = 1;
+    search_parameter parameter;
+    parameter.attribute = wire_text("rulebook", long_text(longest_value + 1, 6));
+    query.parameters.push_back(parameter);
+    inject_message(host, message_type::lobby_search, client.settings.product_user_id(), query);
+    CHECK(faults.pending_count() == 0);
+    query.parameters[0].attribute.as_string.resize(longest_value);
+    inject_message(host, message_type::lobby_search, client.settings.product_user_id(), query);
+    CHECK(faults.pending_count() == 1);
+}
+
+TEST_CASE("a lobby's string values together stay inside what its owner may send") {
+    lobby_fixture fx;
+    const std::string lobby_id =
+        fx.host("lobby-sum", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    const std::string value = long_text(longest_value, 7);
+    EOS_HLobbyModification first = open_host_modification(fx, lobby_id);
+    EOS_HLobbyModification second = open_host_modification(fx, lobby_id);
+    for (int i = 0; i < 16; ++i) {
+        // Private values count as well: a later update may make them public.
+        REQUIRE(add_lobby_value(fx, first, "a" + std::to_string(i), value,
+                                i % 2 == 0 ? EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC
+                                           : EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE) ==
+                EOS_EResult::EOS_Success);
+    }
+    CHECK(add_lobby_value(fx, first, "one-more", "x") == EOS_EResult::EOS_LimitExceeded);
+    CHECK(add_lobby_value(fx, first, "a0", long_text(longest_value, 8)) ==
+          EOS_EResult::EOS_Success);
+    CHECK(add_lobby_value(fx, first, "a1", value) == EOS_EResult::EOS_Success);
+    CHECK(add_lobby_value(fx, second, "one-more", "x") == EOS_EResult::EOS_Success);
+    CHECK(commit_result(fx, first) == EOS_EResult::EOS_Success);
+    CHECK(commit_result(fx, second) == EOS_EResult::EOS_InvalidParameters);
+
+    EOS_HLobbyDetails details = fx.details_for(lobby_id);
+    CHECK(value_by_key(fx, details, "a0") == long_text(longest_value, 8));
+    CHECK(value_by_key(fx, details, "one-more") == "not copied");
+    fx.lobby.details_release(details);
+}
+
+TEST_CASE("a member's string values together stay inside that member's share") {
+    lobby_fixture fx;
+    const std::string lobby_id =
+        fx.host("member-sum", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    const std::string value = long_text(longest_value, 9);
+    EOS_HLobbyModification first = open_host_modification(fx, lobby_id);
+    EOS_HLobbyModification second = open_host_modification(fx, lobby_id);
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE(add_member_value(fx, first, "m" + std::to_string(i), value,
+                                 i % 2 == 0 ? EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC
+                                            : EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE) ==
+                EOS_EResult::EOS_Success);
+    }
+    CHECK(add_member_value(fx, first, "one-more", "x") == EOS_EResult::EOS_LimitExceeded);
+    CHECK(add_member_value(fx, first, "m0", long_text(longest_value, 10)) ==
+          EOS_EResult::EOS_Success);
+    CHECK(add_member_value(fx, first, "m1", value) == EOS_EResult::EOS_Success);
+    CHECK(add_member_value(fx, second, "one-more", "x") == EOS_EResult::EOS_Success);
+    CHECK(commit_result(fx, first) == EOS_EResult::EOS_Success);
+    CHECK(commit_result(fx, second) == EOS_EResult::EOS_InvalidParameters);
+}
+
+TEST_CASE("the largest full lobby still fits one frame") {
+    lobby_fixture fx;
+    const std::string lobby_id(60, 'b');
+    const std::string owner_id(32, 'c');
+    lobby_infos infos = seed_joined_lobby(fx, lobby_id, owner_id);
+    EOS_HLobbyDetails kept = fx.details_for(lobby_id);
+    infos.bucket_id = std::string(64, 'b');
+    infos.max_members = 64;
+    infos.available_slots = 0;
+    while (infos.members.size() < 64) {
+        lobby_member member;
+        member.user_id = std::string(30, 'd') + std::to_string(10 + infos.members.size());
+        infos.members.push_back(member);
+    }
+    for (int i = 0; i < 64; ++i) {
+        const std::string key = std::string(62, 'k') + std::to_string(10 + i);
+        infos.attributes.push_back(wire_text(key, std::string(2048, 'v')));
+        for (lobby_member& member : infos.members) {
+            member.attributes.push_back(wire_text(key, std::string(512, 'v')));
+        }
+    }
+    byte_writer writer;
+    serialize(writer, infos);
+    CHECK(writer.data().size() < max_message_size * 3 / 4);
+    inject_lobby_infos(fx, infos, owner_id);
+    CHECK(fx.lobby.details_attribute_count(kept) == 64);
+    fx.lobby.details_release(kept);
+}
+
+TEST_CASE("a search answer leaves out the rows that do not fit") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    make_known_peer(host, client.settings.product_user_id());
+    make_known_peer(client, host.settings.product_user_id());
+    REQUIRE(faults.attach(host));
+    REQUIRE(faults.attach(client));
+    const std::string value = long_text(longest_value, 11);
+    for (int i = 0; i < 40; ++i) {
+        const std::string lobby_id =
+            host.host("many-rows", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+        EOS_HLobbyModification modification = open_host_modification(host, lobby_id);
+        for (int k = 0; k < 16; ++k) {
+            REQUIRE(add_lobby_value(host, modification, "a" + std::to_string(k), value) ==
+                    EOS_EResult::EOS_Success);
+        }
+        commit_host_modification(host, modification);
+    }
+
+    EOS_HLobbySearch search = open_search(client);
+    REQUIRE(search_for(client, search, EOS_LOBBY_SEARCH_BUCKET_ID, "many-rows") ==
+            EOS_EResult::EOS_Success);
+    start_search(client, search);
+    deliver_next(faults, message_type::lobby_search, client, host);
+    const lobby_fault_transport::ticket answer =
+        faults.next(message_type::lobby_search_response, host.settings.product_user_id(),
+                    client.settings.product_user_id());
+    REQUIRE(answer != 0);
+    CHECK(faults.serialized(answer).size() < max_message_size * 3 / 4);
+    REQUIRE(faults.deliver(answer));
+    client.callbacks.tick();
+    const u32 rows = client.lobby.search_result_count(search);
+    CHECK(rows == 15);
+    for (u32 i = 0; i < rows; ++i) {
+        EOS_HLobbyDetails details = search_row(client, search, i);
+        CHECK(value_by_key(client, details, "a15") == value);
+        client.lobby.details_release(details);
+    }
+    client.lobby.search_release(search);
+}

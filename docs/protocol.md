@@ -198,7 +198,9 @@ backpressure.
 
 Every interface payload decoder requires exact end-of-input before it mutates state. Lobby wire
 collections additionally cap members, Lobby attributes, member attributes, and unique search keys at
-64, search results at 200, and strings at their vendored EOS limits.
+64, search results at 200, and identifiers and attribute keys at their vendored EOS limits. A string
+value holds at most 8,192 bytes, the string values of one Lobby 128 KiB and those of one member 32 KiB,
+so every Lobby snapshot fits one frame. A search answer stops at 2 MiB of rows.
 
 ## Hard resource and work bounds
 
