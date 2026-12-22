@@ -1188,6 +1188,38 @@ TEST_CASE("a datagram callback lease defers reentrant disconnect until callback 
     platform::net_shutdown();
 }
 
+TEST_CASE("a full list of broadcast addresses does not push out a configured seed") {
+    REQUIRE(platform::net_init());
+    net_config config;
+    config.discovery_port_first = 46080;
+    config.discovery_port_last = 46081;
+    const u32 unused_loopback = 0x7f000101u; // 127.0.1.1
+    for (u32 i = 0; i < 64; ++i) {
+        config.broadcast_addresses.push_back(unused_loopback + i);
+    }
+    config.peer_seed_addresses.push_back(platform::ip_loopback);
+
+    platform::socket seed;
+    REQUIRE(seed.open_udp());
+    REQUIRE(seed.bind(platform::endpoint(platform::ip_loopback, 46081)));
+
+    identity profile;
+    test::seed_profile(profile, 0xdb);
+    message_router router;
+    router.set_identity(profile, "test-game", "", "");
+    router.set_config(config);
+    REQUIRE(router.start());
+    router.cb_run_frame();
+
+    const platform::native_socket handle = seed.native();
+    bool heard = false;
+    platform::poll_readable(&handle, 1, 1000, &heard);
+    CHECK(heard);
+
+    router.stop();
+    platform::net_shutdown();
+}
+
 TEST_CASE("router startup traces the exact discovery and TCP mesh ports") {
     REQUIRE(platform::net_init());
     const std::string dir = std::string(EOSR_TEST_PROFILE_DIR) + "/router-startup-trace";
