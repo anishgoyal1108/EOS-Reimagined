@@ -9,6 +9,7 @@
 #include "core/runtime.h"
 #include "core/settings.h"
 #include "core/tracer.h"
+#include "core/ui_event_store.h"
 #include "interfaces/connect.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -31,9 +32,14 @@ const callback_type_id cb_notification = 10;
 const callback_type_id cb_notify_update = 11;
 const callback_type_id cb_notify_member_update = 12;
 const callback_type_id cb_notify_member_status = 13;
+const callback_type_id cb_notify_join_accepted = 14;
 
 const std::chrono::milliseconds search_timeout(5000);
 const std::chrono::milliseconds join_timeout(5000);
+
+// How many ticks a companion-accepted join waits for the target peer to answer before it is dropped.
+// Generous enough to cross the mesh yet bounded, so an unanswered accept never lingers.
+const int accept_tick_budget = 1000;
 
 const char* const key_bucket = EOS_LOBBY_SEARCH_BUCKET_ID;
 const char* const key_min_members = EOS_LOBBY_SEARCH_MINCURRENTMEMBERS;
@@ -258,9 +264,9 @@ void fill_details_info(details_info_holder& holder, const lobby_infos& infos) {
 } // namespace
 
 sdk_lobby::sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,
-                     sdk_connect& connect)
+                     sdk_connect& connect, ui_event_store& ui_events)
     : settings_(settings), callbacks_(callbacks), network_(network), connect_(connect),
-      next_search_id_(1), registered_(false) {}
+      ui_events_(ui_events), next_search_id_(1), registered_(false) {}
 
 sdk_lobby::~sdk_lobby() {
     emu_deinit();
@@ -306,6 +312,8 @@ void sdk_lobby::emu_deinit() {
     details_.clear();
     pending_finds_.clear();
     pending_joins_.clear();
+    pending_accepts_.clear();
+    pending_fires_.clear();
     registered_ = false;
 }
 
@@ -1242,6 +1250,85 @@ EOS_EResult sdk_lobby::copy_lobby_details_handle(
     return EOS_EResult::EOS_Success;
 }
 
+// --- Companion join path ---
+
+EOS_NotificationId sdk_lobby::add_notify_join_lobby_accepted(
+    void* client_data, EOS_Lobby_OnJoinLobbyAcceptedCallback delegate) {
+    if (delegate == 0) {
+        return EOS_INVALID_NOTIFICATIONID;
+    }
+    std::unique_ptr<frame_result> result(new frame_result());
+    void* payload = result->create_callback(cb_notify_join_accepted,
+                                            sizeof(EOS_Lobby_JoinLobbyAcceptedCallbackInfo),
+                                            reinterpret_cast<completion_delegate>(delegate));
+    EOS_Lobby_JoinLobbyAcceptedCallbackInfo* info =
+        static_cast<EOS_Lobby_JoinLobbyAcceptedCallbackInfo*>(payload);
+    info->ClientData = client_data;
+    info->LocalUserId = 0;
+    info->UiEventId = 0;
+    return callbacks_.add_notification(this, std::move(result), "JoinLobbyAccepted");
+}
+
+void sdk_lobby::fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
+    std::vector<EOS_NotificationId> ids = callbacks_.notification_ids(this, cb_notify_join_accepted);
+    for (std::size_t n = 0; n < ids.size(); n++) {
+        frame_result* note = callbacks_.find_notification(this, ids[n]);
+        if (note == 0) {
+            continue;
+        }
+        EOS_Lobby_JoinLobbyAcceptedCallbackInfo* info =
+            note->get_callback<EOS_Lobby_JoinLobbyAcceptedCallbackInfo>();
+        info->LocalUserId = local_user;
+        info->UiEventId = ui_event;
+        note->fire();
+    }
+}
+
+EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
+    const EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions* options, EOS_HLobbyDetails* out) {
+    if (out == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    *out = 0;
+    if (options == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    const ui_event_store::entry* event = ui_events_.find(options->UiEventId);
+    if (event == 0) {
+        return EOS_EResult::EOS_NotFound;
+    }
+    // A snapshot handle, exactly like search_copy_result: the details follow the immutable snapshot
+    // the event was accepted against, and a later JoinLobby with it meets the host over the mesh.
+    std::unique_ptr<details_object> copy(new details_object());
+    copy->infos = event->infos;
+    *out = reinterpret_cast<EOS_HLobbyDetails>(details_.add(std::move(copy)));
+    return EOS_EResult::EOS_Success;
+}
+
+void sdk_lobby::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user) {
+    if (target_peer == 0 || local_user == 0) {
+        return;
+    }
+    pending_accept pending;
+    pending.target_peer = target_peer->id_str;
+    pending.local_user = local_user->id_str;
+    char id[32];
+    std::snprintf(id, sizeof(id), "%llu", static_cast<unsigned long long>(next_search_id_++));
+    pending.search_id = id;
+    pending.ticks_left = accept_tick_budget;
+    pending_accepts_.push_back(pending);
+
+    // A by-user search aimed at exactly that peer: it reaches only the host, and its answer is
+    // filtered to lobbies the host actually owns -- the same authority check search_find uses.
+    lobby_search query;
+    query.search_id = pending.search_id;
+    query.target_user_id = pending.target_peer;
+    query.max_results = 1;
+    byte_writer writer;
+    serialize(writer, query);
+    send_to(pending.target_peer, message_type::lobby_search, writer);
+}
+
 EOS_EResult sdk_lobby::get_rtc_room_name(const EOS_Lobby_GetRTCRoomNameOptions* options,
                                          char* out_buffer, u32* inout_buffer_length) const {
     if (inout_buffer_length == 0) {
@@ -1783,6 +1870,36 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
                 }
             }
         }
+        // A companion-accepted join resolves through the same responses: the peer we targeted has
+        // answered with the lobby it hosts, so mint the UI event and schedule the notification.
+        for (std::size_t a = 0; a < pending_accepts_.size();) {
+            if (pending_accepts_[a].search_id != answer.search_id ||
+                pending_accepts_[a].target_peer != message.source_id) {
+                ++a;
+                continue;
+            }
+            const lobby_infos* found = 0;
+            for (std::size_t l = 0; l < answer.lobbies.size(); l++) {
+                // Only a lobby the responder actually hosts is a real target; a result naming another
+                // owner would redirect the join to an unrelated peer.
+                if (answer.lobbies[l].owner_id == message.source_id) {
+                    found = &answer.lobbies[l];
+                    break;
+                }
+            }
+            if (found == 0) {
+                ++a; // keep waiting until the tick budget runs out
+                continue;
+            }
+            EOS_ProductUserId local =
+                id_registry::instance().get_product_user_id(pending_accepts_[a].local_user);
+            const EOS_UI_EventId event = ui_events_.mint(local, *found);
+            pending_fire fire;
+            fire.local_user = pending_accepts_[a].local_user;
+            fire.ui_event = event;
+            pending_fires_.push_back(fire);
+            pending_accepts_.erase(pending_accepts_.begin() + a);
+        }
         return true;
     }
 
@@ -1987,6 +2104,26 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
 // --- i_run_callback ---
 
 bool sdk_lobby::cb_run_frame() {
+    // Age out targeted resolves the peer never answered. The companion learns of the failure by the
+    // join simply never producing a callback.
+    for (std::size_t a = 0; a < pending_accepts_.size();) {
+        if (--pending_accepts_[a].ticks_left <= 0) {
+            pending_accepts_.erase(pending_accepts_.begin() + a);
+        } else {
+            ++a;
+        }
+    }
+    // Deliver any minted join-accepted events on the tick, matching how the UI interface re-fires a
+    // stored notification from its own frame rather than from inside network dispatch.
+    if (!pending_fires_.empty()) {
+        std::vector<pending_fire> fires;
+        fires.swap(pending_fires_);
+        for (std::size_t i = 0; i < fires.size(); i++) {
+            EOS_ProductUserId local =
+                id_registry::instance().get_product_user_id(fires[i].local_user);
+            fire_join_lobby_accepted(local, fires[i].ui_event);
+        }
+    }
     return true;
 }
 

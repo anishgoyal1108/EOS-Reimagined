@@ -132,6 +132,7 @@ add_library(eosr_core STATIC
     src/core/stub_completion.cpp
     src/core/ui_event_store.cpp
     src/control/control_protocol.cpp
+    src/control/control_broker.cpp
     src/interfaces/connect.cpp
     src/interfaces/auth.cpp
     src/interfaces/p2p.cpp

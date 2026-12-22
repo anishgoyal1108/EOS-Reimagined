@@ -5,6 +5,7 @@
 #include "core/callback_manager.h"
 #include "core/frame_result.h"
 #include "core/settings.h"
+#include "core/ui_event_store.h"
 
 namespace eosr {
 
@@ -93,9 +94,10 @@ bool sdk_ui::button_combination_valid(EOS_UI_EInputStateButtonFlags combination)
     return (value & toggle_core_buttons) != 0;
 }
 
-sdk_ui::sdk_ui(sdk_settings& settings, callback_manager& callbacks)
+sdk_ui::sdk_ui(sdk_settings& settings, callback_manager& callbacks, ui_event_store& ui_events)
     : settings_(settings),
       callbacks_(callbacks),
+      ui_events_(ui_events),
       notification_location_(EOS_UI_ENotificationLocation::EOS_UNL_BottomRight),
       toggle_friends_key_(static_cast<EOS_UI_EKeyCombination>(default_toggle_key)),
       toggle_friends_button_(EOS_UI_EInputStateButtonFlags::EOS_UISBF_None),
@@ -314,14 +316,17 @@ EOS_EResult sdk_ui::set_display_preference(const EOS_UI_SetDisplayPreferenceOpti
     return EOS_EResult::EOS_Success;
 }
 
-// A UI event is minted when a player accepts a join from the overlay. Nothing produces one yet, so
-// no id a game hands us is one we issued. The external companion is what will start issuing them --
-// see wiki/developers/internals/companion-client.qmd -- and this is the call that will consume them.
+// A UI event is minted when a player accepts a join through the local control broker. The game
+// resolves it with Copy*ByUiEventId, attempts the join, and reports the outcome here. Acknowledging
+// consumes the event -- an id we never issued, or a second acknowledge of one already consumed, finds
+// nothing and is EOS_NotFound. See wiki/developers/internals/companion-client.qmd.
 EOS_EResult sdk_ui::acknowledge_event_id(const EOS_UI_AcknowledgeEventIdOptions* options) {
     if (options == 0 || !version_ok(options->ApiVersion, EOS_UI_ACKNOWLEDGEEVENTID_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    return EOS_EResult::EOS_NotFound;
+    return ui_events_.acknowledge(options->UiEventId, options->Result)
+               ? EOS_EResult::EOS_Success
+               : EOS_EResult::EOS_NotFound;
 }
 
 // These two are console integration points: the game routes its gamepad input and its frame through

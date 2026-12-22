@@ -14,11 +14,12 @@ sdk_platform::sdk_platform()
       p2p_(settings_, cb_manager_, network_),
       sessions_(settings_, cb_manager_, network_, connect_),
       presence_(settings_, cb_manager_, network_),
-      lobby_(settings_, cb_manager_, network_, connect_),
-      ui_(settings_, cb_manager_),
+      lobby_(settings_, cb_manager_, network_, connect_, ui_events_),
+      ui_(settings_, cb_manager_, ui_events_),
       integrated_platform_(cb_manager_),
       friends_(settings_, cb_manager_, network_),
       userinfo_(settings_, cb_manager_, network_, connect_),
+      broker_(settings_, network_, connect_, lobby_, ui_events_),
       have_run_config_(false),
       // A game that never says otherwise is in the foreground with a working network, which is the
       // only state an emulator running beside it could be in.
@@ -120,6 +121,12 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
     integrated_platform_.emu_init();
     friends_.emu_init();
     userinfo_.emu_init();
+    // Bring up the loopback control channel so a local companion can drive the join path. A failure
+    // to bind (every port in the range taken, say) is not fatal: the game runs, just without the
+    // companion surface, exactly as it does when the peer network is unavailable.
+    if (!broker_.start()) {
+        log_warn("platform: control channel unavailable; running without the companion surface");
+    }
     created_ = true;
     log_info("platform created for product '" + settings_.product_id() + "'");
     return true;
@@ -142,6 +149,10 @@ void sdk_platform::release() {
     integrated_platform_.emu_deinit();
     friends_.emu_deinit();
     userinfo_.emu_deinit();
+    // Tear the control channel down and release every pending UI event, so a platform created after
+    // this one never inherits a bound port, a live companion connection, or a stale event snapshot.
+    broker_.stop();
+    ui_events_.clear();
     network_.stop();
     cb_manager_.clear();
     platform::net_shutdown();
@@ -157,6 +168,10 @@ void sdk_platform::tick() {
     // callback, then run housekeeping frames and deliver every matured game callback. The
     // precise frame/network interleave is revisited when the RX path lands.
     network_.cb_run_frame();
+    // Poll the control channel here, between the network frame and callback delivery: a peer
+    // discovered this frame is joinable, and a join accepted now mints its notification in time for
+    // cb_manager_.tick() to land it on this same tick.
+    broker_.poll();
     cb_manager_.tick();
 }
 

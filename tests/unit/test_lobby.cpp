@@ -9,6 +9,7 @@
 #include "common/ids.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
+#include "core/ui_event_store.h"
 #include "interfaces/connect.h"
 #include "interfaces/lobby.h"
 #include "net/message_router.h"
@@ -61,9 +62,12 @@ struct lobby_fixture {
     callback_manager callbacks;
     message_router network;
     sdk_connect connect;
+    ui_event_store events;
     sdk_lobby lobby;
 
-    lobby_fixture() : connect(settings, callbacks, network), lobby(settings, callbacks, network, connect) {
+    lobby_fixture()
+        : connect(settings, callbacks, network),
+          lobby(settings, callbacks, network, connect, events) {
         lobby.emu_init();
         g_create_result = EOS_EResult::EOS_UnexpectedError;
         g_simple_result = EOS_EResult::EOS_UnexpectedError;

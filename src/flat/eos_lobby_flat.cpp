@@ -364,9 +364,10 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbySearch_SetTargetUserId(EOS_HLobbySearch H
 
 EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Lobby_AddNotifyJoinLobbyAccepted(EOS_HLobby Handle, const EOS_Lobby_AddNotifyJoinLobbyAcceptedOptions* Options, void* ClientData, const EOS_Lobby_OnJoinLobbyAcceptedCallback NotificationFn) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), __func__, api_version(Options), eosr::call_mode::sync);
-    const EOS_NotificationId result = stub_notify(
-        Handle, ClientData, NotificationFn, sizeof(EOS_Lobby_JoinLobbyAcceptedCallbackInfo),
-        "JoinLobbyAccepted");
+    eosr::sdk_lobby* lobby = checked_lobby(Handle);
+    const EOS_NotificationId result = (lobby != 0)
+        ? lobby->add_notify_join_lobby_accepted(ClientData, NotificationFn)
+        : EOS_INVALID_NOTIFICATIONID;
     return eosr::traced_notification(eosr_trace, result);
 }
 
@@ -476,12 +477,17 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandleByInviteId(EOS_HLo
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandleByUiEventId(EOS_HLobby Handle, const EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions* Options, EOS_HLobbyDetails* OutLobbyDetailsHandle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), __func__, api_version(Options), eosr::call_mode::sync);
+    eosr::tracer& trace = eosr::global_tracer();
+    eosr::trace_scope eosr_trace(trace, __func__, api_version(Options), eosr::call_mode::sync);
+    eosr::sdk_lobby* lobby = checked_lobby(Handle);
     if (OutLobbyDetailsHandle != 0) { *OutLobbyDetailsHandle = 0; }
-    const EOS_EResult result =
-        (checked_lobby(Handle) != 0 && Options != 0 && OutLobbyDetailsHandle != 0)
-            ? EOS_EResult::EOS_NotFound : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_result(eosr_trace, result);
+    if (lobby == 0) {
+        return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
+    }
+    const EOS_EResult result = lobby->copy_lobby_details_by_ui_event(Options, OutLobbyDetailsHandle);
+    return traced_out_result(eosr_trace, trace, result,
+                             OutLobbyDetailsHandle != 0 ? *OutLobbyDetailsHandle : 0,
+                             eosr::field_id::lobby, eosr::label_kind::lobby);
 }
 
 EOS_DECLARE_FUNC(void) EOS_Lobby_CreateLobby(EOS_HLobby Handle, const EOS_Lobby_CreateLobbyOptions* Options, void* ClientData, const EOS_Lobby_OnCreateLobbyCallback CompletionDelegate) {

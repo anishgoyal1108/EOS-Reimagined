@@ -24,6 +24,7 @@ class sdk_settings;
 class callback_manager;
 class message_router;
 class sdk_connect;
+class ui_event_store;
 
 // The Lobby interface: persistent, owner-run groups a player joins and stays in, with a member list
 // and per-member attributes. Structurally the Sessions interface plus members and an owner who has
@@ -33,7 +34,7 @@ class sdk_connect;
 class sdk_lobby : public i_run_callback, public i_run_network {
 public:
     sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,
-              sdk_connect& connect);
+              sdk_connect& connect, ui_event_store& ui_events);
     ~sdk_lobby();
 
     sdk_lobby(const sdk_lobby&) = delete;
@@ -75,7 +76,23 @@ public:
         void* client_data, EOS_Lobby_OnLobbyMemberUpdateReceivedCallback delegate);
     EOS_NotificationId add_notify_lobby_member_status_received(
         void* client_data, EOS_Lobby_OnLobbyMemberStatusReceivedCallback delegate);
+    // Promoted out of the generic stub: the join-accepted notification actually fires now, driven by
+    // the local control broker. A dedicated callback type id keeps it distinguishable from the other
+    // registrations so fire_join_lobby_accepted can find exactly these payloads.
+    EOS_NotificationId add_notify_join_lobby_accepted(
+        void* client_data, EOS_Lobby_OnJoinLobbyAcceptedCallback delegate);
     void remove_notify(EOS_NotificationId id);
+
+    // --- Companion join path (wiki/developers/internals/companion-client.qmd) ---
+    // Resolve a details handle for an accepted UI event from its immutable lobby snapshot, exactly as
+    // a search result would -- so the game's own EOS_Lobby_JoinLobby completes the join over the mesh.
+    EOS_EResult copy_lobby_details_by_ui_event(
+        const EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions* options, EOS_HLobbyDetails* out);
+    // Overwrite each live join-accepted notification's payload with this user and event, then fire it.
+    void fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
+    // Start a targeted resolve of a peer's hosted lobby for a companion-accepted join. When the peer
+    // answers, mint the UI event and schedule the join-accepted notification; drop quietly on timeout.
+    void begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user);
 
     // Register a notification that never fires (invites, RTC, overlay -- deferred), so a game that
     // subscribes still gets a valid id and does not break.
@@ -217,6 +234,7 @@ private:
     callback_manager& callbacks_;
     message_router& network_;
     sdk_connect& connect_;
+    ui_event_store& ui_events_;
 
     std::map<std::string, lobby> lobbies_;
 
@@ -230,6 +248,23 @@ private:
         std::chrono::steady_clock::time_point deadline;
     };
     std::map<frame_result*, pending_join> pending_joins_;
+
+    // A companion-accepted join awaiting the target peer's hosted-lobby answer. Bounded by a tick
+    // budget so a peer that never answers is dropped rather than pending forever.
+    struct pending_accept {
+        std::string target_peer;
+        std::string local_user;
+        std::string search_id;
+        int ticks_left;
+    };
+    std::vector<pending_accept> pending_accepts_;
+    // A minted UI event whose join-accepted notification is fired on the next frame, so the game
+    // callback lands on the tick rather than inside network dispatch.
+    struct pending_fire {
+        std::string local_user;
+        EOS_UI_EventId ui_event;
+    };
+    std::vector<pending_fire> pending_fires_;
 
     u64 next_search_id_;
     bool registered_;

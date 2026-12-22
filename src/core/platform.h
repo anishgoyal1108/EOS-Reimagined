@@ -3,9 +3,11 @@
 
 #include "eos_types.h"
 
+#include "control/control_broker.h"
 #include "core/callback_manager.h"
 #include "core/config.h"
 #include "core/settings.h"
+#include "core/ui_event_store.h"
 #include "interfaces/auth.h"
 #include "interfaces/connect.h"
 #include "interfaces/friends.h"
@@ -119,6 +121,9 @@ private:
     sdk_settings settings_;
     callback_manager cb_manager_;
     message_router network_;
+    // The process-unique store of accepted UI join events, shared with Lobby (mints/reads snapshots),
+    // UI (consumes on acknowledge), and the control broker. Declared before those so they bind to it.
+    ui_event_store ui_events_;
     // Implemented interfaces are real objects; the rest are placeholders until promoted. These
     // are declared after their dependencies so they construct with valid references to them.
     sdk_connect connect_;
@@ -133,6 +138,9 @@ private:
     // peer's name through Connect's roster.
     sdk_friends friends_;
     sdk_userinfo userinfo_;
+    // The SDK side of the local control channel. Declared after every object it references so it
+    // constructs with valid references; polled from tick(), started in create(), stopped in release().
+    control_broker broker_;
     stub_interface interfaces_[if_count];
     resolved_config run_config_;
     bool have_run_config_;

@@ -7,6 +7,7 @@
 #include "common/ids.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
+#include "core/ui_event_store.h"
 #include "interfaces/ui.h"
 
 using namespace eosr;
@@ -69,9 +70,10 @@ void EOS_CALL on_memory_monitor(const EOS_UI_MemoryMonitorCallbackInfo* info) {
 struct ui_fixture {
     sdk_settings settings;
     callback_manager callbacks;
+    ui_event_store events;
     sdk_ui ui;
 
-    ui_fixture() : ui(settings, callbacks) {
+    ui_fixture() : ui(settings, callbacks, events) {
         ui.emu_init();
         reset_captures();
     }

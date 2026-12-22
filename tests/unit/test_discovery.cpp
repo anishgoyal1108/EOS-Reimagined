@@ -14,6 +14,7 @@
 #include "core/callback_manager.h"
 #include "core/i_run_network.h"
 #include "core/settings.h"
+#include "core/ui_event_store.h"
 #include "interfaces/connect.h"
 #include "interfaces/friends.h"
 #include "interfaces/p2p.h"
@@ -1375,8 +1376,10 @@ TEST_CASE("one instance opens a lobby and another finds it and joins") {
     message_router guest_net;
     sdk_connect host_connect(host_settings, host_cb, host_net);
     sdk_connect guest_connect(guest_settings, guest_cb, guest_net);
-    sdk_lobby host(host_settings, host_cb, host_net, host_connect);
-    sdk_lobby guest(guest_settings, guest_cb, guest_net, guest_connect);
+    ui_event_store host_events;
+    ui_event_store guest_events;
+    sdk_lobby host(host_settings, host_cb, host_net, host_connect, host_events);
+    sdk_lobby guest(guest_settings, guest_cb, guest_net, guest_connect, guest_events);
     host_connect.emu_init();
     guest_connect.emu_init();
     host.emu_init();
@@ -1536,7 +1539,8 @@ TEST_CASE("an awaited lobby search peer cannot return a lobby owned by somebody 
     message_router search_router;
     message_router responder_router;
     sdk_connect connect(search_settings, callbacks, search_router);
-    sdk_lobby lobby(search_settings, callbacks, search_router, connect);
+    ui_event_store events;
+    sdk_lobby lobby(search_settings, callbacks, search_router, connect, events);
     connect.emu_init();
     lobby.emu_init();
 

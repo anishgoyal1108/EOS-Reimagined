@@ -14,6 +14,7 @@ namespace eosr {
 
 class sdk_settings;
 class callback_manager;
+class ui_event_store;
 
 // The UI interface: Epic's social overlay.
 //
@@ -35,7 +36,7 @@ class callback_manager;
 // Spec: EOSSDK_UI (wiki/developers/internals/integratedplatform-ui-overlay.qmd), wiki/developers/internals/companion-client.qmd
 class sdk_ui : public i_run_callback {
 public:
-    sdk_ui(sdk_settings& settings, callback_manager& callbacks);
+    sdk_ui(sdk_settings& settings, callback_manager& callbacks, ui_event_store& ui_events);
     ~sdk_ui();
 
     sdk_ui(const sdk_ui&) = delete;
@@ -111,6 +112,7 @@ private:
 
     sdk_settings& settings_;
     callback_manager& callbacks_;
+    ui_event_store& ui_events_;
 
     EOS_UI_ENotificationLocation notification_location_;
     EOS_UI_EKeyCombination toggle_friends_key_;
