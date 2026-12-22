@@ -247,9 +247,10 @@ set_tests_properties(integration_abi_join PROPERTIES TIMEOUT 120)
 # A RoR2-shaped Lobby probe: two standalone processes load only the public C ABI and drive the
 # complete create/search/details/join/roster/notification/leave/destroy lifecycle. Each CTest run
 # contains ten fresh process pairs so the required consecutive-run evidence is reproducible.
-if(WIN32 AND Python3_Interpreter_FOUND)
+if(NOT APPLE AND Python3_Interpreter_FOUND)
     add_executable(lobby_node e2e/lobby_node.cpp)
     target_include_directories(lobby_node PRIVATE ${CMAKE_SOURCE_DIR}/include/eos)
+    target_link_libraries(lobby_node PRIVATE ${CMAKE_DL_LIBS})
     add_dependencies(lobby_node eos_shared)
     set_target_properties(lobby_node PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 
