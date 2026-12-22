@@ -12,6 +12,7 @@
 
 #include "manager/configuration_model.h"
 #include "manager/install_transaction.h"
+#include "manager/manager_session.h"
 #include "manager/manager_state.h"
 #include "manager/release_catalog.h"
 #include "manager/run_service.h"
@@ -25,6 +26,7 @@
 class Fl_Box;
 class Fl_Browser;
 class Fl_Button;
+class Fl_Check_Button;
 class Fl_Group;
 class Fl_Hold_Browser;
 class Fl_Input;
@@ -78,6 +80,7 @@ private:
     void build_instances_view(int x, int y, int w, int h);
     void build_runs_view(int x, int y, int w, int h);
     void build_health_view(int x, int y, int w, int h);
+    void build_session_view(int x, int y, int w, int h);
     bool initialize_storage();
     void load_state();
     void load_release_catalog();
@@ -143,6 +146,13 @@ private:
     void open_run_folder();
     void copy_health_report();
 
+    void start_session();
+    void leave_session();
+    void share_my_log();
+    void open_received_logs();
+    void refresh_session_roster();
+    void session_tick();
+
     bool load_instance_configuration(const managed_instance& instance,
                                      manager_configuration& configuration,
                                      std::string& bytes, bool& malformed,
@@ -158,6 +168,7 @@ private:
     void poll_launch_watch();
     void dispatch_steam_launch();
     static void launch_watch_cb(void* self);
+    static void session_tick_cb(void* self);
 
     static void games_select_cb(Fl_Widget*, void* self);
     static void instances_select_cb(Fl_Widget*, void* self);
@@ -182,6 +193,10 @@ private:
     static void health_refresh_cb(Fl_Widget*, void* self);
     static void health_copy_cb(Fl_Widget*, void* self);
     static void health_open_cb(Fl_Widget*, void* self);
+    static void session_start_cb(Fl_Widget*, void* self);
+    static void session_leave_cb(Fl_Widget*, void* self);
+    static void session_share_cb(Fl_Widget*, void* self);
+    static void session_received_cb(Fl_Widget*, void* self);
     static void wizard_back_cb(Fl_Widget*, void* self);
     static void wizard_next_cb(Fl_Widget*, void* self);
     static void wizard_cancel_cb(Fl_Widget*, void* self);
@@ -237,6 +252,14 @@ private:
     Fl_Text_Display* health_detail_;
     Fl_Text_Buffer* health_detail_buffer_;
     Fl_Box* status_;
+
+    manager_session session_;
+    Fl_Hold_Browser* session_roster_;
+    Fl_Button* session_start_button_;
+    Fl_Button* session_leave_button_;
+    Fl_Button* session_share_button_;
+    Fl_Check_Button* session_sharing_toggle_;
+    Fl_Box* session_info_;
 
     std::size_t selected_game_;
     std::size_t selected_instance_;
