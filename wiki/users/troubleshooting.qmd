@@ -55,7 +55,10 @@ Work down the list; each item catches real cases:
    wire version — a different game, a different game *version* with different IDs, or a player
    still on Epic's DLL simply cannot complete a handshake.
 4. **Same discovery range?** If anyone overrode [`discovery_ports`](configuration.qmd), everyone
-   must use the identical range. Peer seeds use this range too; there is no separate seed port.
+   must use the identical range. Peer seeds without a port use this range too. A seed with a port
+   dials that player's `mesh_port` instead: check in their trace that `mesh_listen` shows that port
+   and not `configured_port_taken`, and that ours does not end in `own_identity`, which means the
+   address is this machine or a copy of our profile.
 5. **`enable_lan` still true?** `enable_lan: false` (or `EOSR_ENABLE_LAN=0`) runs the platform
    with no peer network at all — deliberately invisible.
 6. **Port range full?** Ten instances per machine per range; the eleventh finds no free

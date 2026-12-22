@@ -90,7 +90,8 @@ file cannot set.
 | Max file bytes | `trace_max_bytes` | `EOSR_TRACE_MAX_BYTES` | `67108864` (64 MiB) | Per-file cap before rotation. Minimum `65536` (64 KiB) so one full record plus the rotate record always fits; a smaller value is clamped up with a diagnostic. Maximum `1073741824` (1 GiB). |
 | Max rotated files | `trace_max_rotated_files` | `EOSR_TRACE_MAX_ROTATED` | `8` | Rotated `trace.N.jsonl` files kept, **not** counting the live `trace.jsonl`; total on disk is this + 1. Range 0–64; `0` keeps only the live file (rotation discards the previous one). |
 | Discovery ports | `discovery_ports` | `EOSR_DISCOVERY_PORTS` | existing default range | `[first, last]` in JSON; `"first-last"` in env. |
-| Peer seeds | `peer_seeds` | `EOSR_PEER_SEEDS` | `[]` | Up to 16 unicast IPv4 literals; JSON string array or comma-separated env. Uses the resolved discovery-port range. |
+| Mesh port | `mesh_port` | `EOSR_MESH_PORT` | `0` | TCP port of the mesh listener, 0–65535; `0` takes any free one. A taken port moves to one of the next 15, then to any free one. |
+| Peer seeds | `peer_seeds` | `EOSR_PEER_SEEDS` | `[]` | Up to 16 unicast IPv4 literals, each with an optional `:port`; JSON string array or comma-separated env. Without a port the resolved discovery-port range is used; with one, that mesh port is dialed directly. |
 | Instance label | `instance_label` | `EOSR_INSTANCE_LABEL` | `""` (unset) | Optional human label, metadata only; a bounded path-safe slug (see below). Never required to open the trace. |
 | Locale | `locale` (alias `language`) | `EOSR_LOCALE` | `"en"` | ISO-639 tag, optionally with a region (`en`, `pt-BR`). Reported through `EOS_UserInfo`. A locale the game sets itself via `EOS_Platform_Options` wins. |
 | Log level | `log_level` | `EOSR_LOG_LEVEL` | `"off"` | `off`/`fatal`/`err`/`warn`/`info`/`debug`/`trace` — the ordinary EOS logger's threshold. Distinct from `trace_level`, which drives the trace sink. |
@@ -127,7 +128,7 @@ The display name is also accepted under the key **`username`**, and the locale u
 - **Discovery ports** — `first` and `last` nonzero, `first <= last`, and the span bounded (≤ 64 ports),
   so a typo cannot open thousands of sockets.
 - **Peer seeds** — at most 16 unique unicast IPv4 literals. Resolution is atomic per layer and
-  rejects hostnames, embedded ports, multicast/unspecified addresses, and leading-zero forms.
+  rejects hostnames, bad ports, multicast/unspecified addresses, and leading-zero forms.
 
 ### Ecosystem parity, and the one option we cannot honour
 
@@ -195,6 +196,7 @@ it could not be opened.
     "enable_overlay": false,
     "unlock_dlcs": false,
     "discovery_ports": [45700, 45703],
+    "mesh_port": 0,
     "peer_seed_count": 2,
     "sources": {
       "display_name": "file",
@@ -205,6 +207,7 @@ it could not be opened.
       "trace_max_bytes": "default",
       "trace_max_rotated_files": "default",
       "discovery_ports": "file",
+      "mesh_port": "default",
       "peer_seeds": "file",
       "instance_label": "file",
       "enable_lan": "default",

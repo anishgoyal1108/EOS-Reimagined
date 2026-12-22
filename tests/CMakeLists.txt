@@ -34,6 +34,7 @@ add_executable(unit_tests
     unit/test_connect.cpp
     unit/test_auth.cpp
     unit/test_p2p.cpp
+    unit/test_direct_dial.cpp
     unit/test_discovery.cpp
     unit/test_sessions.cpp
     unit/test_presence.cpp
@@ -215,6 +216,17 @@ add_test(
         -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_mesh_probe.cmake
 )
 set_tests_properties(integration_abi_mesh PROPERTIES TIMEOUT 60)
+add_test(
+    NAME integration_abi_mesh_direct
+    COMMAND ${CMAKE_COMMAND}
+        "-DWORKER=$<TARGET_FILE:abi_mesh_probe>"
+        "-DLIBRARY=$<TARGET_FILE:eos_shared>"
+        "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-mesh-direct-probe"
+        "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
+        -DDIRECT=ON
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_mesh_probe.cmake
+)
+set_tests_properties(integration_abi_mesh_direct PROPERTIES TIMEOUT 60)
 
 # The companion join path end to end: two instances mesh, one hosts a lobby, and this process drives
 # the joiner's loopback control channel to fire JoinLobbyAccepted, copy the handle, join, and ack. It

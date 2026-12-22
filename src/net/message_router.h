@@ -31,6 +31,10 @@ struct net_config {
     std::vector<u32> broadcast_addresses;
     // Optional unicast bootstrap addresses. They use the same discovery-port range as broadcasts.
     std::vector<u32> peer_seed_addresses;
+    // Mesh addresses to dial without any discovery.
+    std::vector<platform::endpoint> direct_peers;
+    // The TCP port of our mesh listener; 0 takes any free one.
+    u16 mesh_port;
 
     net_config();
 };
@@ -204,6 +208,10 @@ private:
         // the last word. If it derives a different id, the advertisement was not telling the truth
         // about who lives at that address, and we want no part of the connection.
         std::string expected_id;
+        // The id the far end's key derives, once the handshake has proved it.
+        std::string proved_id;
+        // Dialed from the configured addresses, so nobody promised an id.
+        bool direct = false;
         // The far end of this connection. Once the handshake authenticates it, this is the address
         // its datagrams may be sent to -- nobody without the key could have been on the other end.
         platform::endpoint remote;
@@ -215,7 +223,17 @@ private:
     struct dialing_peer {
         platform::socket connection;
         platform::endpoint address;
+        std::string expected_id; // empty for a direct dial
         std::chrono::steady_clock::time_point started_at;
+    };
+
+    // A configured mesh address, dialed again whenever the peer that answers there is not connected.
+    struct direct_peer {
+        platform::endpoint address;
+        std::string proved_id;
+        bool own_address = false;
+        bool failure_recorded = false;
+        std::chrono::steady_clock::time_point last_attempt;
     };
 
     // What a read told us about the far end.
@@ -239,13 +257,23 @@ private:
 
     bool open_discovery();
     bool open_mesh();
+    bool listen_on_mesh_port(u16 port);
     bool open_self_pipe();
 
     void advertise();
     // Who we are, where our mesh listens, and where our datagrams should be sent.
     net_envelope self_advertisement() const;
     void accept_peers();
+    void dial_direct_peers();
+    // Start a non-blocking dial. An empty expected_id makes it a direct one.
+    bool begin_dial(const platform::endpoint& address, const std::string& expected_id);
     void finish_dialing();
+    void start_handshake(dialing_peer dialed);
+    // Trace a failed dial or handshake. A direct peer that keeps failing is traced once.
+    void record_connect_failure(const std::string& expected_id, const platform::endpoint& address,
+                                bool direct, const char* reason);
+    direct_peer* find_direct_peer(const platform::endpoint& address);
+    bool is_dialing_directly(const platform::endpoint& address) const;
     void drain_handshaking();
     void drain_peers(const std::vector<std::string>& ids);
     void drain_datagrams();
@@ -338,7 +366,8 @@ private:
     std::map<std::string, pending_peer_drop> pending_peer_drops_;
     std::map<std::string, std::size_t> cached_peer_messages_;
     std::vector<handshaking_peer> handshaking_;
-    std::map<std::string, dialing_peer> dialing_;
+    std::vector<dialing_peer> dialing_;
+    std::vector<direct_peer> direct_peers_;
     std::chrono::steady_clock::time_point last_advertise_;
 
     // Registrations carry retirement/active-call state so dispatch never calls user-owned

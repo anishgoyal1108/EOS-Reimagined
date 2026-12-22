@@ -15,12 +15,12 @@ These are self-issued emulator identities: they prove possession of a profile ke
 an Epic account or game license.
 
 An instance takes the first free UDP discovery port in the configured inclusive range, which is
-55789-55798 by default, and an ephemeral TCP listen port. Every two seconds it sends a plaintext
-`net_advertise` hint to each configured broadcast target and discovery port. The hint grants no
-trust and cannot refresh peer liveness; it can only initiate a TCP connection whose handshake must
-authenticate independently. Discovery envelopes and their nested advertisement payloads must be
-fully consumed, agree on Product User ID and Product ID, use broadcast routing, and name a nonzero
-TCP port.
+55789-55798 by default, and a TCP listen port: any free one, or the configured `mesh_port`, else one
+of the 15 after it, else any free one. Every two seconds it sends a plaintext `net_advertise` hint
+to each configured broadcast target and discovery port. The hint grants no trust and cannot refresh
+peer liveness; it can only initiate a TCP connection whose handshake must authenticate
+independently. Discovery envelopes and their nested advertisement payloads must be fully consumed,
+agree on Product User ID and Product ID, use broadcast routing, and name a nonzero TCP port.
 
 The periodic advertisement is also sent separately to each established peer over its sealed TCP
 channel. Those authenticated copies refresh liveness and carry the UDP destination port; independent
@@ -29,13 +29,21 @@ sends ensure one backpressured peer cannot suppress every healthy peer's keepali
 Lifecycle tracing records both endpoints exactly:
 
 - `net/listen` has the chosen discovery `port`, `port_first`, and `port_last`.
-- `net/mesh_listen` has the ephemeral TCP mesh `port`.
+- `net/mesh_listen` has the TCP mesh `port`. When a configured port was taken it also has that port as
+  `port_first` and the reason `configured_port_taken`.
 
 Separate records avoid duplicate JSON keys and make the two meanings of `port` unambiguous.
 
 ## Authenticated TCP mesh
 
-The lower derived Product User ID dials and the higher accepts, leaving one connection per pair.
+After discovery the lower derived Product User ID dials and the higher accepts. A peer seed with a
+port is dialed without discovery and with no expected ID, whichever ID is lower; that dial is
+repeated every two seconds while the peer proved there is not connected. The game's own address ends
+as `own_identity` and is not dialed again.
+
+Two connections can therefore exist for a moment, and the lower ID decides which one stays: it adopts
+the first whose key is proved and closes the others. The higher ID adopts a proved connection only
+once a sealed frame has arrived on it, which the lower ID's advertisement on adoption always provides.
 Every connection begins with standards-exact `Noise_XX_25519_ChaChaPoly_SHA256`. The Noise prologue
 binds the wire version and Product, Sandbox, and Deployment IDs, so a different version or title
 cannot finish the handshake. Both static keys are encrypted during XX and possession of each private

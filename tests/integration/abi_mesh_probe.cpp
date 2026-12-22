@@ -222,7 +222,7 @@ int fail(const std::string& result_path, const std::string& reason) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    if (argc != 7 && argc != 8) {
         return 2;
     }
     const std::string library_path = argv[1];
@@ -231,6 +231,7 @@ int main(int argc, char** argv) {
     const std::string run_dir = argv[4];
     const std::string coord_dir = argv[5];
     const std::string display_name = argv[6];
+    const bool direct = argc == 8 && std::string(argv[7]) == "direct";
     const bool alice = role == "alice";
     if (!alice && role != "bob") {
         return 2;
@@ -250,8 +251,15 @@ int main(int argc, char** argv) {
     set_env("EOSR_TRACE", "full");
     set_env("EOSR_INSTANCE_LABEL", role);
     set_env("EOSR_DISPLAY_NAME", display_name);
-    set_env("EOSR_DISCOVERY_PORTS", "45920-45929");
-    set_env("EOSR_PEER_SEEDS", "127.0.0.1");
+    if (direct) {
+        // Separate discovery ranges, and one list of mesh addresses that holds our own as well.
+        set_env("EOSR_DISCOVERY_PORTS", alice ? "45930-45931" : "45940-45941");
+        set_env("EOSR_MESH_PORT", alice ? "28930" : "28940");
+        set_env("EOSR_PEER_SEEDS", "127.0.0.1:28930,127.0.0.1:28940");
+    } else {
+        set_env("EOSR_DISCOVERY_PORTS", "45920-45929");
+        set_env("EOSR_PEER_SEEDS", "127.0.0.1");
+    }
 
     eosr::platform::dynamic_library library;
     if (!library.open(library_path.c_str())) {

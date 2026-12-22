@@ -80,7 +80,8 @@ manager directive came from the environment, the file, or a built-in default.
 | `display_name` (alias: `username`) | `EOSR_DISPLAY_NAME` | string | `"Player"` | Your player name as other players see it. |
 | `locale` (alias: `language`) | `EOSR_LOCALE` | string | `"en"` | Language tag reported through `EOS_UserInfo` (e.g. `en`, `pt-BR`). A locale the game itself sets via its platform options wins. |
 | `discovery_ports` | `EOSR_DISCOVERY_PORTS` | `[first, last]` (env form: `"first-last"`) | `[55789, 55798]` | The UDP port range used for peer discovery and P2P data. All players must use the same range. See [Networking](networking.qmd). |
-| `peer_seeds` | `EOSR_PEER_SEEDS` | array of IPv4 strings (env: comma-separated) | `[]` | Optional unicast bootstrap peers for routed networks such as Tailscale. Advertisements go to every seed on the configured `discovery_ports`; LAN broadcast remains enabled. |
+| `mesh_port` | `EOSR_MESH_PORT` | integer | `0` | The TCP port other players connect to. `0` takes any free port, a new one each run. Set it to open or forward exactly one port, or to let others dial you directly. |
+| `peer_seeds` | `EOSR_PEER_SEEDS` | array of `"address"` or `"address:port"` strings (env: comma-separated) | `[]` | Optional peers for routed networks such as Tailscale. A bare IPv4 address gets our advertisements on the configured `discovery_ports`; an address with a port is dialed directly at that player's `mesh_port`, without discovery. LAN broadcast remains enabled. |
 | `discovery_mode` | *(none)* | string | `"broadcast_and_loopback"` | The sole supported discovery mode. The exact value is accepted for same-PC launcher compatibility; any other value is diagnosed and ignored. |
 | `enable_lan` | `EOSR_ENABLE_LAN` | bool | `true` | `false` brings the platform up with **no peer network at all**: everything local keeps working and no peer can ever appear. |
 | `log_level` | `EOSR_LOG_LEVEL` | string | `"off"` | Threshold of the ordinary EOS logger (`off`/`fatal`/`err`/`warn`/`info`/`debug`/`trace`). Delivered only to the game's `EOS_Logging_SetCallback` — this is for developers; players usually want *tracing* instead. |
@@ -118,8 +119,12 @@ is recorded (see [where diagnostics go](#where-diagnostics-go)).
 - **`discovery_ports`** — both ends non-zero, ≤ 65535, `first ≤ last`, and the span at most
   **64 ports** (so a typo can't ask the library to probe thousands of sockets). The env form is
   `EOSR_DISCOVERY_PORTS="55789-55798"`.
-- **`peer_seeds`** — at most 16 unique unicast IPv4 literals. Hostnames, ports, unspecified,
-  multicast, and ambiguous leading-zero forms are rejected atomically. The env form is
+- **`mesh_port`** — 0 through 65535. If the port is taken, the next 15 are tried and then any free
+  one, with a warning in the log and in the trace; so a second copy on one machine takes the next
+  port. Choose one below 32768: the system hands out higher ones to other programs.
+- **`peer_seeds`** — at most 16 unique unicast IPv4 literals, each with an optional port from 1
+  through 65535. Hostnames, unspecified, multicast, and ambiguous leading-zero forms are rejected
+  atomically. The env form is
   `EOSR_PEER_SEEDS="100.80.37.76,100.91.2.3"`. Give every participant the complete address list;
   including the local machine's address is harmless and lets everyone share one file.
 - **`instance_label`** — up to 32 characters from `[A-Za-z0-9._-]`, and never `.` or `..`. It may
@@ -186,6 +191,7 @@ Everything at its default, spelled out (equivalent to no file at all):
   "display_name": "Player",
   "locale": "en",
   "discovery_ports": [55789, 55798],
+  "mesh_port": 0,
   "peer_seeds": [],
   "discovery_mode": "broadcast_and_loopback",
   "enable_lan": true,

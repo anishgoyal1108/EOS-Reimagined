@@ -318,8 +318,8 @@ writer, and tests cannot drift. It exposes every field in the
 
 - Identity: display name and instance label.
 - Language: locale.
-- Network: enable/disable, discovery-port first/last, and bounded IPv4 peer seeds, with a reminder
-  that every participant must share the port range and seed list.
+- Network: enable/disable, discovery-port first/last, mesh port, and bounded IPv4 peer seeds, with a
+  reminder that every participant must share the port range and seed list.
 - Diagnostics: trace level, trace directory, file cap, rotation count, and ordinary EOS log level.
 - Compatibility: `enable_overlay` and `unlock_dlcs`, visibly marked unavailable rather than shown as
   working toggles.

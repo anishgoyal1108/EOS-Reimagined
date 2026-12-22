@@ -23,13 +23,13 @@ that resolved range. This lets a routed private network such as Tailscale provid
 turning the address into an identity. The advertisement says only *where to dial* — *nothing in it
 is believed* until proven.
 
-**2. Control — an authenticated TCP mesh on a dynamic port.**
+**2. Control — an authenticated TCP mesh.**
 A peer that hears an advertisement dials back over TCP and runs a **Noise XX handshake** before
-it becomes a peer at all. The TCP listener uses an OS-assigned ephemeral port; peers learn it
-from a *sealed* advertisement over the already-authenticated mesh, so it is never guessed and
-never trusted off the wire. Presence, sessions, lobbies, friends — all control traffic rides this
-mesh, and every frame is sealed; a forged, tampered, replayed, or truncated frame does not open,
-and a frame that fails to open ends the connection rather than guess.
+it becomes a peer at all. The TCP listener uses an OS-assigned ephemeral port unless
+[`mesh_port`](configuration.qmd) fixes it; the advertisement carries the real one either way.
+Presence, sessions, lobbies, friends — all control traffic rides this mesh, and every frame is
+sealed; a forged, tampered, replayed, or truncated frame does not open, and a frame that fails to
+open ends the connection rather than guess.
 
 **3. Game data — sealed UDP datagrams on the same discovery port.**
 `EOS_P2P` packets the game marks *unreliable* go as encrypted UDP datagrams (a packet the game is
@@ -43,6 +43,17 @@ recomputed from that key, and the game's product/sandbox/deployment IDs plus the
 mixed into the handshake transcript — so **another game, or another protocol version, cannot
 complete a handshake**, and two unrelated games on one LAN cannot talk even by accident.
 
+### Dialing a peer directly
+
+A [`peer_seeds`](configuration.qmd) entry with a port, such as `"100.80.37.76:28900"`, is dialed at
+once and needs no discovery. The other player sets `mesh_port` to that port. One side is enough; if
+both list each other, one connection is kept. The dial is repeated every 2 seconds while that player
+is not connected, so a restart of either game heals by itself.
+
+A direct dial replaces only the first step. The handshake is the same, and packets the game sends as
+*unreliable* still go over UDP to the other player's discovery port, so that range must be reachable
+too.
+
 ## What to allow through the firewall
 
 On every machine that plays:
@@ -50,12 +61,12 @@ On every machine that plays:
 | Direction | Protocol / ports | Why |
 |---|---|---|
 | Inbound + outbound | **UDP 55789–55798** (or your configured range), including broadcast or seed unicast | Peer discovery and P2P game data |
-| Inbound from the LAN/tailnet | **TCP, ephemeral ports** for the game's process | The authenticated control mesh |
+| Inbound from the LAN/tailnet | **TCP, ephemeral ports** for the game's process, or just your `mesh_port` | The authenticated control mesh |
 
-Because the TCP port is dynamic, the clean way to do this is a **per-application rule**: allow
-the game's executable to accept connections from the local subnet (Windows Firewall asks exactly
-this the first time; say yes for private networks). If you must write port rules instead, allow
-the UDP range plus inbound TCP from your subnet (e.g. `192.168.1.0/24`).
+Because the TCP port is dynamic by default, the clean way to do this is a **per-application rule**:
+allow the game's executable to accept connections from the local subnet (Windows Firewall asks
+exactly this the first time; say yes for private networks). If you must write port rules instead,
+allow the UDP range plus inbound TCP from your subnet (e.g. `192.168.1.0/24`).
 
 ```sh
 # Example: ufw, allowing discovery/data plus LAN TCP for the mesh
@@ -66,7 +77,7 @@ sudo ufw allow proto tcp from 192.168.1.0/24
 ::: {.callout-warning appearance="simple"}
 Don't open port **7777**. Games can call `EOS_P2P_SetPortRange` (default 7777) and we report
 that setting back faithfully — but it never binds a socket here. The discovery range is the only
-UDP surface, and the mesh port is ephemeral.
+UDP surface, and the mesh uses its own TCP port.
 :::
 
 ## The rules of the mesh

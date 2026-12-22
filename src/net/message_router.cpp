@@ -60,6 +60,8 @@ const std::size_t stream_chunk = 4096;
 const std::size_t udp_buffer_size = 4096;
 const int self_pipe_accept_timeout_ms = 1000;
 const int mesh_backlog = 16;
+// How many ports we try from a configured mesh port on, for several copies on one machine.
+const u32 mesh_port_tries = 16;
 const std::size_t frame_prefix_len = 4;
 
 // What a datagram is. Discovery is in the clear and believed about nothing; P2P data is sealed and
@@ -84,6 +86,7 @@ const std::chrono::milliseconds peer_timeout(10000);
 // How long we keep trying to reach a peer that answered our game, and how long a peer has to finish
 // proving who it is before we stop holding a socket open for it.
 const std::chrono::milliseconds dial_timeout(5000);
+const std::chrono::milliseconds direct_dial_interval(2000);
 const std::chrono::milliseconds handshake_timeout(5000);
 
 // How long stop() waits for all peers together: three ticks of a game at 30 frames a second.
@@ -153,6 +156,10 @@ bool peer_id_is_valid(const std::string& id) {
     return true;
 }
 
+bool same_endpoint(const endpoint& a, const endpoint& b) {
+    return a.ip == b.ip && a.port == b.port;
+}
+
 bool is_wire_transport_control(u16 type_tag) {
     return type_tag == static_cast<u16>(message_type::net_advertise) ||
            type_tag == static_cast<u16>(message_type::peer_connected) ||
@@ -189,7 +196,7 @@ u64 read_be64(const u8* data) {
 
 net_config::net_config()
     : discovery_port_first(default_discovery_port_first),
-      discovery_port_last(default_discovery_port_last) {
+      discovery_port_last(default_discovery_port_last), mesh_port(0) {
 }
 
 message_router::message_router()
@@ -254,25 +261,29 @@ bool message_router::open_discovery() {
 }
 
 bool message_router::open_mesh() {
-    if (!mesh_.open_tcp()) {
-        return false;
+    const u32 wanted = config_.mesh_port;
+    if (wanted != 0) {
+        for (u32 port = wanted; port < wanted + mesh_port_tries && port <= 65535; port++) {
+            if (listen_on_mesh_port(static_cast<u16>(port))) {
+                return true;
+            }
+        }
     }
-    if (!mesh_.set_listener_options()) {
-        return false;
-    }
-    // The mesh port is ephemeral; peers learn it from our advertisement rather than guessing.
-    if (!mesh_.bind(endpoint(ip_any, 0))) {
-        return false;
-    }
+    return listen_on_mesh_port(0);
+}
+
+bool message_router::listen_on_mesh_port(u16 port) {
+    // A port can pass bind and still be refused by listen, so each try takes a fresh socket.
+    mesh_.close();
     endpoint local;
-    if (!mesh_.local_endpoint(local)) {
+    if (!mesh_.open_tcp() || !mesh_.set_listener_options() ||
+        !mesh_.bind(endpoint(ip_any, port)) || !mesh_.local_endpoint(local) ||
+        !mesh_.listen(mesh_backlog) || !mesh_.set_nonblocking(true)) {
+        mesh_.close();
         return false;
     }
     mesh_port_ = local.port;
-    if (!mesh_.listen(mesh_backlog)) {
-        return false;
-    }
-    return mesh_.set_nonblocking(true);
+    return true;
 }
 
 bool message_router::open_self_pipe() {
@@ -326,7 +337,8 @@ bool message_router::start() {
         static_cast<u32>(config_.discovery_port_last) -
                     static_cast<u32>(config_.discovery_port_first) + 1u >
                 max_discovery_ports ||
-        config_.broadcast_addresses.size() > max_discovery_targets) {
+        config_.broadcast_addresses.size() > max_discovery_targets ||
+        config_.direct_peers.size() > max_dialing_peers) {
         net_reason("listen", std::string(), "invalid_config", false, true);
         return false;
     }
@@ -348,7 +360,19 @@ bool message_router::start() {
 
     // Announce ourselves on the first tick rather than waiting out an interval.
     last_advertise_ = std::chrono::steady_clock::time_point();
+    direct_peers_.clear();
+    for (std::size_t i = 0; i < config_.direct_peers.size(); i++) {
+        direct_peer target;
+        target.address = config_.direct_peers[i];
+        direct_peers_.push_back(target);
+    }
     running_ = true;
+
+    const bool moved = config_.mesh_port != 0 && mesh_port_ != config_.mesh_port;
+    if (moved) {
+        log_warn("net: mesh port " + std::to_string(config_.mesh_port) + " is taken; listening on " +
+                 std::to_string(mesh_port_) + " instead");
+    }
 
     if (global_tracer().enabled()) {
         // Which discovery slot we took, out of the range we searched: two copies of one game on one
@@ -361,11 +385,15 @@ bool message_router::start() {
         fields.push_back(make_field(field_id::count, tv_uint(config_.peer_seed_addresses.size())));
         net_record("listen", fields);
 
-        // `port` is intentionally a single-valued schema field. Keep the ephemeral TCP endpoint in
+        // `port` is intentionally a single-valued schema field. Keep the TCP endpoint in
         // its own unambiguous startup record rather than overloading a range/count field or emitting
         // a duplicate key that the privacy-safe serializer would discard.
         std::vector<trace_field> mesh_fields;
         mesh_fields.push_back(make_field(field_id::port, tv_uint(mesh_port_)));
+        if (moved) {
+            mesh_fields.push_back(make_field(field_id::port_first, tv_uint(config_.mesh_port)));
+            mesh_fields.push_back(make_field(field_id::reason, tv_enum("configured_port_taken")));
+        }
         net_record("mesh_listen", mesh_fields);
     }
     return true;
@@ -1030,70 +1058,141 @@ void message_router::accept_peers() {
     }
 }
 
-void message_router::finish_dialing() {
-    std::vector<std::string> done;
-    std::vector<std::string> failed;
-    std::vector<const char*> failure_reasons;
+message_router::direct_peer* message_router::find_direct_peer(const endpoint& address) {
+    for (std::size_t i = 0; i < direct_peers_.size(); i++) {
+        if (same_endpoint(direct_peers_[i].address, address)) {
+            return &direct_peers_[i];
+        }
+    }
+    return 0;
+}
+
+bool message_router::is_dialing_directly(const endpoint& address) const {
+    for (std::size_t i = 0; i < dialing_.size(); i++) {
+        if (dialing_[i].expected_id.empty() && same_endpoint(dialing_[i].address, address)) {
+            return true;
+        }
+    }
+    for (std::size_t i = 0; i < handshaking_.size(); i++) {
+        if (handshaking_[i].direct && same_endpoint(handshaking_[i].remote, address)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void message_router::record_connect_failure(const std::string& expected_id,
+                                            const endpoint& address, bool direct,
+                                            const char* reason) {
+    if (direct) {
+        direct_peer* target = find_direct_peer(address);
+        if (target != 0 && target->failure_recorded) {
+            return;
+        }
+        if (target != 0) {
+            target->failure_recorded = true;
+        }
+    }
+    net_reason("handshake", expected_id, reason, false, true);
+}
+
+void message_router::dial_direct_peers() {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-
-    std::map<std::string, dialing_peer>::iterator it = dialing_.begin();
-    for (; it != dialing_.end(); ++it) {
-        const connect_state state = it->second.connection.poll_connect();
-        if (state == connect_state::connected) {
-            done.push_back(it->first);
-        } else if (state == connect_state::failed) {
-            failed.push_back(it->first);
-            failure_reasons.push_back("dial_failed");
-        } else if (now - it->second.started_at > dial_timeout) {
-            failed.push_back(it->first);
-            failure_reasons.push_back("timeout");
+    for (std::size_t i = 0; i < direct_peers_.size(); i++) {
+        direct_peer& target = direct_peers_[i];
+        // Two peers can share one address, so the id proved there says whether it is connected.
+        if (peers_.find(target.proved_id) != peers_.end()) {
+            target.failure_recorded = false;
+            continue;
         }
-    }
-
-    for (std::size_t i = 0; i < failed.size(); i++) {
-        net_reason("handshake", failed[i], failure_reasons[i], false, true);
-        dialing_.erase(failed[i]); // the peer's next advertisement starts a fresh attempt
-    }
-    for (std::size_t i = 0; i < done.size(); i++) {
-        std::map<std::string, dialing_peer>::iterator entry = dialing_.find(done[i]);
-        socket connection = std::move(entry->second.connection);
-        const endpoint address = entry->second.address;
-        dialing_.erase(entry);
-
-        if (handshaking_.size() >= max_handshaking_peers ||
+        if (target.own_address || now - target.last_attempt < direct_dial_interval ||
+            is_dialing_directly(target.address)) {
+            continue;
+        }
+        if (dialing_.size() >= max_dialing_peers || handshaking_.size() >= max_handshaking_peers ||
             peers_.size() >= max_live_peers) {
-            net_reason("handshake", done[i], "capacity", false, true);
-            continue;
+            return;
         }
-
-        // The connection is up, and now the peer has to say who it is. We speak first: the dialer
-        // is the Noise initiator.
-        handshaking_peer shaking;
-        shaking.connection = std::move(connection);
-        shaking.channel.reset(new peer_channel(true, static_priv_, static_pub_, prologue_));
-        shaking.expected_id = done[i];
-        shaking.remote = address;
-        shaking.started_at = now;
-        net_reason("handshake", done[i], "initiator_started", false);
-
-        std::vector<u8> opening;
-        if (!shaking.channel->open(opening)) {
-            net_reason("handshake", done[i], "random_failed", false, true);
-            continue; // no secure randomness; we must not proceed with a guessable ephemeral
+        target.last_attempt = now;
+        if (!begin_dial(target.address, std::string())) {
+            record_connect_failure(std::string(), target.address, true, "dial_failed");
         }
-        const std::vector<u8> framed = frame_message(opening);
-        if (!can_queue_output(shaking.outbox.size(), framed.size(),
-                              max_handshake_outbox_bytes)) {
-            net_reason("handshake", done[i], "output_capacity", false, true);
-            continue;
-        }
-        shaking.outbox.insert(shaking.outbox.end(), framed.begin(), framed.end());
-        if (!flush_outbox(shaking.connection, shaking.outbox)) {
-            net_reason("handshake", done[i], "send_failed", false, true);
-            continue; // it died between connecting and being spoken to
-        }
-        handshaking_.push_back(std::move(shaking));
     }
+}
+
+bool message_router::begin_dial(const endpoint& address, const std::string& expected_id) {
+    dialing_peer dial;
+    // Non-blocking, so a stale or filtered port cannot stall the game; a later tick finishes it.
+    if (!dial.connection.open_tcp() || !dial.connection.set_nonblocking(true) ||
+        !dial.connection.connect(address)) {
+        return false;
+    }
+    dial.address = address;
+    dial.expected_id = expected_id;
+    dial.started_at = std::chrono::steady_clock::now();
+    dialing_.push_back(std::move(dial));
+    return true;
+}
+
+void message_router::finish_dialing() {
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    std::size_t i = 0;
+    while (i < dialing_.size()) {
+        const connect_state state = dialing_[i].connection.poll_connect();
+        const bool expired = now - dialing_[i].started_at > dial_timeout;
+        if (state == connect_state::pending && !expired) {
+            i++;
+            continue;
+        }
+        dialing_peer dialed = std::move(dialing_[i]);
+        dialing_.erase(dialing_.begin() + i); // the next advertisement or direct dial tries afresh
+        if (state != connect_state::connected) {
+            record_connect_failure(dialed.expected_id, dialed.address, dialed.expected_id.empty(),
+                                   state == connect_state::failed ? "dial_failed" : "timeout");
+            continue;
+        }
+        start_handshake(std::move(dialed));
+    }
+}
+
+void message_router::start_handshake(dialing_peer dialed) {
+    const std::string& expected_id = dialed.expected_id;
+    const bool direct = expected_id.empty();
+    if (handshaking_.size() >= max_handshaking_peers || peers_.size() >= max_live_peers) {
+        record_connect_failure(expected_id, dialed.address, direct, "capacity");
+        return;
+    }
+
+    // The connection is up. We speak first: the dialer is the Noise initiator.
+    handshaking_peer shaking;
+    shaking.connection = std::move(dialed.connection);
+    shaking.channel.reset(new peer_channel(true, static_priv_, static_pub_, prologue_));
+    shaking.expected_id = expected_id;
+    shaking.direct = direct;
+    shaking.remote = dialed.address;
+    shaking.started_at = std::chrono::steady_clock::now();
+    const direct_peer* target = direct ? find_direct_peer(dialed.address) : 0;
+    if (target == 0 || !target->failure_recorded) {
+        net_reason("handshake", expected_id, "initiator_started", false);
+    }
+
+    std::vector<u8> opening;
+    if (!shaking.channel->open(opening)) {
+        // Without secure randomness we must not proceed with a guessable ephemeral.
+        record_connect_failure(expected_id, dialed.address, direct, "random_failed");
+        return;
+    }
+    const std::vector<u8> framed = frame_message(opening);
+    if (!can_queue_output(shaking.outbox.size(), framed.size(), max_handshake_outbox_bytes)) {
+        record_connect_failure(expected_id, dialed.address, direct, "output_capacity");
+        return;
+    }
+    shaking.outbox.insert(shaking.outbox.end(), framed.begin(), framed.end());
+    if (!flush_outbox(shaking.connection, shaking.outbox)) {
+        record_connect_failure(expected_id, dialed.address, direct, "send_failed");
+        return;
+    }
+    handshaking_.push_back(std::move(shaking));
 }
 
 void message_router::drain_handshaking() {
@@ -1109,7 +1208,6 @@ void message_router::drain_handshaking() {
         // One frame at a time, and we stop the moment the handshake completes: a peer may well
         // pipeline its first sealed frame behind its last handshake message, and that frame is not
         // a handshake message. It stays in the buffer for the established path to open.
-        std::string proved;
         std::size_t frames = 0;
         while (!failed && !entry.channel->established() &&
                frames < max_stream_frames_per_tick) {
@@ -1148,8 +1246,24 @@ void message_router::drain_handshaking() {
                 }
             }
             if (result == peer_channel::step_done) {
-                proved = id_of_key(entry.channel->remote_static());
+                entry.proved_id = id_of_key(entry.channel->remote_static());
             }
+        }
+        const std::string proved = entry.proved_id;
+        direct_peer* target =
+            entry.direct && !proved.empty() ? find_direct_peer(entry.remote) : 0;
+        if (target != 0) {
+            target->proved_id = proved;
+        }
+
+        // A list shared by all players holds our own address too. Both ends of that dial are ours.
+        if (proved == product_user_id_) {
+            if (target != 0) {
+                target->own_address = true;
+            }
+            net_reason("handshake", std::string(), "own_identity", false);
+            handshaking_.erase(handshaking_.begin() + i);
+            continue;
         }
 
         // The advertisement said who would answer here. The key says who actually did. If they
@@ -1168,13 +1282,22 @@ void message_router::drain_handshaking() {
         // again on the very next tick when the dead stream reads closed. So the EOF decides,
         // whether or not the handshake finished first.
         if (failed || health == stream_closed) {
-            net_reason("handshake", entry.expected_id,
-                       failure_reason != 0 ? failure_reason : "stream_closed", false, true);
+            if (failure_reason == 0) {
+                const bool duplicate = peers_.find(entry.proved_id) != peers_.end();
+                failure_reason = duplicate ? "duplicate_peer" : "stream_closed";
+            }
+            record_connect_failure(entry.expected_id, entry.remote, entry.direct, failure_reason);
             handshaking_.erase(handshaking_.begin() + i);
             continue;
         }
         if (proved.empty()) {
             i++; // still shaking hands
+            continue;
+        }
+
+        // Both may have dialed: the lower id picks one, the higher waits for its first sealed frame.
+        if (product_user_id_ > proved && !has_buffered_frame_work(entry.buffer)) {
+            i++;
             continue;
         }
 
@@ -1250,8 +1373,10 @@ bool message_router::adopt_peer(const std::string& id, socket connection,
 }
 
 bool message_router::is_connecting_to(const std::string& id) const {
-    if (dialing_.find(id) != dialing_.end()) {
-        return true;
+    for (std::size_t i = 0; i < dialing_.size(); i++) {
+        if (dialing_[i].expected_id == id) {
+            return true;
+        }
     }
     for (std::size_t i = 0; i < handshaking_.size(); i++) {
         if (handshaking_[i].expected_id == id) {
@@ -1297,8 +1422,7 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
         return;
     }
 
-    // Both peers hear each other, so both would dial. We let the lower id dial and the higher id
-    // accept, which leaves exactly one connection between any two peers.
+    // Both peers hear each other. The lower id dials, which saves a second connection.
     if (product_user_id_ > infos.product_user_id) {
         return;
     }
@@ -1318,28 +1442,9 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
         net_record("discover", fields);
     }
 
-    socket connection;
-    if (!connection.open_tcp()) {
+    if (!begin_dial(endpoint(from.ip, infos.tcp_port), infos.product_user_id)) {
         net_reason("handshake", infos.product_user_id, "dial_failed", false, true);
-        return;
     }
-    // Non-blocking before we dial, so a peer whose advertised port is stale or filtered cannot
-    // stall the game inside connect() for however long the OS takes to give up. The connect is
-    // finished on a later tick instead.
-    if (!connection.set_nonblocking(true)) {
-        net_reason("handshake", infos.product_user_id, "dial_failed", false, true);
-        return;
-    }
-
-    dialing_peer dial;
-    dial.address = endpoint(from.ip, infos.tcp_port);
-    dial.started_at = std::chrono::steady_clock::now();
-    dial.connection = std::move(connection);
-    if (!dial.connection.connect(dial.address)) {
-        net_reason("handshake", infos.product_user_id, "dial_failed", false, true);
-        return;
-    }
-    dialing_[infos.product_user_id] = std::move(dial);
 }
 
 void message_router::drop_peer(const std::string& id, bool notify, const char* reason) {
@@ -1472,7 +1577,8 @@ void message_router::expire_handshaking() {
     std::size_t i = 0;
     while (i < handshaking_.size()) {
         if (now - handshaking_[i].started_at > handshake_timeout) {
-            net_reason("handshake", handshaking_[i].expected_id, "timeout", false, true);
+            record_connect_failure(handshaking_[i].expected_id, handshaking_[i].remote,
+                                   handshaking_[i].direct, "timeout");
             handshaking_.erase(handshaking_.begin() + i);
             continue;
         }
@@ -1704,6 +1810,7 @@ void message_router::cb_run_frame() {
         return;
     }
     accept_peers();
+    dial_direct_peers();
     finish_dialing();
     if (!running_) {
         return;
