@@ -376,8 +376,12 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
 
     // This result is defined by connection state, not queue pressure. Keep it ahead of delayed
     // admission so a full queue cannot turn an explicit no-auto-accept request into LimitExceeded.
-    if (it == connections_.end() && disable_auto_accept) {
+    const bool request_waits = it != connections_.end() && it->second.state == connection_requested;
+    if (disable_auto_accept && (it == connections_.end() || request_waits)) {
         return EOS_EResult::EOS_NoConnection;
+    }
+    if (request_waits) {
+        accept_request(key, it->second);
     }
 
     std::vector<u8> data;
@@ -435,6 +439,11 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     send_p2p(message_type::p2p_data, key.peer, key.socket, options->Channel, data, reliable);
     trace_packet("p2p_send", key.peer, key.socket, options->Channel, data.size(), true, reliable);
     return EOS_EResult::EOS_Success;
+}
+
+void sdk_p2p::accept_request(const connection_key& key, connection& entry) {
+    send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(), true);
+    establish(key, entry);
 }
 
 void sdk_p2p::establish(const connection_key& key, connection& entry) {
@@ -629,9 +638,7 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
     if (it != connections_.end() && it->second.state == connection_requested) {
         // The peer asked and the game has now said yes, so both sides have agreed: the connection
         // is open, and telling the peer completes it on its side too.
-        send_p2p(message_type::p2p_connect_response, key.peer, key.socket, 0, std::vector<u8>(),
-                 true);
-        establish(key, it->second);
+        accept_request(key, it->second);
         return EOS_EResult::EOS_Success;
     }
 

@@ -194,6 +194,8 @@ private:
     // EOS permits at most EOS_P2P_MAX_CONNECTIONS socket ids per remote user. The router also has
     // a finite authenticated-peer cap, so enforcing both bounds the whole connection map.
     bool can_create_connection(const std::string& peer) const;
+    // The game said yes to a waiting request, by accepting it or by sending.
+    void accept_request(const connection_key& key, connection& entry);
     // Both sides agreed: report it and send what waited.
     void establish(const connection_key& key, connection& entry);
     void lose_peer(const std::string& peer);
