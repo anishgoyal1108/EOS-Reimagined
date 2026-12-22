@@ -663,28 +663,31 @@ TEST_CASE("a connection the peer never agreed to is not interrupted and closes a
 }
 
 TEST_CASE("a flood of connection events does not hide the end of an interrupted connection") {
-    open_pair pair(300);
+    open_pair pair(900);
+    player flooder(0x41);
+    net_envelope close;
+    p2p_data payload;
+    payload.socket_name = "flood";
+    payload.channel = 0;
+    byte_writer writer;
+    serialize(writer, payload);
+    close.type_tag = static_cast<u16>(message_type::p2p_connection_close);
+    close.source_id = flooder.id();
+    close.payload = writer.data();
+
     pair.lose();
-    const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + ms(400);
-    int frames = 0;
-    while (std::chrono::steady_clock::now() < end || frames < 3) {
+    // One pause ends the grace time, so the first of the three frames has to notice it.
+    std::this_thread::sleep_for(ms(950));
+    for (int frame = 0; frame < 3; frame++) {
         for (std::size_t i = 0; i < sdk_p2p::pending_connection_event_capacity(); i++) {
-            net_envelope request;
-            p2p_data payload;
-            payload.socket_name = "flood";
-            payload.channel = 0;
-            byte_writer writer;
-            serialize(writer, payload);
-            request.type_tag = static_cast<u16>(i % 2 == 0 ? message_type::p2p_connect_request
-                                                           : message_type::p2p_connection_close);
-            request.source_id = "0123456789abcdef0123456789abcdef";
-            request.payload = writer.data();
-            pair.a.p2p.on_network_message(request);
+            pair.a.accept(flooder, "flood");
+            pair.a.p2p.on_network_message(close);
         }
+        pair.a.sent.clear();
+        const std::size_t before = pair.a.events.size();
         pair.a.frame();
-        frames++;
+        CHECK(pair.a.events.size() - before == sdk_p2p::pending_connection_event_capacity());
     }
-    pair.a.frame();
     std::size_t ended = 0;
     for (std::size_t i = 0; i < pair.a.events.size(); i++) {
         ended += pair.a.events[i] == 'c' && pair.a.sockets[i] == 'g';
