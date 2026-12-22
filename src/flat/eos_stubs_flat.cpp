@@ -9,6 +9,7 @@
 // Nothing here pretends to work. Asynchronous stubs still fire their callback, so a game
 // awaiting a completion is never left hanging; AddNotify* returns a real id backed by a
 // notification that never fires; getters report nothing rather than a made-up value.
+// Queries for what a LAN never holds (sanctions, cloud files, metrics) find nothing.
 
 #include "eos_achievements.h"
 #include "eos_achievements_types.h"
@@ -1512,16 +1513,26 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Metrics_BeginPlayerSession(EOS_HMetrics Handle
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Metrics_BeginPlayerSession", (Options != NULL) ? Options->ApiVersion : 0, eosr::call_mode::sync);
     (void)Handle;
     (void)Options;
-    eosr_trace.returns(eosr::stub_not_implemented_return());
-    return EOS_EResult::EOS_NotImplemented;
+    EOS_EResult eosr_result = EOS_EResult::EOS_Success;
+    if (Options == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (Options->ApiVersion < 1 || Options->ApiVersion > EOS_METRICS_BEGINPLAYERSESSION_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    }
+    return eosr::traced_result(eosr_trace, eosr_result);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Metrics_EndPlayerSession(EOS_HMetrics Handle, const EOS_Metrics_EndPlayerSessionOptions* Options) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Metrics_EndPlayerSession", (Options != NULL) ? Options->ApiVersion : 0, eosr::call_mode::sync);
     (void)Handle;
     (void)Options;
-    eosr_trace.returns(eosr::stub_not_implemented_return());
-    return EOS_EResult::EOS_NotImplemented;
+    EOS_EResult eosr_result = EOS_EResult::EOS_Success;
+    if (Options == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (Options->ApiVersion < 1 || Options->ApiVersion > EOS_METRICS_ENDPLAYERSESSION_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    }
+    return eosr::traced_result(eosr_trace, eosr_result);
 }
 
 // --- eos_mods.h ---
@@ -1616,8 +1627,15 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PlayerDataStorage_CopyFileMetadataAtIndex(EOS_
     (void)CopyFileMetadataOptions;
     (void)OutMetadata;
     if (OutMetadata != NULL) { *OutMetadata = static_cast<EOS_PlayerDataStorage_FileMetadata *>(0); }
-    eosr_trace.returns(eosr::stub_not_implemented_return());
-    return EOS_EResult::EOS_NotImplemented;
+    EOS_EResult eosr_result = EOS_EResult::EOS_NotFound;
+    if (OutMetadata == NULL || CopyFileMetadataOptions == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (CopyFileMetadataOptions->ApiVersion < 1 || CopyFileMetadataOptions->ApiVersion > EOS_PLAYERDATASTORAGE_COPYFILEMETADATAATINDEX_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (CopyFileMetadataOptions->LocalUserId == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    return eosr::traced_result(eosr_trace, eosr_result);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_PlayerDataStorage_CopyFileMetadataByFilename(EOS_HPlayerDataStorage Handle, const EOS_PlayerDataStorage_CopyFileMetadataByFilenameOptions* CopyFileMetadataOptions, EOS_PlayerDataStorage_FileMetadata ** OutMetadata) {
@@ -1626,8 +1644,15 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PlayerDataStorage_CopyFileMetadataByFilename(E
     (void)CopyFileMetadataOptions;
     (void)OutMetadata;
     if (OutMetadata != NULL) { *OutMetadata = static_cast<EOS_PlayerDataStorage_FileMetadata *>(0); }
-    eosr_trace.returns(eosr::stub_not_implemented_return());
-    return EOS_EResult::EOS_NotImplemented;
+    EOS_EResult eosr_result = EOS_EResult::EOS_NotFound;
+    if (OutMetadata == NULL || CopyFileMetadataOptions == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (CopyFileMetadataOptions->ApiVersion < 1 || CopyFileMetadataOptions->ApiVersion > EOS_PLAYERDATASTORAGE_COPYFILEMETADATABYFILENAME_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (CopyFileMetadataOptions->LocalUserId == NULL || CopyFileMetadataOptions->Filename == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    return eosr::traced_result(eosr_trace, eosr_result);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_PlayerDataStorage_DeleteCache(EOS_HPlayerDataStorage Handle, const EOS_PlayerDataStorage_DeleteCacheOptions* Options, void* ClientData, const EOS_PlayerDataStorage_OnDeleteCacheCompleteCallback CompletionCallback) {
@@ -1668,8 +1693,15 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PlayerDataStorage_GetFileMetadataCount(EOS_HPl
     (void)GetFileMetadataCountOptions;
     (void)OutFileMetadataCount;
     if (OutFileMetadataCount != NULL) { *OutFileMetadataCount = static_cast<int32_t>(0); }
-    eosr_trace.returns(eosr::stub_not_implemented_return());
-    return EOS_EResult::EOS_NotImplemented;
+    EOS_EResult eosr_result = EOS_EResult::EOS_Success;
+    if (OutFileMetadataCount == NULL || GetFileMetadataCountOptions == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (GetFileMetadataCountOptions->ApiVersion < 1 || GetFileMetadataCountOptions->ApiVersion > EOS_PLAYERDATASTORAGE_GETFILEMETADATACOUNT_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (GetFileMetadataCountOptions->LocalUserId == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    return eosr::traced_result(eosr_trace, eosr_result);
 }
 
 EOS_DECLARE_FUNC(void) EOS_PlayerDataStorage_QueryFile(EOS_HPlayerDataStorage Handle, const EOS_PlayerDataStorage_QueryFileOptions* QueryFileOptions, void* ClientData, const EOS_PlayerDataStorage_OnQueryFileCompleteCallback CompletionCallback) {
@@ -1678,8 +1710,22 @@ EOS_DECLARE_FUNC(void) EOS_PlayerDataStorage_QueryFile(EOS_HPlayerDataStorage Ha
     (void)QueryFileOptions;
     (void)ClientData;
     (void)CompletionCallback;
-    eosr::stub_complete(ClientData,
-        reinterpret_cast<eosr::completion_delegate>(CompletionCallback), sizeof(EOS_PlayerDataStorage_QueryFileCallbackInfo));
+    EOS_EResult eosr_result = EOS_EResult::EOS_NotFound;
+    if (QueryFileOptions == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (QueryFileOptions->ApiVersion < 1 || QueryFileOptions->ApiVersion > EOS_PLAYERDATASTORAGE_QUERYFILE_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (QueryFileOptions->LocalUserId == NULL || QueryFileOptions->Filename == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    EOS_PlayerDataStorage_QueryFileCallbackInfo eosr_info = {};
+    eosr_info.ResultCode = eosr_result;
+    eosr_info.ClientData = ClientData;
+    if (QueryFileOptions != NULL && QueryFileOptions->ApiVersion >= 1) {
+        eosr_info.LocalUserId = QueryFileOptions->LocalUserId;
+    }
+    eosr::stub_complete_with(
+        reinterpret_cast<eosr::completion_delegate>(CompletionCallback), &eosr_info, sizeof(eosr_info));
 }
 
 EOS_DECLARE_FUNC(void) EOS_PlayerDataStorage_QueryFileList(EOS_HPlayerDataStorage Handle, const EOS_PlayerDataStorage_QueryFileListOptions* QueryFileListOptions, void* ClientData, const EOS_PlayerDataStorage_OnQueryFileListCompleteCallback CompletionCallback) {
@@ -1688,8 +1734,22 @@ EOS_DECLARE_FUNC(void) EOS_PlayerDataStorage_QueryFileList(EOS_HPlayerDataStorag
     (void)QueryFileListOptions;
     (void)ClientData;
     (void)CompletionCallback;
-    eosr::stub_complete(ClientData,
-        reinterpret_cast<eosr::completion_delegate>(CompletionCallback), sizeof(EOS_PlayerDataStorage_QueryFileListCallbackInfo));
+    EOS_EResult eosr_result = EOS_EResult::EOS_Success;
+    if (QueryFileListOptions == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (QueryFileListOptions->ApiVersion < 1 || QueryFileListOptions->ApiVersion > EOS_PLAYERDATASTORAGE_QUERYFILELIST_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (QueryFileListOptions->LocalUserId == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    EOS_PlayerDataStorage_QueryFileListCallbackInfo eosr_info = {};
+    eosr_info.ResultCode = eosr_result;
+    eosr_info.ClientData = ClientData;
+    if (QueryFileListOptions != NULL && QueryFileListOptions->ApiVersion >= 1) {
+        eosr_info.LocalUserId = QueryFileListOptions->LocalUserId;
+    }
+    eosr::stub_complete_with(
+        reinterpret_cast<eosr::completion_delegate>(CompletionCallback), &eosr_info, sizeof(eosr_info));
 }
 
 EOS_DECLARE_FUNC(EOS_HPlayerDataStorageFileTransferRequest) EOS_PlayerDataStorage_ReadFile(EOS_HPlayerDataStorage Handle, const EOS_PlayerDataStorage_ReadFileOptions* ReadOptions, void* ClientData, const EOS_PlayerDataStorage_OnReadFileCompleteCallback CompletionCallback) {
@@ -2395,8 +2455,15 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sanctions_CopyPlayerSanctionByIndex(EOS_HSanct
     (void)Options;
     (void)OutSanction;
     if (OutSanction != NULL) { *OutSanction = static_cast<EOS_Sanctions_PlayerSanction *>(0); }
-    eosr_trace.returns(eosr::stub_not_implemented_return());
-    return EOS_EResult::EOS_NotImplemented;
+    EOS_EResult eosr_result = EOS_EResult::EOS_NotFound;
+    if (OutSanction == NULL || Options == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (Options->ApiVersion < 1 || Options->ApiVersion > EOS_SANCTIONS_COPYPLAYERSANCTIONBYINDEX_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (Options->TargetUserId == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    return eosr::traced_result(eosr_trace, eosr_result);
 }
 
 EOS_DECLARE_FUNC(void) EOS_Sanctions_CreatePlayerSanctionAppeal(EOS_HSanctions Handle, const EOS_Sanctions_CreatePlayerSanctionAppealOptions* Options, void* ClientData, const EOS_Sanctions_CreatePlayerSanctionAppealCallback CompletionDelegate) {
@@ -2423,8 +2490,25 @@ EOS_DECLARE_FUNC(void) EOS_Sanctions_QueryActivePlayerSanctions(EOS_HSanctions H
     (void)Options;
     (void)ClientData;
     (void)CompletionDelegate;
-    eosr::stub_complete(ClientData,
-        reinterpret_cast<eosr::completion_delegate>(CompletionDelegate), sizeof(EOS_Sanctions_QueryActivePlayerSanctionsCallbackInfo));
+    EOS_EResult eosr_result = EOS_EResult::EOS_Success;
+    if (Options == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    } else if (Options->ApiVersion < 1 || Options->ApiVersion > EOS_SANCTIONS_QUERYACTIVEPLAYERSANCTIONS_API_LATEST) {
+        eosr_result = EOS_EResult::EOS_IncompatibleVersion;
+    } else if (Options->TargetUserId == NULL) {
+        eosr_result = EOS_EResult::EOS_InvalidParameters;
+    }
+    EOS_Sanctions_QueryActivePlayerSanctionsCallbackInfo eosr_info = {};
+    eosr_info.ResultCode = eosr_result;
+    eosr_info.ClientData = ClientData;
+    if (Options != NULL && Options->ApiVersion >= 1) {
+        eosr_info.TargetUserId = Options->TargetUserId;
+    }
+    if (Options != NULL && Options->ApiVersion >= 2) {
+        eosr_info.LocalUserId = Options->LocalUserId;
+    }
+    eosr::stub_complete_with(
+        reinterpret_cast<eosr::completion_delegate>(CompletionDelegate), &eosr_info, sizeof(eosr_info));
 }
 
 // --- eos_sanctions_types.h ---

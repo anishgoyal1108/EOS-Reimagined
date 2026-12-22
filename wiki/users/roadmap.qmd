@@ -67,7 +67,8 @@ Legend: [Live]{.status-live} implemented and networked where the SDK is ·
   (`tools/gen_stubs.py`): a result-returning function answers `EOS_NotImplemented`; an async stub
   still *fires its callback* with `NotImplemented` on the next tick, so a game awaiting a
   completion is never left hanging; `AddNotify*` returns a real id backed by a notification that
-  never fires; getters report nothing rather than a made-up value; `*_Release` is a no-op. This
+  never fires; getters report nothing rather than a made-up value; `*_Release` is a no-op. A few
+  queries find nothing instead (see [below](#present-but-not-functional)). This
   retires "fails in the loader" — and Mono's `EntryPointNotFoundException` — as a failure class.
   The motivating census: Risk of Rain 2 P/Invokes 613 EOS entry points lazily, so it would have
   loaded fine against the old surface and then thrown the moment it touched Ecom
@@ -124,6 +125,14 @@ Note the last three rows: they aren't exotic features, they're symbols perfectly
 touch — which is why they were shelled all at once, from the vendored headers, rather than one
 family per game. The stubs are generated (`tools/gen_stubs.py`), trace-instrumented, and
 engineered to fail *safely*: nothing here pretends to work.
+
+Three families answer some calls with "there is nothing" instead of `EOS_NotImplemented`, because on
+a LAN that is the true answer and a game may wait for it before it lets a player in:
+
+- `EOS_Sanctions_*`: the query succeeds, the count is 0, a copy finds nothing.
+- `EOS_PlayerDataStorage_*`: the file list succeeds with 0 files; a query or copy of one file answers
+  `EOS_NotFound`. Reading, writing, copying and deleting files stay `EOS_NotImplemented`: nothing is saved.
+- `EOS_Metrics_*`: beginning and ending a session succeed, and nothing is recorded.
 
 ## What's next
 

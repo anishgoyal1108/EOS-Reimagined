@@ -1,5 +1,6 @@
 #include "core/stub_completion.h"
 
+#include <cstring>
 #include <memory>
 
 #include "common/eos_names.h"
@@ -52,21 +53,31 @@ private:
 
 leased_engine engine() { return leased_engine(); }
 
-} // namespace
-
-void stub_complete(void* client_data, completion_delegate delegate, std::size_t info_size) {
+// Queue a payload of info_size bytes: the first filled_size from info, the rest zero.
+void queue_completion(completion_delegate delegate, const void* info, std::size_t filled_size,
+                      std::size_t info_size) {
     leased_engine callbacks = engine();
-    if (callbacks == 0 || delegate == 0 || info_size < sizeof(callback_info_head)) {
+    if (callbacks == 0 || delegate == 0) {
         return;
     }
     callbacks->register_callbacks(&owner());
     std::unique_ptr<frame_result> result(new frame_result());
-    void* payload = result->create_callback(0, info_size, delegate);
-    callback_info_head* head = static_cast<callback_info_head*>(payload);
-    head->ResultCode = EOS_EResult::EOS_NotImplemented;
-    head->ClientData = client_data;
+    std::memcpy(result->create_callback(0, info_size, delegate), info, filled_size);
     result->set_done(true);
     callbacks->add_callback(&owner(), std::move(result));
+}
+
+} // namespace
+
+void stub_complete(void* client_data, completion_delegate delegate, std::size_t info_size) {
+    const callback_info_head head = {EOS_EResult::EOS_NotImplemented, client_data};
+    if (info_size >= sizeof(head)) {
+        queue_completion(delegate, &head, sizeof(head), info_size);
+    }
+}
+
+void stub_complete_with(completion_delegate delegate, const void* info, std::size_t info_size) {
+    queue_completion(delegate, info, info_size, info_size);
 }
 
 EOS_NotificationId stub_add_notification(void* client_data, completion_delegate delegate,

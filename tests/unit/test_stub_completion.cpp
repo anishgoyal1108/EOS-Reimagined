@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include "eos_ecom_types.h"
+#include "eos_playerdatastorage_types.h"
 #include "eos_types.h"
 
 #include "core/platform.h"
@@ -63,6 +64,32 @@ TEST_CASE("a stubbed async export still completes, and says NotImplemented") {
     CHECK(g_fired);
     CHECK(g_result == EOS_EResult::EOS_NotImplemented); // honest: we did not do it
     CHECK(g_client_data == &client_data);              // and the game gets its own pointer back
+
+    platform_destroy();
+}
+
+TEST_CASE("a stub that fills its own info delivers a copy of it on the tick") {
+    reset();
+    sdk_platform* platform = bring_up("stub-complete-with");
+
+    int client_data = 0;
+    EOS_PlayerDataStorage_QueryFileListCallbackInfo info = {};
+    info.ResultCode = EOS_EResult::EOS_NotFound;
+    info.ClientData = &client_data;
+    stub_complete_with(reinterpret_cast<completion_delegate>(on_complete), &info, sizeof(info));
+    info.ResultCode = EOS_EResult::EOS_Success;
+    info.ClientData = 0;
+    CHECK_FALSE(g_fired);
+
+    platform->tick();
+    CHECK(g_fired);
+    CHECK(g_result == EOS_EResult::EOS_NotFound);
+    CHECK(g_client_data == &client_data);
+
+    reset();
+    stub_complete_with(0, &info, sizeof(info));
+    platform->tick();
+    CHECK_FALSE(g_fired);
 
     platform_destroy();
 }

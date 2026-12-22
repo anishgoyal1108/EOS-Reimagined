@@ -13,7 +13,9 @@ not built answer honestly:
   * an AddNotify* registers a real notification that simply never fires, so the game gets a valid id
     it can pair a Remove with;
   * a getter reports nothing (zero / false / null / empty), never a fabricated value;
-  * a *_Release is a no-op, because there is nothing we allocated to free.
+  * a *_Release is a no-op, because there is nothing we allocated to free;
+  * a call that asks what the backend holds for a player, where a LAN holds nothing, says that there
+    is nothing: see EMPTY_ANSWERS.
 
 Nothing here pretends to work. The point is that the game runs far enough to tell us what it needs.
 
@@ -27,6 +29,22 @@ from pathlib import Path
 HEADERS = Path("include/eos")
 FLAT = Path("src/flat")
 OUT = Path("src/flat/eos_stubs_flat.cpp")
+
+# answer, option fields that must be set, callback fields taken from the options since an ApiVersion
+EMPTY_ANSWERS = {
+    "EOS_Metrics_BeginPlayerSession": ("EOS_Success", [], {}),
+    "EOS_Metrics_EndPlayerSession": ("EOS_Success", [], {}),
+    "EOS_PlayerDataStorage_CopyFileMetadataAtIndex": ("EOS_NotFound", ["LocalUserId"], {}),
+    "EOS_PlayerDataStorage_CopyFileMetadataByFilename":
+        ("EOS_NotFound", ["LocalUserId", "Filename"], {}),
+    "EOS_PlayerDataStorage_GetFileMetadataCount": ("EOS_Success", ["LocalUserId"], {}),
+    "EOS_PlayerDataStorage_QueryFile":
+        ("EOS_NotFound", ["LocalUserId", "Filename"], {"LocalUserId": 1}),
+    "EOS_PlayerDataStorage_QueryFileList": ("EOS_Success", ["LocalUserId"], {"LocalUserId": 1}),
+    "EOS_Sanctions_CopyPlayerSanctionByIndex": ("EOS_NotFound", ["TargetUserId"], {}),
+    "EOS_Sanctions_QueryActivePlayerSanctions":
+        ("EOS_Success", ["TargetUserId"], {"TargetUserId": 1, "LocalUserId": 2}),
+}
 
 # EOS_DECLARE_FUNC(ret) name(args);  -- possibly wrapped over several lines.
 FUNC = re.compile(r"EOS_DECLARE_FUNC\(\s*(.+?)\s*\)\s+(EOS_[A-Za-z0-9_]+)\s*\((.*?)\)\s*;", re.S)
@@ -140,14 +158,59 @@ def notification_event(name):
     return family + event[overlap:]
 
 
-def api_version_expression(params):
+def options_param(params):
     for p in params:
         name = param_name(p)
         type_name = param_type(p)
         bare = type_name.replace("const", "").replace("*", "").strip()
         if name and "*" in type_name and bare.endswith("Options"):
-            return "(%s != NULL) ? %s->ApiVersion : 0" % (name, name)
-    return "0"
+            return name
+    return None
+
+
+def api_version_expression(params):
+    name = options_param(params)
+    return "(%s != NULL) ? %s->ApiVersion : 0" % (name, name) if name else "0"
+
+
+def empty_answer(name, params, delegate, info):
+    answer, required, echoed = EMPTY_ANSWERS[name]
+    options = options_param(params)
+    outputs = [param_name(p) for p in params if param_name(p).startswith("Out")]
+    lines = [
+        "    EOS_EResult eosr_result = EOS_EResult::%s;" % answer,
+        "    if (%s) {" % " || ".join("%s == NULL" % n for n in outputs + [options]),
+        "        eosr_result = EOS_EResult::EOS_InvalidParameters;",
+        "    } else if (%s->ApiVersion < 1 || %s->ApiVersion > %s_API_LATEST) {"
+        % (options, options, name.upper()),
+        "        eosr_result = EOS_EResult::EOS_IncompatibleVersion;",
+    ]
+    if required:
+        lines += [
+            "    } else if (%s) {" % " || ".join("%s->%s == NULL" % (options, f) for f in required),
+            "        eosr_result = EOS_EResult::EOS_InvalidParameters;",
+        ]
+    lines.append("    }")
+    if not delegate:
+        return "\n".join(lines + ["    return eosr::traced_result(eosr_trace, eosr_result);", ""])
+    lines += [
+        "    %s eosr_info = {};" % info,
+        "    eosr_info.ResultCode = eosr_result;",
+        "    eosr_info.ClientData = ClientData;",
+    ]
+    for field, since in echoed.items():
+        lines += [
+            "    if (%s != NULL && %s->ApiVersion >= %d) {" % (options, options, since),
+            "        eosr_info.%s = %s->%s;" % (field, options, field),
+            "    }",
+        ]
+    lines += [
+        "    eosr::stub_complete_with(",
+        "        reinterpret_cast<eosr::completion_delegate>(%s), &eosr_info, sizeof(eosr_info));"
+        % delegate,
+        "",
+    ]
+    return "\n".join(lines)
 
 
 def stub_body(name, ret, params, delegate_info):
@@ -168,6 +231,8 @@ def stub_body(name, ret, params, delegate_info):
     unused = "".join("    (void)%s;\n" % param_name(p) for p in params if param_name(p))
     begin = traced + unused
     initialize_outputs = output_initializers(params)
+    if name in EMPTY_ANSWERS:
+        return begin + initialize_outputs + empty_answer(name, params, delegate, info)
     complete = ""
     if delegate and info:
         client_data = "ClientData" if any(param_name(p) == "ClientData" for p in params) else "NULL"
@@ -233,6 +298,9 @@ def main():
     funcs, delegate_info, _ = parse_headers()
 
     todo = {n: v for n, v in funcs.items() if n not in have}
+    unknown = sorted(set(EMPTY_ANSWERS) - set(todo))
+    if unknown:
+        raise ValueError("empty answers for exports that are not stubs: %s" % ", ".join(unknown))
     if "--survey" in sys.argv:
         from collections import Counter
         print("declared in headers : %d" % len(funcs))
@@ -259,6 +327,7 @@ def main():
         "// Nothing here pretends to work. Asynchronous stubs still fire their callback, so a game",
         "// awaiting a completion is never left hanging; AddNotify* returns a real id backed by a",
         "// notification that never fires; getters report nothing rather than a made-up value.",
+        "// Queries for what a LAN never holds (sanctions, cloud files, metrics) find nothing.",
         "",
     ]
     includes = sorted({h for h in by_header})
