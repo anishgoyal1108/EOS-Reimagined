@@ -7,19 +7,22 @@
 namespace eosr {
 namespace platform {
 
-std::vector<u32> broadcast_addresses() {
-    std::vector<u32> out;
+namespace {
 
+// Adds the broadcast address of every adapter with an IPv4 address to `out`. With no adapter at
+// all (every one disabled, or none installed) GetAdaptersInfo reports ERROR_NO_DATA, and there is
+// nothing to add.
+void add_adapter_broadcasts(std::vector<u32>& out) {
     // GetAdaptersInfo tells us how much room it needs, and the table can grow between the two
     // calls, so we retry with the size it reports.
     ULONG size = 0;
     if (GetAdaptersInfo(0, &size) != ERROR_BUFFER_OVERFLOW || size == 0) {
-        return out;
+        return;
     }
     std::vector<u8> storage(size);
     IP_ADAPTER_INFO* adapters = reinterpret_cast<IP_ADAPTER_INFO*>(storage.data());
     if (GetAdaptersInfo(adapters, &size) != NO_ERROR) {
-        return out;
+        return;
     }
 
     for (IP_ADAPTER_INFO* adapter = adapters; adapter != 0; adapter = adapter->Next) {
@@ -44,8 +47,16 @@ std::vector<u32> broadcast_addresses() {
             }
         }
     }
+}
+
+} // namespace
+
+std::vector<u32> broadcast_addresses() {
+    std::vector<u32> out;
+    add_adapter_broadcasts(out);
 
     // Other instances on this machine reach us over loopback, which has no broadcast address.
+    // It is added even when no adapter was found, so they still find each other offline.
     const u32 loopback = 0x7f000001u;
     bool has_loopback = false;
     for (std::size_t i = 0; i < out.size(); i++) {
