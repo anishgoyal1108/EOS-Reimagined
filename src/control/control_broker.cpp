@@ -54,20 +54,19 @@ bool control_broker::start() {
     if (running_) {
         return true;
     }
-    if (!listener_.open_tcp() || !listener_.set_reuseaddr(true)) {
-        listener_.close();
-        return false;
-    }
     // Bind loopback only -- never 0.0.0.0 -- so nothing off this machine can drive local UI events.
-    bool bound = false;
     for (u32 port = control_port_first; port <= control_port_last; port++) {
-        if (listener_.bind(endpoint(ip_loopback, static_cast<u16>(port)))) {
-            port_ = static_cast<u16>(port);
-            bound = true;
+        if (!listener_.open_tcp() || !listener_.set_reuseaddr(true)) {
             break;
         }
+        // Two instances that start together can both bind a free port; only one of them can listen on it.
+        if (listener_.bind(endpoint(ip_loopback, static_cast<u16>(port))) && listener_.listen(4)) {
+            port_ = static_cast<u16>(port);
+            break;
+        }
+        listener_.close();
     }
-    if (!bound || !listener_.listen(4) || !listener_.set_nonblocking(true)) {
+    if (port_ == 0 || !listener_.set_nonblocking(true)) {
         listener_.close();
         port_ = 0;
         return false;
