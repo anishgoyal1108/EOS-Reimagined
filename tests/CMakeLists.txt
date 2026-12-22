@@ -45,6 +45,9 @@ add_executable(unit_tests
     unit/test_friends.cpp
     unit/test_userinfo.cpp
 )
+if(WIN32)
+    target_sources(unit_tests PRIVATE unit/test_socket_win32.cpp)
+endif()
 target_link_libraries(unit_tests PRIVATE eosr_core doctest)
 
 # The identity tests write real profile keys. Pin them to an absolute path under the build tree so

@@ -33,7 +33,7 @@ bool make_tcp_pair(socket& client, socket& server) {
     if (!listener.open_tcp()) {
         return false;
     }
-    listener.set_reuseaddr(true);
+    listener.set_listener_options();
     if (!listener.bind(endpoint(ip_loopback, 0))) {
         return false;
     }
@@ -105,11 +105,20 @@ TEST_CASE("poll times out on an idle socket") {
     net_shutdown();
 }
 
-TEST_CASE("SO_REUSEADDR is settable") {
+TEST_CASE("a loopback port has one listener at a time") {
     REQUIRE(net_init());
-    socket s;
-    REQUIRE(s.open_tcp());
-    CHECK(s.set_reuseaddr(true));
+    socket first;
+    REQUIRE(first.open_tcp());
+    REQUIRE(first.set_listener_options());
+    REQUIRE(first.bind(endpoint(ip_loopback, 0)));
+    REQUIRE(first.listen(1));
+    endpoint local;
+    REQUIRE(first.local_endpoint(local));
+
+    socket second;
+    REQUIRE(second.open_tcp());
+    REQUIRE(second.set_listener_options());
+    CHECK_FALSE((second.bind(local) && second.listen(1)));
     net_shutdown();
 }
 

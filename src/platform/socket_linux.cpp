@@ -269,8 +269,8 @@ bool socket::set_broadcast(bool enabled) {
     return true;
 }
 
-bool socket::set_reuseaddr(bool enabled) {
-    const int value = enabled ? 1 : 0;
+bool socket::set_listener_options() {
+    const int value = 1;
     if (setsockopt(fd_of(handle_), SOL_SOCKET, SO_REUSEADDR, &value, sizeof(value)) != 0) {
         last_error_ = map_errno(errno);
         return false;

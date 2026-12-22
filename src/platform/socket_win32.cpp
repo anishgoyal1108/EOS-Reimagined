@@ -237,9 +237,10 @@ bool socket::set_broadcast(bool enabled) {
     return true;
 }
 
-bool socket::set_reuseaddr(bool enabled) {
-    const int value = enabled ? 1 : 0;
-    if (::setsockopt(sock_of(handle_), SOL_SOCKET, SO_REUSEADDR,
+bool socket::set_listener_options() {
+    // SO_REUSEADDR here would let a second process listen on a port that is already in use.
+    const int value = 1;
+    if (::setsockopt(sock_of(handle_), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
                      reinterpret_cast<const char*>(&value), sizeof(value)) != 0) {
         last_error_ = map_wsa(WSAGetLastError());
         return false;

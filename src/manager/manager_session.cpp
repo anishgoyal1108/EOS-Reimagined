@@ -203,7 +203,7 @@ bool manager_session::open_discovery() {
 }
 
 bool manager_session::open_listener() {
-    if (!listener_.open_tcp() || !listener_.set_reuseaddr(true)) {
+    if (!listener_.open_tcp() || !listener_.set_listener_options()) {
         return false;
     }
     if (!listener_.bind(endpoint(ip_any, 0))) { // ephemeral; peers learn it from our advertisement

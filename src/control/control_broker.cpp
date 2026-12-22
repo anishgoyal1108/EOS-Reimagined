@@ -56,7 +56,7 @@ bool control_broker::start() {
     }
     // Bind loopback only -- never 0.0.0.0 -- so nothing off this machine can drive local UI events.
     for (u32 port = control_port_first; port <= control_port_last; port++) {
-        if (!listener_.open_tcp() || !listener_.set_reuseaddr(true)) {
+        if (!listener_.open_tcp() || !listener_.set_listener_options()) {
             break;
         }
         // Two instances that start together can both bind a free port; only one of them can listen on it.

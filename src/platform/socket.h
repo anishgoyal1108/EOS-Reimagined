@@ -71,7 +71,8 @@ public:
 
     bool set_nonblocking(bool enabled);
     bool set_broadcast(bool enabled);
-    bool set_reuseaddr(bool enabled);
+    // Call before binding a TCP listener, so that its port has no second one on any system.
+    bool set_listener_options();
 
     std::size_t bytes_available();
     bool local_endpoint(endpoint& out);

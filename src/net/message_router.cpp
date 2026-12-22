@@ -257,7 +257,7 @@ bool message_router::open_mesh() {
     if (!mesh_.open_tcp()) {
         return false;
     }
-    if (!mesh_.set_reuseaddr(true)) {
+    if (!mesh_.set_listener_options()) {
         return false;
     }
     // The mesh port is ephemeral; peers learn it from our advertisement rather than guessing.
@@ -277,7 +277,7 @@ bool message_router::open_mesh() {
 
 bool message_router::open_self_pipe() {
     socket listener;
-    if (!listener.open_tcp() || !listener.set_reuseaddr(true)) {
+    if (!listener.open_tcp() || !listener.set_listener_options()) {
         return false;
     }
     if (!listener.bind(endpoint(ip_loopback, 0))) {
