@@ -264,6 +264,7 @@ bool tracer::write_runtime_json(const std::string& run_dir, const resolved_confi
     writer.value_uint(config.discovery_ports.first);
     writer.value_uint(config.discovery_ports.last);
     writer.end_array();
+    writer.field_uint("mesh_port", config.mesh_port);
     writer.field_uint("peer_seed_count", config.peer_seeds.size());
     writer.key("sources");
     writer.begin_object();
@@ -275,6 +276,7 @@ bool tracer::write_runtime_json(const std::string& run_dir, const resolved_confi
     write_origin(writer, "trace_max_bytes", config.sources.trace_max_bytes);
     write_origin(writer, "trace_max_rotated_files", config.sources.trace_max_rotated_files);
     write_origin(writer, "discovery_ports", config.sources.discovery_ports);
+    write_origin(writer, "mesh_port", config.sources.mesh_port);
     write_origin(writer, "peer_seeds", config.sources.peer_seeds);
     write_origin(writer, "instance_label", config.sources.instance_label);
     write_origin(writer, "enable_lan", config.sources.enable_lan);

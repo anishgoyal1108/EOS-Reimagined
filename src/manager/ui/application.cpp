@@ -314,6 +314,7 @@ void reset_configuration_controls(Fl_Widget*, void* value) {
                 selected = std::to_string(state->defaults.trace_max_bytes);
             else if (key == "trace_max_rotated_files")
                 selected = std::to_string(state->defaults.trace_max_rotated_files);
+            else if (key == "mesh_port") selected = std::to_string(state->defaults.mesh_port);
             else if (key == "instance_label") selected = state->defaults.instance_label;
             static_cast<Fl_Input*>(control.first)->value(selected.c_str());
         }
@@ -347,10 +348,14 @@ field_copy copy_for(const std::string& key) {
         c.label = "Discovery ports";
         c.helper = "UDP port range for peer discovery. Every player must use the same "
                    "range (EOSR_DISCOVERY_PORTS).";
+    } else if (key == "mesh_port") {
+        c.label = "Mesh port";
+        c.helper = "TCP port peers connect to; 0 takes any free port. Fix it to open or forward "
+                   "it (EOSR_MESH_PORT).";
     } else if (key == "peer_seeds") {
         c.label = "Peer seeds";
-        c.helper = "Optional IPv4 bootstrap peers for routed networks like Tailscale, "
-                   "one per line (EOSR_PEER_SEEDS).";
+        c.helper = "IPv4 peers on routed networks like Tailscale, one per line; "
+                   "address:port dials a mesh port (EOSR_PEER_SEEDS).";
     } else if (key == "enable_lan") {
         c.label = "LAN networking";
         c.helper = "Off brings the platform up with no peer network at all; everything "
@@ -538,6 +543,8 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
                 value = std::to_string(configuration.trace_max_bytes);
             else if (fields[i].key == "trace_max_rotated_files")
                 value = std::to_string(configuration.trace_max_rotated_files);
+            else if (fields[i].key == "mesh_port")
+                value = std::to_string(configuration.mesh_port);
             else if (fields[i].key == "instance_label") value = configuration.instance_label;
             input->value(value.c_str());
             if (fields[i].key == "instance_label") input->deactivate();
@@ -614,6 +621,10 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
             } else if (key == "trace_max_rotated_files") {
                 if (!parse_integer(value.c_str(), edited.trace_max_rotated_files)) {
                     fl_alert("Trace rotation count must be a decimal integer."); return false;
+                }
+            } else if (key == "mesh_port") {
+                if (!parse_integer(value.c_str(), edited.mesh_port)) {
+                    fl_alert("Mesh port must be a decimal integer."); return false;
                 }
             }
         }
@@ -1428,6 +1439,8 @@ void manager_window::refresh_run_detail() {
                 effective_source_label(run, "enable_lan")
              << "\n  discovery_ports: " << run.effective_discovery_first << "–" <<
                 run.effective_discovery_last << effective_source_label(run, "discovery_ports")
+             << "\n  mesh_port: " << run.effective_mesh_port <<
+                effective_source_label(run, "mesh_port")
              << "\n  peer_seed_count: " << run.effective_peer_seed_count <<
                 effective_source_label(run, "peer_seeds")
              << "\n  enable_overlay: " << (run.effective_enable_overlay ? "true" : "false") <<
@@ -1463,6 +1476,7 @@ void manager_window::refresh_run_detail() {
                  << "\n  enable_lan: " << (configured.enable_lan ? "true" : "false")
                  << "\n  discovery_ports: " << configured.discovery_first << "–" <<
                     configured.discovery_last
+                 << "\n  mesh_port: " << configured.mesh_port
                  << "\n  peer_seed_count: " << configured.peer_seeds.size()
                  << "\n  enable_overlay: " << (configured.enable_overlay ? "true" : "false")
                  << "\n  unlock_dlcs: " << (configured.unlock_dlcs ? "true" : "false")

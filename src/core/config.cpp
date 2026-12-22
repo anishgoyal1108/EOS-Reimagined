@@ -323,18 +323,37 @@ bool parse_ipv4_literal(const std::string& text, u32& out) {
     return true;
 }
 
-bool parse_peer_seeds(const std::vector<std::string>& values, std::vector<u32>& out,
-                      const char*& reason) {
-    std::vector<u32> parsed;
+// "address" or "address:port"; the port of a bare address is 0.
+bool parse_peer_seed(const std::string& text, platform::endpoint& out) {
+    const std::size_t colon = text.find(':');
+    if (!parse_ipv4_literal(text.substr(0, colon), out.ip)) {
+        return false;
+    }
+    if (colon == std::string::npos) {
+        return true;
+    }
+    const std::string digits = text.substr(colon + 1);
+    i64 port = 0;
+    if (digits.empty() || digits[0] == '0' || !parse_int(digits, port) || port <= 0 ||
+        port > max_port) {
+        return false;
+    }
+    out.port = static_cast<u16>(port);
+    return true;
+}
+
+bool parse_peer_seeds(const std::vector<std::string>& values,
+                      std::vector<platform::endpoint>& out, const char*& reason) {
+    std::vector<platform::endpoint> parsed;
     for (std::size_t i = 0; i < values.size(); i++) {
-        u32 address = 0;
-        if (!parse_ipv4_literal(trim_ascii_space(values[i]), address)) {
+        platform::endpoint seed;
+        if (!parse_peer_seed(trim_ascii_space(values[i]), seed)) {
             reason = "invalid address";
             return false;
         }
         bool duplicate = false;
         for (std::size_t k = 0; k < parsed.size(); k++) {
-            if (parsed[k] == address) {
+            if (parsed[k].ip == seed.ip && parsed[k].port == seed.port) {
                 duplicate = true;
                 break;
             }
@@ -344,7 +363,7 @@ bool parse_peer_seeds(const std::vector<std::string>& values, std::vector<u32>& 
                 reason = "too many addresses";
                 return false;
             }
-            parsed.push_back(address);
+            parsed.push_back(seed);
         }
     }
     out = parsed;
@@ -441,7 +460,8 @@ void reject_unsupported(const config_source& source, const char* key, const char
 resolved_config_sources::resolved_config_sources()
     : display_name(config_origin::unknown), trace_level(config_origin::unknown),
       trace_max_bytes(config_origin::unknown), trace_max_rotated_files(config_origin::unknown),
-      discovery_ports(config_origin::unknown), peer_seeds(config_origin::unknown),
+      discovery_ports(config_origin::unknown), mesh_port(config_origin::unknown),
+      peer_seeds(config_origin::unknown),
       instance_label(config_origin::unknown), trace_dir(config_origin::unknown),
       locale(config_origin::unknown), log_level(config_origin::unknown),
       enable_lan(config_origin::unknown), enable_overlay(config_origin::unknown),
@@ -475,6 +495,7 @@ resolved_config resolve_config(const config_source& source, const config_default
     config.sources.trace_max_bytes = config_origin::default_value;
     config.sources.trace_max_rotated_files = config_origin::default_value;
     config.sources.discovery_ports = config_origin::default_value;
+    config.sources.mesh_port = config_origin::default_value;
     config.sources.peer_seeds = config_origin::default_value;
     config.sources.instance_label = config_origin::default_value;
     config.sources.trace_dir = config_origin::default_value;
@@ -639,6 +660,35 @@ resolved_config resolve_config(const config_source& source, const config_default
         if (used != 0) {
             config.discovery_ports = range;
             config.sources.discovery_ports = origin_from_name(used);
+        }
+    }
+
+    // mesh_port.
+    {
+        i64 port = 0;
+        const char* used = 0;
+        if (env_value(source, "EOSR_MESH_PORT", raw)) {
+            if (!parse_int(raw, port)) {
+                add_diag(diagnostics, "mesh_port", "environment", "not an integer", "ignored");
+            } else if (port < 0 || port > max_port) {
+                add_diag(diagnostics, "mesh_port", "environment", "out of range", "ignored");
+            } else {
+                used = "environment";
+            }
+        }
+        if (used == 0) {
+            const lookup found = source.file_int("mesh_port", port);
+            if (found == lookup::wrong_type) {
+                add_diag(diagnostics, "mesh_port", "file", "wrong type", "ignored");
+            } else if (found == lookup::ok && (port < 0 || port > max_port)) {
+                add_diag(diagnostics, "mesh_port", "file", "out of range", "ignored");
+            } else if (found == lookup::ok) {
+                used = "file";
+            }
+        }
+        if (used != 0) {
+            config.mesh_port = static_cast<u16>(port);
+            config.sources.mesh_port = origin_from_name(used);
         }
     }
 

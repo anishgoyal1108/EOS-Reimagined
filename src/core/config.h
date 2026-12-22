@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "common/types.h"
+#include "platform/socket.h"
 
 namespace eosr {
 
@@ -61,6 +62,7 @@ struct resolved_config_sources {
     config_origin trace_max_bytes;
     config_origin trace_max_rotated_files;
     config_origin discovery_ports;
+    config_origin mesh_port;
     config_origin peer_seeds;
     config_origin instance_label;
     config_origin trace_dir;
@@ -96,7 +98,8 @@ struct resolved_config {
     u64 trace_max_bytes = 0;               // per-file cap before rotation, clamped to its range
     u32 trace_max_rotated_files = 0;       // rotated files kept, not counting the live one
     discovery_range discovery_ports = discovery_range();
-    std::vector<u32> peer_seeds;           // validated unicast IPv4 addresses, in host byte order
+    u16 mesh_port = 0;                     // TCP port of the peer mesh; 0 takes any free one
+    std::vector<platform::endpoint> peer_seeds; // validated unicast addresses; port 0: discovery
     std::string instance_label;            // path-safe slug, or empty when unset
 
     // Emulator behaviour the game itself does not set. These drive the platform, not the trace.

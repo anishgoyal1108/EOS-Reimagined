@@ -41,6 +41,7 @@ struct manager_configuration {
     std::string locale;
     u16 discovery_first;
     u16 discovery_last;
+    i64 mesh_port;
     std::vector<std::string> peer_seeds;
     bool enable_lan;
     std::string log_level;

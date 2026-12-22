@@ -198,6 +198,7 @@ void apply_configuration_preset(manager_configuration& target,
     target.locale = preset.locale;
     target.discovery_first = preset.discovery_first;
     target.discovery_last = preset.discovery_last;
+    target.mesh_port = preset.mesh_port;
     target.peer_seeds = preset.peer_seeds;
     target.enable_lan = preset.enable_lan;
     target.log_level = preset.log_level;

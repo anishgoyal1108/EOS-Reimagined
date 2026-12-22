@@ -127,6 +127,7 @@ TEST_CASE("defaults apply when nothing is configured") {
     CHECK(config.trace_max_rotated_files == 8u);
     CHECK(config.discovery_ports.first == 55789);
     CHECK(config.discovery_ports.last == 55798);
+    CHECK(config.mesh_port == 0);
     CHECK(config.peer_seeds.empty());
     CHECK(config.instance_label.empty());
     CHECK(config.diagnostics.empty());
@@ -150,6 +151,7 @@ TEST_CASE("resolved manager directives retain their effective source") {
     source.envs["EOSR_TRACE_MAX_BYTES"] = "131072";
     source.file_ints["trace_max_rotated_files"] = 4;
     source.envs["EOSR_DISCOVERY_PORTS"] = "56000-56002";
+    source.file_ints["mesh_port"] = 28900;
     source.file_string_arrays["peer_seeds"].push_back("192.0.2.10");
     source.envs["EOSR_INSTANCE_LABEL"] = "alice";
     source.file_strings["trace_dir"] = "diagnostics";
@@ -165,6 +167,7 @@ TEST_CASE("resolved manager directives retain their effective source") {
     CHECK(config.sources.trace_max_bytes == config_origin::environment);
     CHECK(config.sources.trace_max_rotated_files == config_origin::file);
     CHECK(config.sources.discovery_ports == config_origin::environment);
+    CHECK(config.sources.mesh_port == config_origin::file);
     CHECK(config.sources.peer_seeds == config_origin::file);
     CHECK(config.sources.instance_label == config_origin::environment);
     CHECK(config.sources.trace_dir == config_origin::file);
@@ -176,6 +179,7 @@ TEST_CASE("resolved manager directives retain their effective source") {
 
     const resolved_config defaults = resolve_config(fake_source(), make_defaults());
     CHECK(defaults.sources.display_name == config_origin::default_value);
+    CHECK(defaults.sources.mesh_port == config_origin::default_value);
     CHECK(defaults.sources.peer_seeds == config_origin::default_value);
     CHECK(defaults.sources.enable_lan == config_origin::default_value);
 }
@@ -353,8 +357,8 @@ TEST_CASE("peer seeds parse as bounded IPv4 literals with environment precedence
 
     const resolved_config config = resolve_config(source, make_defaults());
     REQUIRE(config.peer_seeds.size() == 2);
-    CHECK(config.peer_seeds[0] == 0x6450254cu);
-    CHECK(config.peer_seeds[1] == 0x645b0203u);
+    CHECK(config.peer_seeds[0].ip == 0x6450254cu);
+    CHECK(config.peer_seeds[1].ip == 0x645b0203u);
     CHECK(config.diagnostics.empty());
 }
 
@@ -365,13 +369,16 @@ TEST_CASE("an invalid peer-seed environment value falls through to the file atom
 
     const resolved_config config = resolve_config(source, make_defaults());
     REQUIRE(config.peer_seeds.size() == 1);
-    CHECK(config.peer_seeds[0] == 0x64460102u);
+    CHECK(config.peer_seeds[0].ip == 0x64460102u);
     CHECK(has_diagnostic(config, "peer_seeds environment invalid address ignored"));
 }
 
 TEST_CASE("peer seeds reject non-unicast addresses and wrong JSON shapes") {
     const char* invalid[] = {"0.0.0.0", "0.1.2.3", "224.0.0.1", "255.255.255.255", "100.80.037.76",
-                             "100.80.37", "100.80.37.256", "100.80.37.76:55789"};
+                             "100.80.37", "100.80.37.256", "100.80.37.76:", "100.80.37.76:0",
+                             "100.80.37.76:65536", "100.80.37.76:028900", "100.80.37.76:-1",
+                             "100.80.37.76:28900x", "100.80.37.76:28900:1", "100.80.37.76: 28900",
+                             "100.80.37.76:4294996196", ":28900", "0.0.0.0:28900"};
     for (std::size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         fake_source source;
         source.file_string_arrays["peer_seeds"].push_back(invalid[i]);
@@ -385,6 +392,71 @@ TEST_CASE("peer seeds reject non-unicast addresses and wrong JSON shapes") {
     const resolved_config config = resolve_config(wrong_type, make_defaults());
     CHECK(config.peer_seeds.empty());
     CHECK(has_diagnostic(config, "peer_seeds file wrong type ignored"));
+}
+
+TEST_CASE("a peer seed with a port keeps it and stays apart from the bare address") {
+    fake_source source;
+    source.envs["EOSR_PEER_SEEDS"] =
+        "100.80.37.76:28900, 100.80.37.76,100.80.37.76:28901,100.80.37.76:28900,10.0.0.7:65535";
+
+    const resolved_config config = resolve_config(source, make_defaults());
+    REQUIRE(config.peer_seeds.size() == 4);
+    CHECK(config.peer_seeds[0].ip == 0x6450254cu);
+    CHECK(config.peer_seeds[0].port == 28900);
+    CHECK(config.peer_seeds[1].ip == 0x6450254cu);
+    CHECK(config.peer_seeds[1].port == 0);
+    CHECK(config.peer_seeds[2].port == 28901);
+    CHECK(config.peer_seeds[3].ip == 0x0a000007u);
+    CHECK(config.peer_seeds[3].port == 65535);
+    CHECK(config.diagnostics.empty());
+}
+
+TEST_CASE("the mesh port comes from the environment, then the file, then any free port") {
+    fake_source source;
+    source.file_ints["mesh_port"] = 28900;
+    resolved_config config = resolve_config(source, make_defaults());
+    CHECK(config.mesh_port == 28900);
+    CHECK(config.sources.mesh_port == config_origin::file);
+
+    source.envs["EOSR_MESH_PORT"] = "65535";
+    config = resolve_config(source, make_defaults());
+    CHECK(config.mesh_port == 65535);
+    CHECK(config.sources.mesh_port == config_origin::environment);
+
+    source.envs["EOSR_MESH_PORT"] = "0";
+    config = resolve_config(source, make_defaults());
+    CHECK(config.mesh_port == 0);
+    CHECK(config.sources.mesh_port == config_origin::environment);
+    CHECK(config.diagnostics.empty());
+}
+
+TEST_CASE("a bad mesh port is reported and falls through") {
+    const char* invalid[] = {"port", "28900x", " 28900", "-1", "65536", "9223372036854775807"};
+    for (std::size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        fake_source source;
+        source.envs["EOSR_MESH_PORT"] = invalid[i];
+        source.file_ints["mesh_port"] = 28900;
+        const resolved_config config = resolve_config(source, make_defaults());
+        CHECK(config.mesh_port == 28900);
+        CHECK(has_diagnostic(config, i < 3 ? "mesh_port environment not an integer ignored"
+                                           : "mesh_port environment out of range ignored"));
+    }
+
+    const i64 out_of_range[] = {-1, 65536};
+    for (std::size_t i = 0; i < 2; i++) {
+        fake_source source;
+        source.file_ints["mesh_port"] = out_of_range[i];
+        const resolved_config config = resolve_config(source, make_defaults());
+        CHECK(config.mesh_port == 0);
+        CHECK(config.sources.mesh_port == config_origin::default_value);
+        CHECK(has_diagnostic(config, "mesh_port file out of range ignored"));
+    }
+
+    fake_source wrong_type;
+    wrong_type.file_strings["mesh_port"] = "28900";
+    const resolved_config config = resolve_config(wrong_type, make_defaults());
+    CHECK(config.mesh_port == 0);
+    CHECK(has_diagnostic(config, "mesh_port file wrong type ignored"));
 }
 
 TEST_CASE("peer seeds are capped by unique address count") {

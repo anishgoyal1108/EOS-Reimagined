@@ -156,7 +156,7 @@ TEST_CASE("runtime metadata reports only the peer-seed count") {
     const std::string trace_dir = fx.sub("traces");
     platform::make_directories(trace_dir);
     resolved_config config = make_config(trace_level::lifecycle, trace_dir, std::string());
-    config.peer_seeds.push_back(0x6450254cu);
+    config.peer_seeds.push_back(platform::endpoint(0x6450254cu, 28977));
 
     tracer t;
     t.start(config);
@@ -164,6 +164,7 @@ TEST_CASE("runtime metadata reports only the peer-seed count") {
     const std::string runtime = slurp(t.run_directory() + "/runtime.json");
     CHECK(runtime.find("\"peer_seed_count\":1") != std::string::npos);
     CHECK(runtime.find("100.80.37.76") == std::string::npos);
+    CHECK(runtime.find("28977") == std::string::npos);
     t.stop();
 }
 
@@ -177,6 +178,8 @@ TEST_CASE("runtime metadata records effective manager values and their sources")
     config.sources.trace_dir = config_origin::default_value;
     config.sources.trace_max_bytes = config_origin::file;
     config.sources.trace_max_rotated_files = config_origin::file;
+    config.mesh_port = 28900;
+    config.sources.mesh_port = config_origin::file;
 
     tracer t;
     t.start(config);
@@ -189,6 +192,8 @@ TEST_CASE("runtime metadata records effective manager values and their sources")
     CHECK(runtime.find("\"display_name\":\"environment\"") != std::string::npos);
     CHECK(runtime.find("\"trace_level\":\"file\"") != std::string::npos);
     CHECK(runtime.find("\"trace_dir\":\"default\"") != std::string::npos);
+    CHECK(runtime.find("\"mesh_port\":28900") != std::string::npos);
+    CHECK(runtime.find("\"mesh_port\":\"file\"") != std::string::npos);
     t.stop();
 }
 

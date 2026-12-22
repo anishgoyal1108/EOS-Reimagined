@@ -98,6 +98,7 @@ struct run_summary {
     bool effective_unlock_dlcs;
     u64 effective_discovery_first;
     u64 effective_discovery_last;
+    u64 effective_mesh_port;
     u64 effective_peer_seed_count;
     std::map<std::string, std::string> effective_sources;
     bool effective_config_present;

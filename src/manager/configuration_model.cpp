@@ -251,6 +251,28 @@ bool ipv4(const std::string& value) {
     return position == value.size() && address != 0 && (address >> 24) < 224;
 }
 
+bool peer_seed(const std::string& value) {
+    const std::size_t colon = value.find(':');
+    if (!ipv4(value.substr(0, colon))) {
+        return false;
+    }
+    if (colon == std::string::npos) {
+        return true;
+    }
+    const std::string digits = value.substr(colon + 1);
+    if (digits.empty() || digits.size() > 5 || digits[0] == '0') {
+        return false;
+    }
+    unsigned int port = 0;
+    for (std::size_t i = 0; i < digits.size(); i++) {
+        if (digits[i] < '0' || digits[i] > '9') {
+            return false;
+        }
+        port = port * 10 + static_cast<unsigned int>(digits[i] - '0');
+    }
+    return port <= 65535;
+}
+
 std::string normalize_log_level(const std::string& value) {
     if (value == "error") {
         return "err";
@@ -398,6 +420,8 @@ const std::vector<configuration_field>& configuration_fields() {
                                configuration_field_kind::text));
         fields.push_back(field("discovery_ports", "EOSR_DISCOVERY_PORTS", "LAN",
                                configuration_field_kind::port_range));
+        fields.push_back(field("mesh_port", "EOSR_MESH_PORT", "LAN",
+                               configuration_field_kind::integer));
         fields.push_back(field("peer_seeds", "EOSR_PEER_SEEDS", "LAN",
                                configuration_field_kind::string_list));
         fields.push_back(field("enable_lan", "EOSR_ENABLE_LAN", "LAN",
@@ -436,6 +460,7 @@ manager_configuration default_manager_configuration() {
     config.locale = "en";
     config.discovery_first = 55789;
     config.discovery_last = 55798;
+    config.mesh_port = 0;
     config.enable_lan = true;
     config.log_level = "off";
     config.trace_level = "off";
@@ -491,6 +516,7 @@ bool parse_manager_configuration(const std::string& bytes, manager_configuration
     }
     bool present = false;
     if (!get_ports(root, parsed.discovery_first, parsed.discovery_last, parsed.import_issues) ||
+        !get_int(root, "mesh_port", parsed.mesh_port, parsed.import_issues) ||
         !get_seeds(root, parsed.peer_seeds, parsed.import_issues) ||
         !get_bool(root, "enable_lan", parsed.enable_lan, parsed.import_issues) ||
         !get_string(root, "log_level", parsed.log_level, present, parsed.import_issues) ||
@@ -532,14 +558,18 @@ configuration_validation validate_manager_configuration(const manager_configurat
         static_cast<unsigned int>(config.discovery_last - config.discovery_first) + 1 > 64) {
         diagnostic(out, "discovery_ports", "invalid or over-wide port range", "reject", true);
     }
+    if (config.mesh_port < 0 || config.mesh_port > 65535) {
+        diagnostic(out, "mesh_port", "not a port from 0 through 65535", "reject", true);
+    }
     if (config.peer_seeds.size() > 16) {
         diagnostic(out, "peer_seeds", "more than 16 addresses", "reject", true);
     } else {
         std::set<std::string> seeds;
         bool duplicate = false;
         for (std::size_t i = 0; i < config.peer_seeds.size(); i++) {
-            if (!ipv4(config.peer_seeds[i])) {
-                diagnostic(out, "peer_seeds", "invalid unicast IPv4 literal", "reject", true);
+            if (!peer_seed(config.peer_seeds[i])) {
+                diagnostic(out, "peer_seeds", "invalid unicast IPv4 literal or port", "reject",
+                           true);
                 break;
             }
             if (!seeds.insert(config.peer_seeds[i]).second) {
@@ -601,6 +631,7 @@ std::string serialize_manager_configuration(const manager_configuration& config)
     ports.elements.push_back(json_int(config.discovery_first));
     ports.elements.push_back(json_int(config.discovery_last));
     root.members["discovery_ports"] = ports;
+    root.members["mesh_port"] = json_int(config.mesh_port);
     json_value seeds = json_array();
     for (std::size_t i = 0; i < config.peer_seeds.size(); i++) {
         seeds.elements.push_back(json_string(config.peer_seeds[i]));

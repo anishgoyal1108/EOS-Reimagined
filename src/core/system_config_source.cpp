@@ -19,7 +19,7 @@ const char* const recognized_env[] = {
     "EOSR_DISPLAY_NAME", "EOSR_RUN_DIR",       "EOSR_TRACE_DIR",       "EOSR_TRACE",
     "EOSR_TRACE_MAX_BYTES", "EOSR_TRACE_MAX_ROTATED", "EOSR_DISCOVERY_PORTS", "EOSR_INSTANCE_LABEL",
     "EOSR_LOCALE", "EOSR_LOG_LEVEL", "EOSR_ENABLE_LAN", "EOSR_ENABLE_OVERLAY", "EOSR_UNLOCK_DLCS",
-    "EOSR_PEER_SEEDS"
+    "EOSR_PEER_SEEDS", "EOSR_MESH_PORT"
 };
 
 // A stable machine-readable reason; the free-text detail (a parser message, say) goes in `message` so

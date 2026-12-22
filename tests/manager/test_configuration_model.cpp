@@ -9,7 +9,7 @@ using namespace eosr::manager;
 
 TEST_CASE("the shared configuration schema exposes every SDK file directive") {
     const std::vector<configuration_field>& fields = configuration_fields();
-    REQUIRE(fields.size() == 13);
+    REQUIRE(fields.size() == 14);
     std::set<std::string> keys;
     for (std::size_t i = 0; i < fields.size(); i++) {
         CHECK_FALSE(fields[i].key.empty());
@@ -17,6 +17,7 @@ TEST_CASE("the shared configuration schema exposes every SDK file directive") {
         CHECK(keys.insert(fields[i].key).second);
     }
     CHECK(keys.count("display_name") == 1);
+    CHECK(keys.count("mesh_port") == 1);
     CHECK(keys.count("peer_seeds") == 1);
     CHECK(keys.count("unlock_dlcs") == 1);
 }
@@ -24,7 +25,8 @@ TEST_CASE("the shared configuration schema exposes every SDK file directive") {
 TEST_CASE("all configuration fields parse validate and serialize deterministically") {
     const std::string input =
         "{\"display_name\":\"Alice\",\"locale\":\"pt-BR\","
-        "\"discovery_ports\":[56000,56010],\"peer_seeds\":[\"100.70.1.2\",\"10.0.0.7\"],"
+        "\"discovery_ports\":[56000,56010],\"mesh_port\":28900,"
+        "\"peer_seeds\":[\"100.70.1.2\",\"10.0.0.7:28901\"],"
         "\"enable_lan\":true,\"log_level\":\"debug\",\"trace_level\":\"lifecycle\","
         "\"trace_dir\":\"diagnostics\",\"trace_max_bytes\":1048576,"
         "\"trace_max_rotated_files\":4,\"instance_label\":\"alice-1\","
@@ -36,7 +38,9 @@ TEST_CASE("all configuration fields parse validate and serialize deterministical
     const configuration_validation validation = validate_manager_configuration(config);
     REQUIRE(validation.valid);
     CHECK(validation.normalized.display_name == "Alice");
+    CHECK(validation.normalized.mesh_port == 28900);
     REQUIRE(validation.normalized.peer_seeds.size() == 2);
+    CHECK(validation.normalized.peer_seeds[1] == "10.0.0.7:28901");
     CHECK(validation.normalized.trace_level == "lifecycle");
 
     const std::string output = serialize_manager_configuration(validation.normalized);
@@ -94,7 +98,7 @@ TEST_CASE("wrong-typed known fields import as SDK defaults with actionable diagn
     std::string error;
     REQUIRE(parse_manager_configuration(
         "{\"display_name\":7,\"username\":\"AliasMustNotWin\","
-        "\"discovery_ports\":\"bad\",\"peer_seeds\":[\"10.0.0.2\",3],"
+        "\"discovery_ports\":\"bad\",\"mesh_port\":\"28900\",\"peer_seeds\":[\"10.0.0.2\",3],"
         "\"enable_lan\":\"yes\",\"trace_max_bytes\":false,"
         "\"future_setting\":42}", config, error));
     CHECK(error.empty());
@@ -103,7 +107,8 @@ TEST_CASE("wrong-typed known fields import as SDK defaults with actionable diagn
     CHECK(config.peer_seeds.empty());
     CHECK(config.enable_lan);
     CHECK(config.trace_max_bytes == 67108864);
-    CHECK(config.import_issues.size() == 5);
+    CHECK(config.mesh_port == 0);
+    CHECK(config.import_issues.size() == 6);
     const std::string saved = serialize_manager_configuration(config);
     CHECK(saved.find("AliasMustNotWin") != std::string::npos); // preserved alias is unknown now
     CHECK(saved.find("\"display_name\":\"Player\"") != std::string::npos);

@@ -46,7 +46,7 @@ struct source_fixture {
         const char* names[] = {"EOSR_CONFIG",          "EOSR_DISPLAY_NAME", "EOSR_TRACE",
                                "EOSR_DISCOVERY_PORTS",  "EOSR_TRACE_MAX_BYTES",
                                "EOSR_TRACE_MAX_ROTATED", "EOSR_TRACE_DIR", "EOSR_INSTANCE_LABEL",
-                               "EOSR_RUN_DIR", "EOSR_PEER_SEEDS"};
+                               "EOSR_RUN_DIR", "EOSR_PEER_SEEDS", "EOSR_MESH_PORT"};
         for (std::size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
             unset_env(names[i]);
         }
@@ -184,6 +184,15 @@ TEST_CASE("the environment is snapshotted at construction") {
     std::string value;
     CHECK(source.env("EOSR_DISPLAY_NAME", value));
     CHECK(value == "Snapshot"); // the later change does not move the snapshot
+}
+
+TEST_CASE("the mesh port is snapshotted from the environment") {
+    source_fixture fx("mesh-port");
+    set_env("EOSR_MESH_PORT", "28900");
+    const system_config_source source(fx.dir);
+    std::string value;
+    REQUIRE(source.env("EOSR_MESH_PORT", value));
+    CHECK(value == "28900");
 }
 
 TEST_CASE("peer seeds are read from the file and snapshotted from the environment") {

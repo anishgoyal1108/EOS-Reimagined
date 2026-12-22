@@ -104,7 +104,11 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
         net_config net;
         net.discovery_port_first = run_config_.discovery_ports.first;
         net.discovery_port_last = run_config_.discovery_ports.last;
-        net.peer_seed_addresses = run_config_.peer_seeds;
+        for (std::size_t i = 0; i < run_config_.peer_seeds.size(); i++) {
+            if (run_config_.peer_seeds[i].port == 0) {
+                net.peer_seed_addresses.push_back(run_config_.peer_seeds[i].ip);
+            }
+        }
         network_.set_config(net);
     }
     // enable_lan false is the one way to run with no peer network at all: everything local keeps

@@ -159,12 +159,13 @@ std::string runtime(const std::string& id) {
            "\"enable_overlay\":false,\"unlock_dlcs\":false,"
            "\"trace_dir\":\"C:\\\\eosr\\\\traces\",\"trace_max_bytes\":65536,"
            "\"trace_max_rotated_files\":8,\"discovery_ports\":[55789,55798],"
+           "\"mesh_port\":28900,"
            "\"peer_seed_count\":0,\"sources\":{\"display_name\":\"file\","
            "\"locale\":\"default\",\"trace_level\":\"file\","
            "\"log_level\":\"environment\",\"enable_lan\":\"file\","
            "\"trace_dir\":\"default\",\"trace_max_bytes\":\"file\","
            "\"trace_max_rotated_files\":\"file\","
-           "\"discovery_ports\":\"default\",\"peer_seeds\":\"default\","
+           "\"discovery_ports\":\"default\",\"mesh_port\":\"file\",\"peer_seeds\":\"default\","
            "\"instance_label\":\"file\",\"enable_overlay\":\"default\","
            "\"unlock_dlcs\":\"default\"}}}";
 }
@@ -224,6 +225,9 @@ TEST_CASE("run indexing streams lifecycle outcomes and ignores only a torn final
     CHECK(run.effective_enable_lan);
     CHECK(run.effective_discovery_first == 55789);
     CHECK(run.effective_discovery_last == 55798);
+    CHECK(run.effective_mesh_port == 28900);
+    REQUIRE(run.effective_sources.find("mesh_port") != run.effective_sources.end());
+    CHECK(run.effective_sources.find("mesh_port")->second == "file");
     CHECK(run.discovery_port == 55791);
     CHECK(run.discover_count == 1);
     CHECK(run.handshake_count == 1);

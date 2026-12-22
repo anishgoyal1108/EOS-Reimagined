@@ -54,7 +54,9 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     config.locale = "pt-BR";
     config.discovery_first = 56000;
     config.discovery_last = 56010;
+    config.mesh_port = 28900;
     config.peer_seeds.push_back("100.70.1.2");
+    config.peer_seeds.push_back("100.70.1.3:28901");
     config.enable_lan = false;
     config.log_level = "warning";
     config.trace_level = "lifecycle";
@@ -71,8 +73,12 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     CHECK(sdk.locale == validation.normalized.locale);
     CHECK(sdk.discovery_ports.first == validation.normalized.discovery_first);
     CHECK(sdk.discovery_ports.last == validation.normalized.discovery_last);
-    REQUIRE(sdk.peer_seeds.size() == 1);
-    CHECK(sdk.peer_seeds[0] == 0x64460102u);
+    CHECK(sdk.mesh_port == validation.normalized.mesh_port);
+    REQUIRE(sdk.peer_seeds.size() == 2);
+    CHECK(sdk.peer_seeds[0].ip == 0x64460102u);
+    CHECK(sdk.peer_seeds[0].port == 0);
+    CHECK(sdk.peer_seeds[1].ip == 0x64460103u);
+    CHECK(sdk.peer_seeds[1].port == 28901);
     CHECK(sdk.enable_lan == validation.normalized.enable_lan);
     CHECK(sdk.logging == log_level::warn);
     CHECK(sdk.level == trace_level::lifecycle);
@@ -86,6 +92,7 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     CHECK(sdk.sources.display_name == config_origin::file);
     CHECK(sdk.sources.locale == config_origin::file);
     CHECK(sdk.sources.discovery_ports == config_origin::file);
+    CHECK(sdk.sources.mesh_port == config_origin::file);
     CHECK(sdk.sources.peer_seeds == config_origin::file);
     CHECK(sdk.sources.enable_lan == config_origin::file);
     CHECK(sdk.sources.log_level == config_origin::file);
@@ -96,4 +103,28 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     CHECK(sdk.sources.instance_label == config_origin::file);
     CHECK(sdk.sources.enable_overlay == config_origin::file);
     CHECK(sdk.sources.unlock_dlcs == config_origin::file);
+}
+
+TEST_CASE("the manager and the SDK accept the same peer seed ports and mesh ports") {
+    const char* seeds[] = {"10.0.0.7", "10.0.0.7:1", "10.0.0.7:65535", "10.0.0.7:", "10.0.0.7:0",
+                           "10.0.0.7:65536", "10.0.0.7:01", "10.0.0.7:x", "10.0.0.7:1:2",
+                           ":28900"};
+    for (std::size_t i = 0; i < sizeof(seeds) / sizeof(seeds[0]); i++) {
+        manager::manager_configuration config = manager::default_manager_configuration();
+        config.peer_seeds.push_back(seeds[i]);
+        CAPTURE(seeds[i]);
+        CHECK(manager::validate_manager_configuration(config).valid == (i < 3));
+        CHECK(resolve_manager_output(config).peer_seeds.size() == (i < 3 ? 1u : 0u));
+    }
+
+    const i64 ports[] = {0, 1, 65535, -1, 65536};
+    for (std::size_t i = 0; i < sizeof(ports) / sizeof(ports[0]); i++) {
+        manager::manager_configuration config = manager::default_manager_configuration();
+        config.mesh_port = ports[i];
+        CAPTURE(ports[i]);
+        const resolved_config sdk = resolve_manager_output(config);
+        CHECK(manager::validate_manager_configuration(config).valid == (i < 3));
+        CHECK(sdk.mesh_port == (i < 3 ? ports[i] : 0));
+        CHECK(sdk.diagnostics.empty() == (i < 3));
+    }
 }
