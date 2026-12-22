@@ -36,9 +36,11 @@ Separate records avoid duplicate JSON keys and make the two meanings of `port` u
 
 ## Authenticated TCP mesh
 
-After discovery the lower derived Product User ID dials and the higher accepts. A peer seed with a
-port is dialed without discovery and with no expected ID, whichever ID is lower; that dial is
-repeated every two seconds while the peer proved there is not connected or is silent. The game's own
+After discovery the lower derived Product User ID dials and the higher accepts. The higher answers
+each advertisement of a lower ID it is not connected to with one of its own, sent to that address
+only, so two games that start together need not wait for the next interval. A peer seed with a port
+is dialed without discovery and with no expected ID, whichever ID is lower; that dial is repeated
+every two seconds while the peer proved there is not connected or is silent. The game's own
 address ends as `own_identity` and is not dialed again.
 
 Two connections can therefore exist for a moment, and the lower ID decides which one stays: it adopts

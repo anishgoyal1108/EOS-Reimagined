@@ -23,6 +23,7 @@
 #include "platform/socket.h"
 
 #include "fixed_profile.h"
+#include "router_instance.h"
 
 using namespace eosr;
 
@@ -1279,22 +1280,8 @@ TEST_CASE("datagrams nobody can use do not hide the advertisement behind them") 
     REQUIRE(listener.local_endpoint(mesh));
     REQUIRE(listener.listen(1));
 
-    net_advertise infos;
-    infos.product_user_id = "zzzz"; // above every derived id, so ours is the one that dials
-    infos.game_id = "test-game";
-    infos.tcp_port = mesh.port;
-    infos.udp_port = 1;
-    byte_writer payload;
-    serialize(payload, infos);
-    net_envelope hint;
-    hint.type_tag = static_cast<u16>(message_type::net_advertise);
-    hint.source_id = infos.product_user_id;
-    hint.game_id = infos.game_id;
-    hint.payload = payload.data();
-    byte_writer writer;
-    serialize(writer, hint);
-    std::vector<u8> datagram(1, 0x01);
-    datagram.insert(datagram.end(), writer.data().begin(), writer.data().end());
+    // Above every derived id, so ours is the one that dials.
+    const std::vector<u8> datagram = test::advertisement_of("zzzz", "test-game", mesh.port);
 
     platform::socket stranger;
     REQUIRE(stranger.open_udp());
@@ -1307,5 +1294,40 @@ TEST_CASE("datagrams nobody can use do not hide the advertisement behind them") 
 
     router.cb_run_frame();
     CHECK(router.dialing_peer_count() == 1);
+    platform::net_shutdown();
+}
+
+TEST_CASE("the higher id answers an advertisement at once with one datagram and the lower does not") {
+    REQUIRE(platform::net_init());
+    message_router router;
+    REQUIRE(start_router(router, 56310));
+    router.cb_run_frame(); // the regular advertisement is out, the next is two seconds away
+
+    platform::socket stranger;
+    REQUIRE(stranger.open_udp());
+    REQUIRE(stranger.bind(platform::endpoint(platform::ip_loopback, 0)));
+    REQUIRE(stranger.set_nonblocking(true));
+    const platform::endpoint discovery(platform::ip_loopback, router.discovery_port());
+    const std::string id_length(router.product_user_id().size() - 1, '0');
+    const std::string ids[] = {"0" + id_length, "z" + id_length};
+    for (std::size_t i = 0; i < 2; i++) {
+        CAPTURE(i);
+        const std::vector<u8> datagram = test::advertisement_of(ids[i], "test-game", 1);
+        REQUIRE(stranger.send_to(datagram.data(), datagram.size(), discovery) ==
+                static_cast<int>(datagram.size()));
+        std::size_t answers = 0;
+        for (int tick = 0; tick < 50; tick++) {
+            router.cb_run_frame();
+            u8 answer[4096];
+            platform::endpoint from;
+            const int count = stranger.recv_from(answer, sizeof(answer), from);
+            if (count > 0) {
+                answers++;
+                CHECK(count == static_cast<int>(datagram.size()));
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        CHECK(answers == (i == 0 ? 1 : 0));
+    }
     platform::net_shutdown();
 }

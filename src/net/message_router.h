@@ -272,6 +272,7 @@ private:
     void advertise();
     // Who we are, where our mesh listens, and where our datagrams should be sent.
     net_envelope self_advertisement() const;
+    std::vector<u8> discovery_datagram() const;
     void accept_peers();
     void dial_direct_peers();
     // Start a non-blocking dial. An empty expected_id makes it a direct one.

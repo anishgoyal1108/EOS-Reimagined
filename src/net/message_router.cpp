@@ -853,6 +853,15 @@ message_router::queue_result message_router::announce_to(const std::string& id) 
     return queue_and_flush(entry->second, framed);
 }
 
+// Broadcast, this is in the clear, and it is a hint about where to look and nothing more.
+std::vector<u8> message_router::discovery_datagram() const {
+    byte_writer writer;
+    serialize(writer, self_advertisement());
+    std::vector<u8> datagram(1, datagram_discovery);
+    datagram.insert(datagram.end(), writer.data().begin(), writer.data().end());
+    return datagram;
+}
+
 void message_router::advertise() {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     if (now - last_advertise_ < advertise_interval) {
@@ -860,14 +869,7 @@ void message_router::advertise() {
     }
     last_advertise_ = now;
 
-    const net_envelope envelope = self_advertisement();
-    byte_writer writer;
-    serialize(writer, envelope);
-
-    // Broadcast, this is in the clear, and it is a hint about where to look and nothing more.
-    std::vector<u8> datagram;
-    datagram.push_back(datagram_discovery);
-    datagram.insert(datagram.end(), writer.data().begin(), writer.data().end());
+    const std::vector<u8> datagram = discovery_datagram();
 
     std::vector<u32> targets = config_.broadcast_addresses;
     if (targets.empty()) {
@@ -912,7 +914,7 @@ void message_router::advertise() {
     // a frame the peer's key sealed, never on a UDP broadcast anyone could have sent.
     const std::vector<std::string> peers = peer_ids();
     for (std::size_t i = 0; i < peers.size(); ++i) {
-        net_envelope sealed_announcement = envelope;
+        net_envelope sealed_announcement = self_advertisement();
         sealed_announcement.dest_id = peers[i];
         send(sealed_announcement);
     }
@@ -1453,6 +1455,9 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
 
     // Both hear each other, so only the lower id dials, but a silent peer is dialed by who notices.
     if (product_user_id_ > infos.product_user_id && known == peers_.end()) {
+        // It may have opened its port after our last one. The lower id never answers, so this ends.
+        const std::vector<u8> datagram = discovery_datagram();
+        udp_.send_to(datagram.data(), datagram.size(), from);
         return;
     }
     if (is_connecting_to(infos.product_user_id)) {
