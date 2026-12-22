@@ -160,12 +160,16 @@ std::string runtime(const std::string& id) {
            "\"trace_dir\":\"C:\\\\eosr\\\\traces\",\"trace_max_bytes\":65536,"
            "\"trace_max_rotated_files\":8,\"discovery_ports\":[55789,55798],"
            "\"mesh_port\":28900,"
+           "\"peer_timeout_seconds\":45,\"dial_timeout_seconds\":8,"
+           "\"handshake_timeout_seconds\":10,"
            "\"peer_seed_count\":0,\"sources\":{\"display_name\":\"file\","
            "\"locale\":\"default\",\"trace_level\":\"file\","
            "\"log_level\":\"environment\",\"enable_lan\":\"file\","
            "\"trace_dir\":\"default\",\"trace_max_bytes\":\"file\","
            "\"trace_max_rotated_files\":\"file\","
            "\"discovery_ports\":\"default\",\"mesh_port\":\"file\",\"peer_seeds\":\"default\","
+           "\"peer_timeout_seconds\":\"file\",\"dial_timeout_seconds\":\"default\","
+           "\"handshake_timeout_seconds\":\"default\","
            "\"instance_label\":\"file\",\"enable_overlay\":\"default\","
            "\"unlock_dlcs\":\"default\"}}}";
 }
@@ -228,6 +232,11 @@ TEST_CASE("run indexing streams lifecycle outcomes and ignores only a torn final
     CHECK(run.effective_mesh_port == 28900);
     REQUIRE(run.effective_sources.find("mesh_port") != run.effective_sources.end());
     CHECK(run.effective_sources.find("mesh_port")->second == "file");
+    CHECK(run.effective_peer_timeout_seconds == 45);
+    CHECK(run.effective_dial_timeout_seconds == 8);
+    CHECK(run.effective_handshake_timeout_seconds == 10);
+    REQUIRE(run.effective_sources.count("peer_timeout_seconds") == 1);
+    CHECK(run.effective_sources.find("peer_timeout_seconds")->second == "file");
     CHECK(run.discovery_port == 55791);
     CHECK(run.discover_count == 1);
     CHECK(run.handshake_count == 1);

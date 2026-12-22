@@ -55,6 +55,9 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     config.discovery_first = 56000;
     config.discovery_last = 56010;
     config.mesh_port = 28900;
+    config.peer_timeout_seconds = 45;
+    config.dial_timeout_seconds = 3;
+    config.handshake_timeout_seconds = 4;
     config.peer_seeds.push_back("100.70.1.2");
     config.peer_seeds.push_back("100.70.1.3:28901");
     config.enable_lan = false;
@@ -74,6 +77,9 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     CHECK(sdk.discovery_ports.first == validation.normalized.discovery_first);
     CHECK(sdk.discovery_ports.last == validation.normalized.discovery_last);
     CHECK(sdk.mesh_port == validation.normalized.mesh_port);
+    CHECK(sdk.peer_timeout_seconds == 45);
+    CHECK(sdk.dial_timeout_seconds == 3);
+    CHECK(sdk.handshake_timeout_seconds == 4);
     REQUIRE(sdk.peer_seeds.size() == 2);
     CHECK(sdk.peer_seeds[0].ip == 0x64460102u);
     CHECK(sdk.peer_seeds[0].port == 0);
@@ -93,6 +99,9 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
     CHECK(sdk.sources.locale == config_origin::file);
     CHECK(sdk.sources.discovery_ports == config_origin::file);
     CHECK(sdk.sources.mesh_port == config_origin::file);
+    CHECK(sdk.sources.peer_timeout_seconds == config_origin::file);
+    CHECK(sdk.sources.dial_timeout_seconds == config_origin::file);
+    CHECK(sdk.sources.handshake_timeout_seconds == config_origin::file);
     CHECK(sdk.sources.peer_seeds == config_origin::file);
     CHECK(sdk.sources.enable_lan == config_origin::file);
     CHECK(sdk.sources.log_level == config_origin::file);
@@ -126,5 +135,28 @@ TEST_CASE("the manager and the SDK accept the same peer seed ports and mesh port
         CHECK(manager::validate_manager_configuration(config).valid == (i < 3));
         CHECK(sdk.mesh_port == (i < 3 ? ports[i] : 0));
         CHECK(sdk.diagnostics.empty() == (i < 3));
+    }
+}
+
+TEST_CASE("the manager and the SDK agree on the connection timeouts") {
+    const resolved_config sdk_defaults;
+    const manager::manager_configuration defaults = manager::default_manager_configuration();
+    CHECK(defaults.peer_timeout_seconds == sdk_defaults.peer_timeout_seconds);
+    CHECK(defaults.dial_timeout_seconds == sdk_defaults.dial_timeout_seconds);
+    CHECK(defaults.handshake_timeout_seconds == sdk_defaults.handshake_timeout_seconds);
+
+    const i64 peer[] = {5, 600, 4, 601};
+    const i64 connect[] = {1, 60, 0, 61};
+    for (std::size_t i = 0; i < 4; i++) {
+        for (int which = 0; which < 3; which++) {
+            manager::manager_configuration config = defaults;
+            if (which == 0) config.peer_timeout_seconds = peer[i];
+            if (which == 1) config.dial_timeout_seconds = connect[i];
+            if (which == 2) config.handshake_timeout_seconds = connect[i];
+            CAPTURE(i);
+            CAPTURE(which);
+            CHECK(manager::validate_manager_configuration(config).valid == (i < 2));
+            CHECK(resolve_manager_output(config).diagnostics.empty() == (i < 2));
+        }
     }
 }

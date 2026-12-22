@@ -315,6 +315,12 @@ void reset_configuration_controls(Fl_Widget*, void* value) {
             else if (key == "trace_max_rotated_files")
                 selected = std::to_string(state->defaults.trace_max_rotated_files);
             else if (key == "mesh_port") selected = std::to_string(state->defaults.mesh_port);
+            else if (key == "peer_timeout_seconds")
+                selected = std::to_string(state->defaults.peer_timeout_seconds);
+            else if (key == "dial_timeout_seconds")
+                selected = std::to_string(state->defaults.dial_timeout_seconds);
+            else if (key == "handshake_timeout_seconds")
+                selected = std::to_string(state->defaults.handshake_timeout_seconds);
             else if (key == "instance_label") selected = state->defaults.instance_label;
             static_cast<Fl_Input*>(control.first)->value(selected.c_str());
         }
@@ -356,6 +362,18 @@ field_copy copy_for(const std::string& key) {
         c.label = "Peer seeds";
         c.helper = "IPv4 peers on routed networks like Tailscale, one per line; "
                    "address:port dials a mesh port (EOSR_PEER_SEEDS).";
+    } else if (key == "peer_timeout_seconds") {
+        c.label = "Peer timeout (seconds)";
+        c.helper = "How long a silent player stays connected; longer survives longer loading "
+                   "screens. 5 to 600 (EOSR_PEER_TIMEOUT_SECONDS).";
+    } else if (key == "dial_timeout_seconds") {
+        c.label = "Dial timeout (seconds)";
+        c.helper = "How long to wait for a player's computer to answer a connection. 1 to 60 "
+                   "(EOSR_DIAL_TIMEOUT_SECONDS).";
+    } else if (key == "handshake_timeout_seconds") {
+        c.label = "Handshake timeout (seconds)";
+        c.helper = "How long a new connection has to prove who it is. 1 to 60 "
+                   "(EOSR_HANDSHAKE_TIMEOUT_SECONDS).";
     } else if (key == "enable_lan") {
         c.label = "LAN networking";
         c.helper = "Off brings the platform up with no peer network at all; everything "
@@ -409,7 +427,7 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
     warning.labelsize(12);
 
     // One uncluttered group at a time. Groups map onto tabs: Identity+Language -> Basic,
-    // LAN -> Network, Diagnostics -> Diagnostics, Compatibility -> Compatibility.
+    // LAN -> Network, Connection, Diagnostics and Compatibility -> the tab of the same name.
     Fl_Tabs tabs(20, 100, 720, 478);
     tabs.box(FL_FLAT_BOX);
     tabs.color(canvas);
@@ -425,6 +443,11 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
     network.color(paper);
     network.labelcolor(ink);
     network.end();
+    Fl_Group connection(20, 125, 720, 453, "  Connection  ");
+    connection.box(FL_FLAT_BOX);
+    connection.color(paper);
+    connection.labelcolor(ink);
+    connection.end();
     Fl_Group diagnostics(20, 125, 720, 453, "  Diagnostics  ");
     diagnostics.box(FL_FLAT_BOX);
     diagnostics.color(paper);
@@ -466,6 +489,7 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
     const std::vector<configuration_field>& fields = configuration_fields();
     int y_basic = 133 + 118 + 14;    // below the panel
     int y_network = 138;
+    int y_connection = 138;
     int y_diag = 138;
     int y_compat = 138;
     for (std::size_t i = 0; i < fields.size(); i++) {
@@ -473,6 +497,7 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
         Fl_Group* target = &basic;
         int* cursor = &y_basic;
         if (group == "LAN") { target = &network; cursor = &y_network; }
+        else if (group == "Connection") { target = &connection; cursor = &y_connection; }
         else if (group == "Diagnostics") { target = &diagnostics; cursor = &y_diag; }
         else if (group == "Compatibility") { target = &compatibility; cursor = &y_compat; }
 
@@ -545,6 +570,12 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
                 value = std::to_string(configuration.trace_max_rotated_files);
             else if (fields[i].key == "mesh_port")
                 value = std::to_string(configuration.mesh_port);
+            else if (fields[i].key == "peer_timeout_seconds")
+                value = std::to_string(configuration.peer_timeout_seconds);
+            else if (fields[i].key == "dial_timeout_seconds")
+                value = std::to_string(configuration.dial_timeout_seconds);
+            else if (fields[i].key == "handshake_timeout_seconds")
+                value = std::to_string(configuration.handshake_timeout_seconds);
             else if (fields[i].key == "instance_label") value = configuration.instance_label;
             input->value(value.c_str());
             if (fields[i].key == "instance_label") input->deactivate();
@@ -625,6 +656,18 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
             } else if (key == "mesh_port") {
                 if (!parse_integer(value.c_str(), edited.mesh_port)) {
                     fl_alert("Mesh port must be a decimal integer."); return false;
+                }
+            } else if (key == "peer_timeout_seconds") {
+                if (!parse_integer(value.c_str(), edited.peer_timeout_seconds)) {
+                    fl_alert("Peer timeout must be a decimal integer."); return false;
+                }
+            } else if (key == "dial_timeout_seconds") {
+                if (!parse_integer(value.c_str(), edited.dial_timeout_seconds)) {
+                    fl_alert("Dial timeout must be a decimal integer."); return false;
+                }
+            } else if (key == "handshake_timeout_seconds") {
+                if (!parse_integer(value.c_str(), edited.handshake_timeout_seconds)) {
+                    fl_alert("Handshake timeout must be a decimal integer."); return false;
                 }
             }
         }
@@ -1443,6 +1486,12 @@ void manager_window::refresh_run_detail() {
                 effective_source_label(run, "mesh_port")
              << "\n  peer_seed_count: " << run.effective_peer_seed_count <<
                 effective_source_label(run, "peer_seeds")
+             << "\n  peer_timeout_seconds: " << run.effective_peer_timeout_seconds <<
+                effective_source_label(run, "peer_timeout_seconds")
+             << "\n  dial_timeout_seconds: " << run.effective_dial_timeout_seconds <<
+                effective_source_label(run, "dial_timeout_seconds")
+             << "\n  handshake_timeout_seconds: " << run.effective_handshake_timeout_seconds <<
+                effective_source_label(run, "handshake_timeout_seconds")
              << "\n  enable_overlay: " << (run.effective_enable_overlay ? "true" : "false") <<
                 effective_source_label(run, "enable_overlay")
              << "\n  unlock_dlcs: " << (run.effective_unlock_dlcs ? "true" : "false") <<
@@ -1478,6 +1527,9 @@ void manager_window::refresh_run_detail() {
                     configured.discovery_last
                  << "\n  mesh_port: " << configured.mesh_port
                  << "\n  peer_seed_count: " << configured.peer_seeds.size()
+                 << "\n  peer_timeout_seconds: " << configured.peer_timeout_seconds
+                 << "\n  dial_timeout_seconds: " << configured.dial_timeout_seconds
+                 << "\n  handshake_timeout_seconds: " << configured.handshake_timeout_seconds
                  << "\n  enable_overlay: " << (configured.enable_overlay ? "true" : "false")
                  << "\n  unlock_dlcs: " << (configured.unlock_dlcs ? "true" : "false")
                  << "\n\nName evidence\n  " << name_evidence.next_action;

@@ -5,114 +5,24 @@
 #include <thread>
 #include <vector>
 
-#include "common/byte_buffer.h"
 #include "common/log.h"
 #include "core/config.h"
-#include "core/i_run_network.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
-#include "net/message_router.h"
-#include "net/messages.h"
-#include "net/wire.h"
 #include "platform/paths.h"
 #include "platform/socket.h"
 
-#include "fixed_profile.h"
+#include "router_instance.h"
 
 using namespace eosr;
 using platform::endpoint;
 using platform::ip_loopback;
+using namespace eosr::test;
 
 namespace {
 
-const char* const game = "direct-game";
 const u16 first_port = 29100;
 const u16 second_port = 29120;
-
-struct peer_events : i_run_network {
-    std::vector<std::string> connected;
-    std::vector<std::string> disconnected;
-    std::vector<std::string> messages;
-
-    bool on_network_message(const net_envelope& msg) {
-        if (msg.type_tag == static_cast<u16>(message_type::peer_connected)) {
-            connected.push_back(msg.source_id);
-        } else if (msg.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
-            disconnected.push_back(msg.source_id);
-        } else {
-            messages.push_back(msg.source_id);
-        }
-        return true;
-    }
-};
-
-// One router with its events. Its broadcasts go to an address nobody listens on.
-struct instance {
-    peer_events events;
-    message_router router;
-    net_config config;
-
-    instance(u8 seed, u16 discovery_port, u16 mesh_port, const std::string& product = game,
-             const std::string& sandbox = "", const std::string& deployment = "") {
-        identity profile;
-        test::seed_profile(profile, seed);
-        router.set_identity(profile, product, sandbox, deployment);
-        config.discovery_port_first = discovery_port;
-        config.discovery_port_last = static_cast<u16>(discovery_port + 1);
-        config.broadcast_addresses.push_back(0x7f000101u); // 127.0.1.1
-        config.mesh_port = mesh_port;
-        router.register_listener(message_type::peer_connected, &events);
-        router.register_listener(message_type::peer_disconnected, &events);
-        router.register_listener(message_type::emu_infos_response, &events);
-    }
-
-    void dial(u16 port) {
-        config.direct_peers.push_back(endpoint(ip_loopback, port));
-    }
-
-    bool start() {
-        router.set_config(config);
-        return router.start();
-    }
-
-    bool idle() const {
-        return router.handshaking_peer_count() == 0 && router.dialing_peer_count() == 0;
-    }
-};
-
-template <class predicate>
-bool pump(instance& a, instance& b, predicate done, int max_ms) {
-    const std::chrono::steady_clock::time_point deadline =
-        std::chrono::steady_clock::now() + std::chrono::milliseconds(max_ms);
-    while (!done() && std::chrono::steady_clock::now() < deadline) {
-        a.router.cb_run_frame();
-        b.router.cb_run_frame();
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    return done();
-}
-
-bool meshed(const instance& a, const instance& b) {
-    return a.router.peer_count() == 1 && b.router.peer_count() == 1;
-}
-
-// Both hold the one connection, nothing else is open, and neither ever lost it.
-bool settled(const instance& a, const instance& b) {
-    return meshed(a, b) && a.idle() && b.idle() && a.events.connected.size() == 1 &&
-           b.events.connected.size() == 1 && a.events.disconnected.empty() &&
-           b.events.disconnected.empty();
-}
-
-bool send_hello(instance& from, const std::string& to) {
-    emu_infos info;
-    byte_writer payload;
-    serialize(payload, info);
-    net_envelope message;
-    message.type_tag = static_cast<u16>(message_type::emu_infos_response);
-    message.dest_id = to;
-    message.payload = payload.data();
-    return from.router.send(message);
-}
 
 std::size_t count_of(const std::string& text, const std::string& part) {
     std::size_t count = 0;

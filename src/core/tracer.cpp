@@ -266,6 +266,9 @@ bool tracer::write_runtime_json(const std::string& run_dir, const resolved_confi
     writer.end_array();
     writer.field_uint("mesh_port", config.mesh_port);
     writer.field_uint("peer_seed_count", config.peer_seeds.size());
+    writer.field_uint("peer_timeout_seconds", config.peer_timeout_seconds);
+    writer.field_uint("dial_timeout_seconds", config.dial_timeout_seconds);
+    writer.field_uint("handshake_timeout_seconds", config.handshake_timeout_seconds);
     writer.key("sources");
     writer.begin_object();
     write_origin(writer, "display_name", config.sources.display_name);
@@ -278,6 +281,9 @@ bool tracer::write_runtime_json(const std::string& run_dir, const resolved_confi
     write_origin(writer, "discovery_ports", config.sources.discovery_ports);
     write_origin(writer, "mesh_port", config.sources.mesh_port);
     write_origin(writer, "peer_seeds", config.sources.peer_seeds);
+    write_origin(writer, "peer_timeout_seconds", config.sources.peer_timeout_seconds);
+    write_origin(writer, "dial_timeout_seconds", config.sources.dial_timeout_seconds);
+    write_origin(writer, "handshake_timeout_seconds", config.sources.handshake_timeout_seconds);
     write_origin(writer, "instance_label", config.sources.instance_label);
     write_origin(writer, "enable_lan", config.sources.enable_lan);
     write_origin(writer, "enable_overlay", config.sources.enable_overlay);

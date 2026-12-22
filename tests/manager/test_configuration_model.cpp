@@ -9,7 +9,7 @@ using namespace eosr::manager;
 
 TEST_CASE("the shared configuration schema exposes every SDK file directive") {
     const std::vector<configuration_field>& fields = configuration_fields();
-    REQUIRE(fields.size() == 14);
+    REQUIRE(fields.size() == 17);
     std::set<std::string> keys;
     for (std::size_t i = 0; i < fields.size(); i++) {
         CHECK_FALSE(fields[i].key.empty());
@@ -19,6 +19,9 @@ TEST_CASE("the shared configuration schema exposes every SDK file directive") {
     CHECK(keys.count("display_name") == 1);
     CHECK(keys.count("mesh_port") == 1);
     CHECK(keys.count("peer_seeds") == 1);
+    CHECK(keys.count("peer_timeout_seconds") == 1);
+    CHECK(keys.count("dial_timeout_seconds") == 1);
+    CHECK(keys.count("handshake_timeout_seconds") == 1);
     CHECK(keys.count("unlock_dlcs") == 1);
 }
 
@@ -27,6 +30,8 @@ TEST_CASE("all configuration fields parse validate and serialize deterministical
         "{\"display_name\":\"Alice\",\"locale\":\"pt-BR\","
         "\"discovery_ports\":[56000,56010],\"mesh_port\":28900,"
         "\"peer_seeds\":[\"100.70.1.2\",\"10.0.0.7:28901\"],"
+        "\"peer_timeout_seconds\":45,\"dial_timeout_seconds\":3,"
+        "\"handshake_timeout_seconds\":4,"
         "\"enable_lan\":true,\"log_level\":\"debug\",\"trace_level\":\"lifecycle\","
         "\"trace_dir\":\"diagnostics\",\"trace_max_bytes\":1048576,"
         "\"trace_max_rotated_files\":4,\"instance_label\":\"alice-1\","
@@ -41,6 +46,9 @@ TEST_CASE("all configuration fields parse validate and serialize deterministical
     CHECK(validation.normalized.mesh_port == 28900);
     REQUIRE(validation.normalized.peer_seeds.size() == 2);
     CHECK(validation.normalized.peer_seeds[1] == "10.0.0.7:28901");
+    CHECK(validation.normalized.peer_timeout_seconds == 45);
+    CHECK(validation.normalized.dial_timeout_seconds == 3);
+    CHECK(validation.normalized.handshake_timeout_seconds == 4);
     CHECK(validation.normalized.trace_level == "lifecycle");
 
     const std::string output = serialize_manager_configuration(validation.normalized);

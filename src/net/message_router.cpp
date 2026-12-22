@@ -77,17 +77,13 @@ const std::size_t datagram_header_len = 1 + 4 + 8;
 const u16 default_discovery_port_first = 55789;
 const u16 default_discovery_port_last = 55798;
 
-// How often we announce ourselves, and how long a silent peer stays in the mesh. The first
-// advertisement goes out immediately, so discovery does not wait out an interval; the timeout is
-// several intervals so a single lost datagram never drops a live peer.
+// How often we announce ourselves, beginning at once; every peer timeout is several intervals.
 const std::chrono::milliseconds advertise_interval(2000);
-const std::chrono::milliseconds peer_timeout(10000);
+const std::chrono::milliseconds default_peer_timeout(30000);
 
-// How long we keep trying to reach a peer that answered our game, and how long a peer has to finish
-// proving who it is before we stop holding a socket open for it.
-const std::chrono::milliseconds dial_timeout(5000);
 const std::chrono::milliseconds direct_dial_interval(2000);
-const std::chrono::milliseconds handshake_timeout(5000);
+const std::chrono::milliseconds default_dial_timeout(8000);
+const std::chrono::milliseconds default_handshake_timeout(10000);
 
 // How long stop() waits for all peers together: three ticks of a game at 30 frames a second.
 const std::chrono::milliseconds stop_timeout(100);
@@ -196,7 +192,9 @@ u64 read_be64(const u8* data) {
 
 net_config::net_config()
     : discovery_port_first(default_discovery_port_first),
-      discovery_port_last(default_discovery_port_last), mesh_port(0) {
+      discovery_port_last(default_discovery_port_last), mesh_port(0),
+      peer_timeout(default_peer_timeout), dial_timeout(default_dial_timeout),
+      handshake_timeout(default_handshake_timeout) {
 }
 
 message_router::message_router()
@@ -1139,7 +1137,7 @@ void message_router::finish_dialing() {
     std::size_t i = 0;
     while (i < dialing_.size()) {
         const connect_state state = dialing_[i].connection.poll_connect();
-        const bool expired = now - dialing_[i].started_at > dial_timeout;
+        const bool expired = now - dialing_[i].started_at > config_.dial_timeout;
         if (state == connect_state::pending && !expired) {
             i++;
             continue;
@@ -1563,7 +1561,7 @@ void message_router::expire_peers() {
     std::vector<std::string> dead;
     std::map<std::string, peer>::iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
-        if (now - it->second.last_seen > peer_timeout) {
+        if (now - it->second.last_seen > config_.peer_timeout) {
             dead.push_back(it->first);
         }
     }
@@ -1576,7 +1574,7 @@ void message_router::expire_handshaking() {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     std::size_t i = 0;
     while (i < handshaking_.size()) {
-        if (now - handshaking_[i].started_at > handshake_timeout) {
+        if (now - handshaking_[i].started_at > config_.handshake_timeout) {
             record_connect_failure(handshaking_[i].expected_id, handshaking_[i].remote,
                                    handshaking_[i].direct, "timeout");
             handshaking_.erase(handshaking_.begin() + i);
@@ -1617,8 +1615,11 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
             terminal_reason = pending_peer_drops_[ids[i]].reason;
         }
         stream_health health = stream_closed;
+        bool arrived = false;
         if (!terminal || !pending_peer_drops_.find(ids[i])->second.receive_done) {
+            const std::size_t held = entry.buffer.size();
             health = read_stream(entry.connection, entry.buffer);
+            arrived = entry.buffer.size() > held;
             if (terminal) {
                 pending_peer_drops_[ids[i]].receive_done = true;
             }
@@ -1679,6 +1680,11 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
                 entry.last_seen = std::chrono::steady_clock::now();
                 messages.push_back(msg);
             }
+        }
+
+        // A large frame takes many ticks to arrive, and its sender is not silent meanwhile.
+        if (arrived && frames == 0) {
+            entry.last_seen = std::chrono::steady_clock::now();
         }
 
         if (broken) {

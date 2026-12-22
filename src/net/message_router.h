@@ -35,6 +35,11 @@ struct net_config {
     std::vector<platform::endpoint> direct_peers;
     // The TCP port of our mesh listener; 0 takes any free one.
     u16 mesh_port;
+    // How long a silent peer stays. A game that loads a level may not tick for 10 to 20 seconds.
+    std::chrono::milliseconds peer_timeout;
+    // How long a connect may take, and how long its far end then has to prove who it is.
+    std::chrono::milliseconds dial_timeout;
+    std::chrono::milliseconds handshake_timeout;
 
     net_config();
 };

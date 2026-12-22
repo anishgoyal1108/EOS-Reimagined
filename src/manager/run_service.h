@@ -100,6 +100,9 @@ struct run_summary {
     u64 effective_discovery_last;
     u64 effective_mesh_port;
     u64 effective_peer_seed_count;
+    u64 effective_peer_timeout_seconds;
+    u64 effective_dial_timeout_seconds;
+    u64 effective_handshake_timeout_seconds;
     std::map<std::string, std::string> effective_sources;
     bool effective_config_present;
     diagnostic_run_status status;

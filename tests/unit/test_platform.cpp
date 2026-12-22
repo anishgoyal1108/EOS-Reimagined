@@ -49,6 +49,34 @@ EOS_Platform_Options options_with_product(const char* product) {
 
 } // namespace
 
+TEST_CASE("the peer network gets its ports, seeds and timeouts from the run configuration") {
+    resolved_config config;
+    config.discovery_ports.first = 56000;
+    config.discovery_ports.last = 56003;
+    config.mesh_port = 28900;
+    config.peer_seeds.push_back(platform::endpoint(0x0a000007u, 0));
+    config.peer_seeds.push_back(platform::endpoint(0x0a000008u, 28901));
+    config.peer_timeout_seconds = 45;
+    config.dial_timeout_seconds = 3;
+    config.handshake_timeout_seconds = 4;
+
+    const net_config net = make_net_config(config);
+    CHECK(net.discovery_port_first == 56000);
+    CHECK(net.discovery_port_last == 56003);
+    CHECK(net.mesh_port == 28900);
+    CHECK(net.peer_seed_addresses == std::vector<u32>(1, 0x0a000007u));
+    REQUIRE(net.direct_peers.size() == 1);
+    CHECK(net.direct_peers[0].port == 28901);
+    CHECK((net.peer_timeout == std::chrono::seconds(45)));
+    CHECK((net.dial_timeout == std::chrono::seconds(3)));
+    CHECK((net.handshake_timeout == std::chrono::seconds(4)));
+
+    const net_config from_defaults = make_net_config(resolved_config());
+    CHECK((from_defaults.peer_timeout == net_config().peer_timeout));
+    CHECK((from_defaults.dial_timeout == net_config().dial_timeout));
+    CHECK((from_defaults.handshake_timeout == net_config().handshake_timeout));
+}
+
 TEST_CASE("create brings the platform up and release tears it down") {
     sdk_platform p;
     CHECK_FALSE(p.is_created());

@@ -309,17 +309,23 @@ TEST_CASE("configuration presets never copy display identity or instance labels"
     preset.trace_level = "full";
     preset.discovery_first = 60000;
     preset.discovery_last = 60005;
+    preset.peer_timeout_seconds = 45;
+    preset.dial_timeout_seconds = 3;
+    preset.handshake_timeout_seconds = 4;
     apply_configuration_preset(target, preset);
     CHECK(target.display_name == "Alice");
     CHECK(target.instance_label == "alice");
     CHECK(target.locale == "fr");
     CHECK(target.trace_level == "full");
     CHECK(target.discovery_first == 60000);
+    CHECK(target.peer_timeout_seconds == 45);
+    CHECK(target.dial_timeout_seconds == 3);
+    CHECK(target.handshake_timeout_seconds == 4);
 }
 
 TEST_CASE("saving a network display name never renames the manager instance label") {
     managed_instance instance;
-    instance.display_name = "David's Windows PC";
+    instance.display_name = "Alice's Windows PC";
     instance.config_sha256 = "old-config";
     instance.config_backup_sha256 = "owned-backup";
 
@@ -327,14 +333,14 @@ TEST_CASE("saving a network display name never renames the manager instance labe
     saved.saved_sha256 = "new-config";
     saved.backup_sha256 = "new-backup";
     apply_saved_configuration_metadata(instance, saved);
-    CHECK(instance.display_name == "David's Windows PC");
+    CHECK(instance.display_name == "Alice's Windows PC");
     CHECK(instance.config_sha256 == "new-config");
     CHECK(instance.config_backup_sha256 == "new-backup");
 
     configuration_save_result saved_without_new_backup;
     saved_without_new_backup.saved_sha256 = "newer-config";
     apply_saved_configuration_metadata(instance, saved_without_new_backup);
-    CHECK(instance.display_name == "David's Windows PC");
+    CHECK(instance.display_name == "Alice's Windows PC");
     CHECK(instance.config_sha256 == "newer-config");
     CHECK(instance.config_backup_sha256 == "new-backup");
 }

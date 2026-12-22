@@ -43,6 +43,9 @@ struct manager_configuration {
     u16 discovery_last;
     i64 mesh_port;
     std::vector<std::string> peer_seeds;
+    i64 peer_timeout_seconds;
+    i64 dial_timeout_seconds;
+    i64 handshake_timeout_seconds;
     bool enable_lan;
     std::string log_level;
     std::string trace_level;

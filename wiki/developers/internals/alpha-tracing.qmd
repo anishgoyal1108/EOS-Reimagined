@@ -92,6 +92,9 @@ file cannot set.
 | Discovery ports | `discovery_ports` | `EOSR_DISCOVERY_PORTS` | existing default range | `[first, last]` in JSON; `"first-last"` in env. |
 | Mesh port | `mesh_port` | `EOSR_MESH_PORT` | `0` | TCP port of the mesh listener, 0–65535; `0` takes any free one. A taken port moves to one of the next 15, then to any free one. |
 | Peer seeds | `peer_seeds` | `EOSR_PEER_SEEDS` | `[]` | Up to 16 unicast IPv4 literals, each with an optional `:port`; JSON string array or comma-separated env. Without a port the resolved discovery-port range is used; with one, that mesh port is dialed directly. |
+| Peer timeout | `peer_timeout_seconds` | `EOSR_PEER_TIMEOUT_SECONDS` | `30` | Silence after which a peer leaves the mesh, 5–600 s. |
+| Dial timeout | `dial_timeout_seconds` | `EOSR_DIAL_TIMEOUT_SECONDS` | `8` | Time for a TCP connect, 1–60 s. |
+| Handshake timeout | `handshake_timeout_seconds` | `EOSR_HANDSHAKE_TIMEOUT_SECONDS` | `10` | Time for a connection to prove its key, 1–60 s. |
 | Instance label | `instance_label` | `EOSR_INSTANCE_LABEL` | `""` (unset) | Optional human label, metadata only; a bounded path-safe slug (see below). Never required to open the trace. |
 | Locale | `locale` (alias `language`) | `EOSR_LOCALE` | `"en"` | ISO-639 tag, optionally with a region (`en`, `pt-BR`). Reported through `EOS_UserInfo`. A locale the game sets itself via `EOS_Platform_Options` wins. |
 | Log level | `log_level` | `EOSR_LOG_LEVEL` | `"off"` | `off`/`fatal`/`err`/`warn`/`info`/`debug`/`trace` — the ordinary EOS logger's threshold. Distinct from `trace_level`, which drives the trace sink. |
@@ -198,6 +201,9 @@ it could not be opened.
     "discovery_ports": [45700, 45703],
     "mesh_port": 0,
     "peer_seed_count": 2,
+    "peer_timeout_seconds": 30,
+    "dial_timeout_seconds": 8,
+    "handshake_timeout_seconds": 10,
     "sources": {
       "display_name": "file",
       "locale": "default",
@@ -209,6 +215,9 @@ it could not be opened.
       "discovery_ports": "file",
       "mesh_port": "default",
       "peer_seeds": "file",
+      "peer_timeout_seconds": "default",
+      "dial_timeout_seconds": "default",
+      "handshake_timeout_seconds": "default",
       "instance_label": "file",
       "enable_lan": "default",
       "enable_overlay": "default",

@@ -64,6 +64,9 @@ struct resolved_config_sources {
     config_origin discovery_ports;
     config_origin mesh_port;
     config_origin peer_seeds;
+    config_origin peer_timeout_seconds;
+    config_origin dial_timeout_seconds;
+    config_origin handshake_timeout_seconds;
     config_origin instance_label;
     config_origin trace_dir;
     config_origin locale;
@@ -100,6 +103,9 @@ struct resolved_config {
     discovery_range discovery_ports = discovery_range();
     u16 mesh_port = 0;                     // TCP port of the peer mesh; 0 takes any free one
     std::vector<platform::endpoint> peer_seeds; // validated unicast addresses; port 0: discovery
+    u32 peer_timeout_seconds = 30;         // how long a silent peer stays in the mesh
+    u32 dial_timeout_seconds = 8;          // how long a connect may take
+    u32 handshake_timeout_seconds = 10;    // how long a peer has to prove its key
     std::string instance_label;            // path-safe slug, or empty when unset
 
     // Emulator behaviour the game itself does not set. These drive the platform, not the trace.

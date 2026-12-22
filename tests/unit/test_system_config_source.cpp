@@ -46,7 +46,9 @@ struct source_fixture {
         const char* names[] = {"EOSR_CONFIG",          "EOSR_DISPLAY_NAME", "EOSR_TRACE",
                                "EOSR_DISCOVERY_PORTS",  "EOSR_TRACE_MAX_BYTES",
                                "EOSR_TRACE_MAX_ROTATED", "EOSR_TRACE_DIR", "EOSR_INSTANCE_LABEL",
-                               "EOSR_RUN_DIR", "EOSR_PEER_SEEDS", "EOSR_MESH_PORT"};
+                               "EOSR_RUN_DIR", "EOSR_PEER_SEEDS", "EOSR_MESH_PORT",
+                               "EOSR_PEER_TIMEOUT_SECONDS", "EOSR_DIAL_TIMEOUT_SECONDS",
+                               "EOSR_HANDSHAKE_TIMEOUT_SECONDS"};
         for (std::size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
             unset_env(names[i]);
         }
@@ -186,13 +188,20 @@ TEST_CASE("the environment is snapshotted at construction") {
     CHECK(value == "Snapshot"); // the later change does not move the snapshot
 }
 
-TEST_CASE("the mesh port is snapshotted from the environment") {
+TEST_CASE("the mesh port and the timeouts are snapshotted from the environment") {
     source_fixture fx("mesh-port");
-    set_env("EOSR_MESH_PORT", "28900");
+    const char* names[] = {"EOSR_MESH_PORT", "EOSR_PEER_TIMEOUT_SECONDS",
+                           "EOSR_DIAL_TIMEOUT_SECONDS", "EOSR_HANDSHAKE_TIMEOUT_SECONDS"};
+    for (std::size_t i = 0; i < 4; i++) {
+        set_env(names[i], "28900");
+    }
     const system_config_source source(fx.dir);
-    std::string value;
-    REQUIRE(source.env("EOSR_MESH_PORT", value));
-    CHECK(value == "28900");
+    for (std::size_t i = 0; i < 4; i++) {
+        CAPTURE(names[i]);
+        std::string value;
+        REQUIRE(source.env(names[i], value));
+        CHECK(value == "28900");
+    }
 }
 
 TEST_CASE("peer seeds are read from the file and snapshotted from the environment") {

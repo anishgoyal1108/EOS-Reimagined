@@ -200,6 +200,9 @@ void apply_configuration_preset(manager_configuration& target,
     target.discovery_last = preset.discovery_last;
     target.mesh_port = preset.mesh_port;
     target.peer_seeds = preset.peer_seeds;
+    target.peer_timeout_seconds = preset.peer_timeout_seconds;
+    target.dial_timeout_seconds = preset.dial_timeout_seconds;
+    target.handshake_timeout_seconds = preset.handshake_timeout_seconds;
     target.enable_lan = preset.enable_lan;
     target.log_level = preset.log_level;
     target.trace_level = preset.trace_level;

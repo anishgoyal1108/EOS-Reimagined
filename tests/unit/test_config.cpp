@@ -129,6 +129,9 @@ TEST_CASE("defaults apply when nothing is configured") {
     CHECK(config.discovery_ports.last == 55798);
     CHECK(config.mesh_port == 0);
     CHECK(config.peer_seeds.empty());
+    CHECK(config.peer_timeout_seconds == 30);
+    CHECK(config.dial_timeout_seconds == 8);
+    CHECK(config.handshake_timeout_seconds == 10);
     CHECK(config.instance_label.empty());
     CHECK(config.diagnostics.empty());
 }
@@ -181,6 +184,9 @@ TEST_CASE("resolved manager directives retain their effective source") {
     CHECK(defaults.sources.display_name == config_origin::default_value);
     CHECK(defaults.sources.mesh_port == config_origin::default_value);
     CHECK(defaults.sources.peer_seeds == config_origin::default_value);
+    CHECK(defaults.sources.peer_timeout_seconds == config_origin::default_value);
+    CHECK(defaults.sources.dial_timeout_seconds == config_origin::default_value);
+    CHECK(defaults.sources.handshake_timeout_seconds == config_origin::default_value);
     CHECK(defaults.sources.enable_lan == config_origin::default_value);
 }
 
@@ -457,6 +463,79 @@ TEST_CASE("a bad mesh port is reported and falls through") {
     const resolved_config config = resolve_config(wrong_type, make_defaults());
     CHECK(config.mesh_port == 0);
     CHECK(has_diagnostic(config, "mesh_port file wrong type ignored"));
+}
+
+namespace {
+
+struct timeout_key {
+    const char* key;
+    const char* environment;
+    i64 lowest;
+    i64 highest;
+    u32 fallback;
+    u32 resolved_config::*value;
+    config_origin resolved_config_sources::*origin;
+};
+
+const timeout_key timeout_keys[] = {
+    {"peer_timeout_seconds", "EOSR_PEER_TIMEOUT_SECONDS", 5, 600, 30,
+     &resolved_config::peer_timeout_seconds, &resolved_config_sources::peer_timeout_seconds},
+    {"dial_timeout_seconds", "EOSR_DIAL_TIMEOUT_SECONDS", 1, 60, 8,
+     &resolved_config::dial_timeout_seconds, &resolved_config_sources::dial_timeout_seconds},
+    {"handshake_timeout_seconds", "EOSR_HANDSHAKE_TIMEOUT_SECONDS", 1, 60, 10,
+     &resolved_config::handshake_timeout_seconds,
+     &resolved_config_sources::handshake_timeout_seconds},
+};
+
+} // namespace
+
+TEST_CASE("the connection timeouts come from the environment, then the file, then the default") {
+    for (const timeout_key& timeout : timeout_keys) {
+        CAPTURE(timeout.key);
+        fake_source source;
+        source.file_ints[timeout.key] = timeout.lowest;
+        resolved_config config = resolve_config(source, make_defaults());
+        CHECK(config.*timeout.value == timeout.lowest);
+        CHECK(config.sources.*timeout.origin == config_origin::file);
+
+        source.envs[timeout.environment] = std::to_string(timeout.highest);
+        config = resolve_config(source, make_defaults());
+        CHECK(config.*timeout.value == timeout.highest);
+        CHECK(config.sources.*timeout.origin == config_origin::environment);
+        CHECK(config.diagnostics.empty());
+    }
+}
+
+TEST_CASE("a bad connection timeout is reported and falls through") {
+    for (const timeout_key& timeout : timeout_keys) {
+        CAPTURE(timeout.key);
+        const std::string key = timeout.key;
+        const std::string outside[] = {std::to_string(timeout.lowest - 1),
+                                       std::to_string(timeout.highest + 1), "-1", "soon", "12.5"};
+        for (std::size_t i = 0; i < 5; i++) {
+            fake_source source;
+            source.envs[timeout.environment] = outside[i];
+            source.file_ints[key] = 20;
+            const resolved_config config = resolve_config(source, make_defaults());
+            CHECK(config.*timeout.value == 20);
+            CHECK(config.sources.*timeout.origin == config_origin::file);
+            CHECK(has_diagnostic(config, key + (i < 3 ? " environment out of range ignored"
+                                                      : " environment not an integer ignored")));
+        }
+
+        fake_source high;
+        high.file_ints[key] = timeout.highest + 1;
+        resolved_config config = resolve_config(high, make_defaults());
+        CHECK(config.*timeout.value == timeout.fallback);
+        CHECK(config.sources.*timeout.origin == config_origin::default_value);
+        CHECK(has_diagnostic(config, key + " file out of range ignored"));
+
+        fake_source wrong_type;
+        wrong_type.file_strings[key] = "20";
+        config = resolve_config(wrong_type, make_defaults());
+        CHECK(config.*timeout.value == timeout.fallback);
+        CHECK(has_diagnostic(config, key + " file wrong type ignored"));
+    }
 }
 
 TEST_CASE("peer seeds are capped by unique address count") {

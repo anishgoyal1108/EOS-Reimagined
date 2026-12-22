@@ -30,6 +30,24 @@ const char* const build_compiler = "unknown";
 
 } // namespace
 
+net_config make_net_config(const resolved_config& config) {
+    net_config net;
+    net.discovery_port_first = config.discovery_ports.first;
+    net.discovery_port_last = config.discovery_ports.last;
+    for (std::size_t i = 0; i < config.peer_seeds.size(); i++) {
+        if (config.peer_seeds[i].port == 0) {
+            net.peer_seed_addresses.push_back(config.peer_seeds[i].ip);
+        } else {
+            net.direct_peers.push_back(config.peer_seeds[i]);
+        }
+    }
+    net.mesh_port = config.mesh_port;
+    net.peer_timeout = std::chrono::seconds(config.peer_timeout_seconds);
+    net.dial_timeout = std::chrono::seconds(config.dial_timeout_seconds);
+    net.handshake_timeout = std::chrono::seconds(config.handshake_timeout_seconds);
+    return net;
+}
+
 sdk_platform::sdk_platform()
     : connect_(settings_, cb_manager_, network_),
       auth_(settings_, cb_manager_),
@@ -101,18 +119,7 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
     network_.set_identity(settings_.profile(), settings_.product_id(), settings_.sandbox_id(),
                           settings_.deployment_id());
     if (have_run_config_) {
-        net_config net;
-        net.discovery_port_first = run_config_.discovery_ports.first;
-        net.discovery_port_last = run_config_.discovery_ports.last;
-        for (std::size_t i = 0; i < run_config_.peer_seeds.size(); i++) {
-            if (run_config_.peer_seeds[i].port == 0) {
-                net.peer_seed_addresses.push_back(run_config_.peer_seeds[i].ip);
-            } else {
-                net.direct_peers.push_back(run_config_.peer_seeds[i]);
-            }
-        }
-        net.mesh_port = run_config_.mesh_port;
-        network_.set_config(net);
+        network_.set_config(make_net_config(run_config_));
     }
     // enable_lan false is the one way to run with no peer network at all: everything local keeps
     // working and no peer can ever appear, which is exactly what the option promises.

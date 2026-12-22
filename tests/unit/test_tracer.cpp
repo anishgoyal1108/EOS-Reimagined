@@ -180,6 +180,8 @@ TEST_CASE("runtime metadata records effective manager values and their sources")
     config.sources.trace_max_rotated_files = config_origin::file;
     config.mesh_port = 28900;
     config.sources.mesh_port = config_origin::file;
+    config.peer_timeout_seconds = 45;
+    config.sources.peer_timeout_seconds = config_origin::environment;
 
     tracer t;
     t.start(config);
@@ -194,6 +196,10 @@ TEST_CASE("runtime metadata records effective manager values and their sources")
     CHECK(runtime.find("\"trace_dir\":\"default\"") != std::string::npos);
     CHECK(runtime.find("\"mesh_port\":28900") != std::string::npos);
     CHECK(runtime.find("\"mesh_port\":\"file\"") != std::string::npos);
+    CHECK(runtime.find("\"peer_timeout_seconds\":45") != std::string::npos);
+    CHECK(runtime.find("\"dial_timeout_seconds\":8") != std::string::npos);
+    CHECK(runtime.find("\"handshake_timeout_seconds\":10") != std::string::npos);
+    CHECK(runtime.find("\"peer_timeout_seconds\":\"environment\"") != std::string::npos);
     t.stop();
 }
 

@@ -67,6 +67,9 @@ struct stub_interface {
 // engine, peer network, resolved settings, and every interface implementation. Kept a plain
 // class — the flat layer holds the single process instance — so tests can create it in isolation.
 // Spec: EOSSDK_Platform (wiki/developers/internals/client.qmd), EOS_Platform_Create/Tick/Release (wiki/developers/internals/architecture.qmd)
+// The part of the run configuration the peer network needs.
+net_config make_net_config(const resolved_config& config);
+
 class sdk_platform {
 public:
     sdk_platform();

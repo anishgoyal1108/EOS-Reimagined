@@ -426,6 +426,12 @@ const std::vector<configuration_field>& configuration_fields() {
                                configuration_field_kind::string_list));
         fields.push_back(field("enable_lan", "EOSR_ENABLE_LAN", "LAN",
                                configuration_field_kind::boolean));
+        fields.push_back(field("peer_timeout_seconds", "EOSR_PEER_TIMEOUT_SECONDS", "Connection",
+                               configuration_field_kind::integer));
+        fields.push_back(field("dial_timeout_seconds", "EOSR_DIAL_TIMEOUT_SECONDS", "Connection",
+                               configuration_field_kind::integer));
+        fields.push_back(field("handshake_timeout_seconds", "EOSR_HANDSHAKE_TIMEOUT_SECONDS",
+                               "Connection", configuration_field_kind::integer));
         fields.push_back(field("log_level", "EOSR_LOG_LEVEL", "Diagnostics",
                                configuration_field_kind::choice));
         fields.push_back(field("trace_level", "EOSR_TRACE", "Diagnostics",
@@ -461,6 +467,9 @@ manager_configuration default_manager_configuration() {
     config.discovery_first = 55789;
     config.discovery_last = 55798;
     config.mesh_port = 0;
+    config.peer_timeout_seconds = 30;
+    config.dial_timeout_seconds = 8;
+    config.handshake_timeout_seconds = 10;
     config.enable_lan = true;
     config.log_level = "off";
     config.trace_level = "off";
@@ -518,6 +527,12 @@ bool parse_manager_configuration(const std::string& bytes, manager_configuration
     if (!get_ports(root, parsed.discovery_first, parsed.discovery_last, parsed.import_issues) ||
         !get_int(root, "mesh_port", parsed.mesh_port, parsed.import_issues) ||
         !get_seeds(root, parsed.peer_seeds, parsed.import_issues) ||
+        !get_int(root, "peer_timeout_seconds", parsed.peer_timeout_seconds,
+                 parsed.import_issues) ||
+        !get_int(root, "dial_timeout_seconds", parsed.dial_timeout_seconds,
+                 parsed.import_issues) ||
+        !get_int(root, "handshake_timeout_seconds", parsed.handshake_timeout_seconds,
+                 parsed.import_issues) ||
         !get_bool(root, "enable_lan", parsed.enable_lan, parsed.import_issues) ||
         !get_string(root, "log_level", parsed.log_level, present, parsed.import_issues) ||
         !get_string(root, "trace_level", parsed.trace_level, present, parsed.import_issues) ||
@@ -560,6 +575,15 @@ configuration_validation validate_manager_configuration(const manager_configurat
     }
     if (config.mesh_port < 0 || config.mesh_port > 65535) {
         diagnostic(out, "mesh_port", "not a port from 0 through 65535", "reject", true);
+    }
+    if (config.peer_timeout_seconds < 5 || config.peer_timeout_seconds > 600) {
+        diagnostic(out, "peer_timeout_seconds", "not from 5 through 600", "reject", true);
+    }
+    if (config.dial_timeout_seconds < 1 || config.dial_timeout_seconds > 60) {
+        diagnostic(out, "dial_timeout_seconds", "not from 1 through 60", "reject", true);
+    }
+    if (config.handshake_timeout_seconds < 1 || config.handshake_timeout_seconds > 60) {
+        diagnostic(out, "handshake_timeout_seconds", "not from 1 through 60", "reject", true);
     }
     if (config.peer_seeds.size() > 16) {
         diagnostic(out, "peer_seeds", "more than 16 addresses", "reject", true);
@@ -637,6 +661,9 @@ std::string serialize_manager_configuration(const manager_configuration& config)
         seeds.elements.push_back(json_string(config.peer_seeds[i]));
     }
     root.members["peer_seeds"] = seeds;
+    root.members["peer_timeout_seconds"] = json_int(config.peer_timeout_seconds);
+    root.members["dial_timeout_seconds"] = json_int(config.dial_timeout_seconds);
+    root.members["handshake_timeout_seconds"] = json_int(config.handshake_timeout_seconds);
     root.members["enable_lan"] = json_bool(config.enable_lan);
     root.members["log_level"] = json_string(config.log_level);
     root.members["trace_level"] = json_string(config.trace_level);

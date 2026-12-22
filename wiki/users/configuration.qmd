@@ -82,6 +82,9 @@ manager directive came from the environment, the file, or a built-in default.
 | `discovery_ports` | `EOSR_DISCOVERY_PORTS` | `[first, last]` (env form: `"first-last"`) | `[55789, 55798]` | The UDP port range used for peer discovery and P2P data. All players must use the same range. See [Networking](networking.qmd). |
 | `mesh_port` | `EOSR_MESH_PORT` | integer | `0` | The TCP port other players connect to. `0` takes any free port, a new one each run. Set it to open or forward exactly one port, or to let others dial you directly. |
 | `peer_seeds` | `EOSR_PEER_SEEDS` | array of `"address"` or `"address:port"` strings (env: comma-separated) | `[]` | Optional peers for routed networks such as Tailscale. A bare IPv4 address gets our advertisements on the configured `discovery_ports`; an address with a port is dialed directly at that player's `mesh_port`, without discovery. LAN broadcast remains enabled. |
+| `peer_timeout_seconds` | `EOSR_PEER_TIMEOUT_SECONDS` | integer | `30` | How long a player who sends nothing stays connected. A game in a loading screen sends nothing. Raise it if players drop while a level loads; a player whose computer vanished is then shown for longer too. |
+| `dial_timeout_seconds` | `EOSR_DIAL_TIMEOUT_SECONDS` | integer | `8` | How long to wait for another computer to answer a connection. |
+| `handshake_timeout_seconds` | `EOSR_HANDSHAKE_TIMEOUT_SECONDS` | integer | `10` | How long a new connection has to prove who it is. |
 | `discovery_mode` | *(none)* | string | `"broadcast_and_loopback"` | The sole supported discovery mode. The exact value is accepted for same-PC launcher compatibility; any other value is diagnosed and ignored. |
 | `enable_lan` | `EOSR_ENABLE_LAN` | bool | `true` | `false` brings the platform up with **no peer network at all**: everything local keeps working and no peer can ever appear. |
 | `log_level` | `EOSR_LOG_LEVEL` | string | `"off"` | Threshold of the ordinary EOS logger (`off`/`fatal`/`err`/`warn`/`info`/`debug`/`trace`). Delivered only to the game's `EOS_Logging_SetCallback` — this is for developers; players usually want *tracing* instead. |
@@ -127,6 +130,9 @@ is recorded (see [where diagnostics go](#where-diagnostics-go)).
   atomically. The env form is
   `EOSR_PEER_SEEDS="100.80.37.76,100.91.2.3"`. Give every participant the complete address list;
   including the local machine's address is harmless and lets everyone share one file.
+- **`peer_timeout_seconds`** — 5 through 600. **`dial_timeout_seconds`** and
+  **`handshake_timeout_seconds`** — 1 through 60. Whole seconds; anything else is ignored with a
+  diagnostic.
 - **`instance_label`** — up to 32 characters from `[A-Za-z0-9._-]`, and never `.` or `..`. It may
   be echoed by tooling, so it is slug-checked even though it is never used to build a path.
 - **`trace_max_bytes` / `trace_max_rotated_files`** — out-of-range values are **clamped** into
@@ -193,6 +199,9 @@ Everything at its default, spelled out (equivalent to no file at all):
   "discovery_ports": [55789, 55798],
   "mesh_port": 0,
   "peer_seeds": [],
+  "peer_timeout_seconds": 30,
+  "dial_timeout_seconds": 8,
+  "handshake_timeout_seconds": 10,
   "discovery_mode": "broadcast_and_loopback",
   "enable_lan": true,
   "log_level": "off",

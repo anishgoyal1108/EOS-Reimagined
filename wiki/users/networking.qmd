@@ -104,9 +104,12 @@ UDP surface, and the mesh uses its own TCP port.
 | Thing | Value |
 |---|---|
 | Advertisement interval | every 2 s (first one immediate) |
-| Peer considered lost after | 10 s of silence |
-| Dial timeout | 5 s |
-| Handshake timeout | 5 s |
+| Peer considered lost after | 30 s of silence (`peer_timeout_seconds`) |
+| Dial timeout | 8 s (`dial_timeout_seconds`) |
+| Handshake timeout | 10 s (`handshake_timeout_seconds`) |
+
+A game that closes says goodbye and is gone at once. The 30 seconds are for one that is only silent,
+such as a game in a loading screen. The three values are [configuration keys](configuration.qmd).
 
 So on a healthy LAN, a freshly started copy should see its peers well inside five seconds. If it
 doesn't, walk the [troubleshooting checklist](troubleshooting.qmd#peers-dont-see-each-other).

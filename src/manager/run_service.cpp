@@ -196,7 +196,11 @@ bool parse_runtime(const std::string& bytes, const std::string& directory, run_s
         !optional_bool(*config, "enable_overlay", out.effective_enable_overlay) ||
         !optional_bool(*config, "unlock_dlcs", out.effective_unlock_dlcs) ||
         !optional_uint(*config, "mesh_port", out.effective_mesh_port) ||
-        !optional_uint(*config, "peer_seed_count", out.effective_peer_seed_count)) {
+        !optional_uint(*config, "peer_seed_count", out.effective_peer_seed_count) ||
+        !optional_uint(*config, "peer_timeout_seconds", out.effective_peer_timeout_seconds) ||
+        !optional_uint(*config, "dial_timeout_seconds", out.effective_dial_timeout_seconds) ||
+        !optional_uint(*config, "handshake_timeout_seconds",
+                       out.effective_handshake_timeout_seconds)) {
         error = "runtime effective configuration metadata is invalid";
         return false;
     }
@@ -225,6 +229,9 @@ bool parse_runtime(const std::string& bytes, const std::string& directory, run_s
             !optional_origin(*sources, "discovery_ports", out.effective_sources) ||
             !optional_origin(*sources, "mesh_port", out.effective_sources) ||
             !optional_origin(*sources, "peer_seeds", out.effective_sources) ||
+            !optional_origin(*sources, "peer_timeout_seconds", out.effective_sources) ||
+            !optional_origin(*sources, "dial_timeout_seconds", out.effective_sources) ||
+            !optional_origin(*sources, "handshake_timeout_seconds", out.effective_sources) ||
             !optional_origin(*sources, "instance_label", out.effective_sources) ||
             !optional_origin(*sources, "enable_lan", out.effective_sources) ||
             !optional_origin(*sources, "enable_overlay", out.effective_sources) ||
@@ -719,7 +726,9 @@ run_summary::run_summary()
     : effective_trace_max_bytes(0), effective_trace_max_rotated_files(0),
       effective_enable_lan(false), effective_enable_overlay(false), effective_unlock_dlcs(false),
       effective_discovery_first(0), effective_discovery_last(0), effective_mesh_port(0),
-      effective_peer_seed_count(0), effective_config_present(false), status(diagnostic_run_status::incomplete),
+      effective_peer_seed_count(0), effective_peer_timeout_seconds(0),
+      effective_dial_timeout_seconds(0), effective_handshake_timeout_seconds(0),
+      effective_config_present(false), status(diagnostic_run_status::incomplete),
       sdk_initialized(false), trace_invalid(false),
       discovery_port(0), discover_count(0), handshake_count(0), adopt_count(0), drop_count(0),
       p2p_open_count(0), p2p_close_count(0), p2p_bytes_sent(0), p2p_bytes_received(0),

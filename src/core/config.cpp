@@ -20,6 +20,9 @@ const std::size_t max_label_chars = 32;
 const i64 max_port = 65535;
 const i64 max_port_span = 64;
 const std::size_t max_peer_seeds = 16;
+const i64 min_peer_timeout = 5;           // keepalives come every two seconds
+const i64 max_peer_timeout = 600;
+const i64 max_connect_timeout = 60;       // for a dial and for a handshake
 const std::size_t max_peer_seed_text = 4096;
 
 const std::size_t max_locale_chars = 16;
@@ -445,6 +448,35 @@ const char* resolve_flag(const config_source& source, const char* env_name, cons
     return 0;
 }
 
+// A number of whole seconds, environment then file then the default already in `out`.
+void resolve_seconds(const config_source& source, const char* env_name, const char* file_key,
+                     i64 lowest, i64 highest, u32& out, config_origin& origin,
+                     std::vector<config_diagnostic>& diagnostics) {
+    origin = config_origin::default_value;
+    i64 value = 0;
+    std::string raw;
+    if (env_value(source, env_name, raw)) {
+        if (!parse_int(raw, value)) {
+            add_diag(diagnostics, file_key, "environment", "not an integer", "ignored");
+        } else if (value < lowest || value > highest) {
+            add_diag(diagnostics, file_key, "environment", "out of range", "ignored");
+        } else {
+            out = static_cast<u32>(value);
+            origin = config_origin::environment;
+            return;
+        }
+    }
+    const lookup found = source.file_int(file_key, value);
+    if (found == lookup::wrong_type) {
+        add_diag(diagnostics, file_key, "file", "wrong type", "ignored");
+    } else if (found == lookup::ok && (value < lowest || value > highest)) {
+        add_diag(diagnostics, file_key, "file", "out of range", "ignored");
+    } else if (found == lookup::ok) {
+        out = static_cast<u32>(value);
+        origin = config_origin::file;
+    }
+}
+
 // A key we accept so a config written for another Epic emulator loads cleanly, but which we cannot
 // honour. Reporting it is the point: silently ignoring it would leave the user believing it took.
 void reject_unsupported(const config_source& source, const char* key, const char* reason,
@@ -461,7 +493,9 @@ resolved_config_sources::resolved_config_sources()
     : display_name(config_origin::unknown), trace_level(config_origin::unknown),
       trace_max_bytes(config_origin::unknown), trace_max_rotated_files(config_origin::unknown),
       discovery_ports(config_origin::unknown), mesh_port(config_origin::unknown),
-      peer_seeds(config_origin::unknown),
+      peer_seeds(config_origin::unknown), peer_timeout_seconds(config_origin::unknown),
+      dial_timeout_seconds(config_origin::unknown),
+      handshake_timeout_seconds(config_origin::unknown),
       instance_label(config_origin::unknown), trace_dir(config_origin::unknown),
       locale(config_origin::unknown), log_level(config_origin::unknown),
       enable_lan(config_origin::unknown), enable_overlay(config_origin::unknown),
@@ -691,6 +725,16 @@ resolved_config resolve_config(const config_source& source, const config_default
             config.sources.mesh_port = origin_from_name(used);
         }
     }
+
+    resolve_seconds(source, "EOSR_PEER_TIMEOUT_SECONDS", "peer_timeout_seconds", min_peer_timeout,
+                    max_peer_timeout, config.peer_timeout_seconds,
+                    config.sources.peer_timeout_seconds, diagnostics);
+    resolve_seconds(source, "EOSR_DIAL_TIMEOUT_SECONDS", "dial_timeout_seconds", 1,
+                    max_connect_timeout, config.dial_timeout_seconds,
+                    config.sources.dial_timeout_seconds, diagnostics);
+    resolve_seconds(source, "EOSR_HANDSHAKE_TIMEOUT_SECONDS", "handshake_timeout_seconds", 1,
+                    max_connect_timeout, config.handshake_timeout_seconds,
+                    config.sources.handshake_timeout_seconds, diagnostics);
 
     // Optional unicast bootstrap addresses. They only replace the broadcast discovery step; every
     // connection still has to complete the same authenticated handshake before it becomes a peer.
