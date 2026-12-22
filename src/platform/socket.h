@@ -53,6 +53,8 @@ public:
     bool open_tcp();
     bool is_open() const { return handle_ != invalid_socket; }
     void close();
+    // Tell the peer no more data will come. What it still sends can be read until it closes too.
+    bool shutdown_send();
 
     bool bind(const endpoint& addr);
     bool listen(int backlog);

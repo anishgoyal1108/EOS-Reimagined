@@ -277,6 +277,8 @@ private:
     // can never be overtaken by peer_disconnected under listener reentrancy.
     void drop_peer(const std::string& id, bool notify, const char* reason);
     void retire_peer(const std::string& id, bool notify, const char* reason);
+    // Close every live peer in order: closing over unread input resets the stream and loses sent frames.
+    void finish_peer_streams();
     bool peer_drop_pending(const std::string& id) const;
     void finish_cached_peer_message(const std::string& id);
     void expire_peers();
@@ -304,6 +306,10 @@ private:
     bool can_queue_output(std::size_t current, std::size_t added,
                           std::size_t per_connection_limit) const;
     bool flush_outbox(platform::socket& connection, std::vector<u8>& outbox);
+    // Flush what the peer is owed and, once nothing is left, shut our side. False if the stream broke.
+    bool finish_sending(peer& entry, bool& unsent);
+    // Read and drop what has arrived. False once the peer has closed or the connection failed.
+    bool discard_input(platform::socket& connection);
     bool flush_self_outbox();
 
     net_config config_;

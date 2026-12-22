@@ -113,6 +113,15 @@ void socket::close() {
     }
 }
 
+bool socket::shutdown_send() {
+    if (::shutdown(fd_of(handle_), SHUT_WR) != 0) {
+        last_error_ = map_errno(errno);
+        return false;
+    }
+    last_error_ = sock_error::none;
+    return true;
+}
+
 bool socket::bind(const endpoint& addr) {
     sockaddr_in sa;
     fill_sockaddr(sa, addr);

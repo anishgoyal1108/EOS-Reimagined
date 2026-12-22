@@ -86,6 +86,10 @@ const std::chrono::milliseconds peer_timeout(10000);
 const std::chrono::milliseconds dial_timeout(5000);
 const std::chrono::milliseconds handshake_timeout(5000);
 
+// How long stop() waits for all peers together: three ticks of a game at 30 frames a second.
+const std::chrono::milliseconds stop_timeout(100);
+const int stop_flush_interval_ms = 1;
+
 // Hard bounds keep a silent peer, handshake flood, or busy local producer from turning one game
 // tick into unbounded work or process memory growth.
 const std::size_t max_outbox_bytes = 4 * 1024 * 1024;
@@ -369,6 +373,7 @@ bool message_router::start() {
 
 void message_router::stop() {
     ++run_epoch_;
+    finish_peer_streams();
     // Every socket goes, including the connections still proving who they are and the ones we are
     // still dialing: leaving those open would let a stale frame arrive after a restart, and would
     // hold their descriptors for the life of the process.
@@ -390,6 +395,70 @@ void message_router::stop() {
     discovery_port_ = 0;
     draining_peers_ = false;
     running_ = false;
+}
+
+void message_router::finish_peer_streams() {
+    struct closing_stream {
+        peer* entry;
+        bool unsent;
+    };
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + stop_timeout;
+    std::vector<closing_stream> open;
+    std::map<std::string, peer>::iterator it = peers_.begin();
+    for (; it != peers_.end(); ++it) {
+        if (!peer_drop_pending(it->first)) {
+            const closing_stream stream = {&it->second, true};
+            open.push_back(stream);
+        }
+    }
+
+    while (!open.empty()) {
+        bool unsent = false;
+        std::vector<native_socket> handles;
+        std::size_t i = 0;
+        while (i < open.size()) {
+            peer& entry = *open[i].entry;
+            if (!finish_sending(entry, open[i].unsent) || !discard_input(entry.connection)) {
+                open.erase(open.begin() + i);
+                continue;
+            }
+            unsent = unsent || open[i].unsent;
+            handles.push_back(entry.connection.native());
+            i++;
+        }
+        const std::chrono::milliseconds remaining =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now());
+        if (open.empty() || remaining.count() <= 0) {
+            return;
+        }
+        bool ready[max_live_peers];
+        poll_readable(handles.data(), handles.size(),
+                      unsent ? stop_flush_interval_ms : static_cast<int>(remaining.count()), ready);
+    }
+}
+
+bool message_router::finish_sending(peer& entry, bool& unsent) {
+    if (!unsent) {
+        return true;
+    }
+    if (!flush_outbox(entry.connection, entry.outbox)) {
+        return false;
+    }
+    unsent = !entry.outbox.empty();
+    return unsent || entry.connection.shutdown_send();
+}
+
+bool message_router::discard_input(socket& connection) {
+    u8 temp[stream_chunk];
+    for (std::size_t calls = 0; calls < max_stream_reads_per_tick; ++calls) {
+        const int count = connection.recv(temp, sizeof(temp));
+        if (count <= 0) {
+            return count < 0 && connection.last_error() == sock_error::would_block;
+        }
+    }
+    return true;
 }
 
 void message_router::register_listener(message_type type, i_run_network* listener) {

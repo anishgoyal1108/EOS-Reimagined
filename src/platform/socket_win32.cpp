@@ -95,6 +95,15 @@ void socket::close() {
     }
 }
 
+bool socket::shutdown_send() {
+    if (::shutdown(sock_of(handle_), SD_SEND) != 0) {
+        last_error_ = map_wsa(WSAGetLastError());
+        return false;
+    }
+    last_error_ = sock_error::none;
+    return true;
+}
+
 bool socket::bind(const endpoint& addr) {
     sockaddr_in sa;
     fill_sockaddr(sa, addr);

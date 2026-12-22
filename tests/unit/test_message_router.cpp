@@ -968,6 +968,70 @@ TEST_CASE("EOF preserves authenticated frames beyond one tick budget before disc
     platform::net_shutdown();
 }
 
+TEST_CASE("stop delivers what is still queued to a peer that keeps reading") {
+    REQUIRE(platform::net_init());
+    message_router receiver;
+    message_router sender;
+    REQUIRE(start_router(receiver, 46060, 0xc9));
+    REQUIRE(start_router(sender, 46060, 0xcb));
+    pump_pair(receiver, sender, [&]() {
+        return receiver.peer_count() == 1 && sender.peer_count() == 1;
+    });
+    REQUIRE(receiver.peer_count() == 1);
+    REQUIRE(sender.peer_count() == 1);
+
+    capture_listener messages;
+    capture_listener disconnected;
+    receiver.register_listener(message_type::emu_infos_response, &messages);
+    receiver.register_listener(message_type::peer_disconnected, &disconnected);
+    net_envelope large;
+    large.type_tag = static_cast<u16>(message_type::emu_infos_response);
+    large.dest_id = receiver.product_user_id();
+    large.game_id = "test-game";
+    size_envelope(large, 1024 * 1024);
+    REQUIRE(sender.send(large));
+    REQUIRE(sender.pending_output_bytes() > 0);
+
+    std::thread stopping([&]() { sender.stop(); });
+    pump_until(receiver, [&]() { return disconnected.count == 1; });
+    stopping.join();
+    CHECK(messages.count == 1);
+    CHECK(disconnected.count == 1);
+
+    receiver.stop();
+    platform::net_shutdown();
+}
+
+TEST_CASE("stop returns in bounded time when a peer neither reads nor closes") {
+    REQUIRE(platform::net_init());
+    message_router silent;
+    message_router sender;
+    REQUIRE(start_router(silent, 46070, 0xcd));
+    REQUIRE(start_router(sender, 46070, 0xcf));
+    pump_pair(silent, sender, [&]() {
+        return silent.peer_count() == 1 && sender.peer_count() == 1;
+    });
+    REQUIRE(silent.peer_count() == 1);
+    REQUIRE(sender.peer_count() == 1);
+
+    net_envelope large;
+    large.type_tag = static_cast<u16>(message_type::emu_infos_response);
+    large.dest_id = silent.product_user_id();
+    large.game_id = "test-game";
+    size_envelope(large, static_cast<std::size_t>(max_message_size) - 256u);
+    REQUIRE(sender.send(large));
+    REQUIRE(sender.pending_output_bytes() > 0);
+
+    const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    sender.stop();
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(1));
+    CHECK_FALSE(sender.is_running());
+    CHECK(sender.peer_count() == 0);
+
+    silent.stop();
+    platform::net_shutdown();
+}
+
 TEST_CASE("stop and restart inside a listener abandons the old dispatch generation") {
     REQUIRE(platform::net_init());
     message_router receiver;
