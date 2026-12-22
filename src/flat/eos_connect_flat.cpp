@@ -264,6 +264,32 @@ EOS_DECLARE_FUNC(void) EOS_Connect_DeleteDeviceId(EOS_HConnect Handle, const EOS
     }
 }
 
+EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyIdToken(
+    EOS_HConnect Handle, const EOS_Connect_CopyIdTokenOptions* Options, EOS_Connect_IdToken** OutIdToken) {
+    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CopyIdToken",
+                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::call_mode::sync);
+    locked_connect connect = checked_connect(Handle);
+    if (connect == 0) {
+        if (OutIdToken != 0) {
+            *OutIdToken = 0;
+        }
+        return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
+    }
+    return eosr::traced_result(eosr_trace, connect->copy_id_token(Options, OutIdToken));
+}
+
+EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_Connect_VerifyIdTokenOptions* Options,
+                                                 void* ClientData, const EOS_Connect_OnVerifyIdTokenCallback CompletionDelegate) {
+    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_VerifyIdToken",
+                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::call_mode::async);
+    locked_connect connect = checked_connect(Handle);
+    if (connect != 0) {
+        connect->verify_id_token(Options, ClientData, CompletionDelegate);
+    }
+}
+
 // --- Deferred: async methods report NotImplemented so a caller never hangs ---
 
 EOS_DECLARE_FUNC(void) EOS_Connect_LinkAccount(EOS_HConnect Handle, const EOS_Connect_LinkAccountOptions* Options,
@@ -298,14 +324,6 @@ EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Han
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
     stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_QueryExternalAccountMappingsCallbackInfo));
-}
-
-EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_Connect_VerifyIdTokenOptions* Options,
-                                                 void* ClientData, const EOS_Connect_OnVerifyIdTokenCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_VerifyIdToken",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_VerifyIdTokenCallbackInfo));
 }
 
 // --- Deferred: synchronous methods report empty/NotFound ---
@@ -444,19 +462,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserInfo(
         OutExternalAccountInfo);
 }
 
-EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyIdToken(
-    EOS_HConnect Handle, const EOS_Connect_CopyIdTokenOptions* Options, EOS_Connect_IdToken** OutIdToken) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CopyIdToken",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
-    (void)Handle;
-    (void)Options;
-    if (OutIdToken != 0) {
-        *OutIdToken = 0;
-    }
-    return eosr::traced_result(eosr_trace, EOS_EResult::EOS_NotFound);
-}
-
 // --- Release helpers ---
 
 EOS_DECLARE_FUNC(void) EOS_Connect_ExternalAccountInfo_Release(EOS_Connect_ExternalAccountInfo* ExternalAccountInfo) {
@@ -476,5 +481,5 @@ EOS_DECLARE_FUNC(void) EOS_Connect_ExternalAccountInfo_Release(EOS_Connect_Exter
 EOS_DECLARE_FUNC(void) EOS_Connect_IdToken_Release(EOS_Connect_IdToken* IdToken) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_IdToken_Release", 0,
                                  eosr::call_mode::sync);
-    (void)IdToken;
+    eosr::release_connect_id_token(IdToken);
 }

@@ -79,7 +79,7 @@ Total: **42 classes, 705 methods named.**
 - `EOSSDK_IntegratedPlatformContainer` + `EOSSDK_IntegratedPlatform` are new (no 2020 source).
 - RTCAudio is large (38 methods) — voice capture/render + audio device management.
 - **Auth**: real external-ticket login backends `_EpicLogin`/`_SteamLogin`/`_GoGLogin` (parse actual Steam app/session + GoG session tickets; dispatch on EOS_EExternalCredentialType 0/1/5/0x12). 2020 faked login. Single-user ("Multiple login not implemented yet"). `EmuInit`/`EmuDeinit` lifecycle; `*Old` ABI dupes via set_eos_compat.
-- **Connect**: roster backbone; `_users` map (index0=myself); `_On/SendConnectRequest/Response(ToAll)` peer-info handshake; cross-interface peer connect/disconnect fan-out; large `CopyIdToken` (JWT).
+- **Connect**: roster backbone; `_users` map (index0=myself); `_On/SendConnectRequest/Response(ToAll)` peer-info handshake; cross-interface peer connect/disconnect fan-out; large `CopyIdToken` (JWT; ours are signed with the profile key).
 - Network handler naming refactored: 2020 `on_*`/`send_*` → newer `_On<X>Request`/`_On<X>Response`/`_Send<X>Response`/`_Send<X>ResponseToAll`.
 - **Phase 3**: P2P real UDP data path (SendPacket→data_message, _OnP2PData→queue+ack; control via TCP). Lobby gained RTC voice-room integration. Sessions/Lobby search = app-level attribute-match query/response.
 - **Phase 4**: all content/economy interfaces LOCAL-ONLY. Ecom fakes ownership (unlock_dlcs). Stats→Achievements bridge (CheckAchievementsStatTriggers). PDS r/w vs TitleStorage read-only, savepath-backed. Leaderboards/Metrics stubbed.

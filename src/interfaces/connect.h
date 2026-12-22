@@ -21,6 +21,7 @@ class sdk_settings;
 class callback_manager;
 class message_router;
 class frame_result;
+struct id_token_claims;
 struct net_envelope;
 
 // The Connect interface: the roster backbone of the SDK. It owns the local logged-in user and
@@ -83,6 +84,11 @@ public:
         const EOS_Connect_CopyProductUserInfoOptions* options,
         EOS_Connect_ExternalAccountInfo** out) const;
 
+    EOS_EResult copy_id_token(const EOS_Connect_CopyIdTokenOptions* options,
+                              EOS_Connect_IdToken** out) const;
+    void verify_id_token(const EOS_Connect_VerifyIdTokenOptions* options, void* client_data,
+                         EOS_Connect_OnVerifyIdTokenCallback delegate);
+
     // The number of remote peers currently in the roster. Peers are learned from inbound Connect
     // messages; this lets callers (and tests) observe the roster the network path builds.
     std::size_t known_peer_count() const;
@@ -140,7 +146,9 @@ private:
     // Queue a completion whose callback info holds nothing but the result and the client data.
     bool queue_result(EOS_EResult code, void* client_data, completion_delegate delegate,
                       std::size_t info_size);
-    void enter_session(EOS_ProductUserId self);
+    void enter_session(EOS_ProductUserId self, bool by_device_id);
+    EOS_EResult check_token(const EOS_Connect_VerifyIdTokenOptions* options,
+                            id_token_claims& claims) const;
     bool deliver_login_result(EOS_EResult result_code, EOS_ProductUserId user, void* client_data,
                               EOS_Connect_OnLoginCallback delegate);
 
@@ -158,15 +166,18 @@ private:
     // The players of each mapping query that waits for its callback.
     std::map<const frame_result*, std::vector<EOS_ProductUserId> > pending_mapping_queries_;
     bool device_id_exists_;
+    bool logged_in_by_device_id_;
     bool registered_;
 };
 
 // Copy* results outlive the platform that created them and are released through the handle-free C
 // entry point. Unknown, null, or already-released pointers are ignored.
 void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info);
+void release_connect_id_token(EOS_Connect_IdToken* token);
 
 // Narrow white-box observability for ownership tests; not part of the exported EOS ABI.
 std::size_t connect_external_account_info_count_for_testing();
+std::size_t connect_id_token_count_for_testing();
 
 } // namespace eosr
 

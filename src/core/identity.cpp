@@ -229,6 +229,17 @@ void identity::rederive() {
     product_user_id_ = derive_product_user_id(public_, product_id_, sandbox_id_, deployment_id_);
 }
 
+bool identity::sign(const std::string& message, u8 out_signature[xeddsa_signature_len]) const {
+    u8 random[xeddsa_random_len];
+    if (!has_key_ || !platform::random_bytes(random, sizeof(random))) {
+        return false;
+    }
+    xeddsa_sign(out_signature, secret_, reinterpret_cast<const u8*>(message.data()), message.size(),
+                random);
+    secure_wipe(random, sizeof(random));
+    return true;
+}
+
 std::string identity::export_key() const {
     if (!has_key_) {
         return std::string();

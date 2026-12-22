@@ -3,6 +3,7 @@
 #include "core/runtime.h"
 #include "core/tracer.h"
 
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -13,6 +14,7 @@
 #include "common/types.h"
 #include "core/callback_manager.h"
 #include "core/frame_result.h"
+#include "core/id_token.h"
 #include "core/settings.h"
 #include "net/messages.h"
 #include "net/message_router.h"
@@ -30,6 +32,7 @@ const callback_type_id cb_login_status_changed = 4;
 const callback_type_id cb_auth_expiration = 5;
 const callback_type_id cb_result_only = 6;
 const callback_type_id cb_create_user = 7;
+const callback_type_id cb_verify_id_token = 8;
 
 bool version_ok(i32 version, i32 latest) {
     return version > 0 && version <= latest;
@@ -62,6 +65,25 @@ EOS_Connect_ExternalAccountInfo* build_external_account_info(
         g_external_account_infos[info] = std::move(holder);
     }
     return info;
+}
+
+struct id_token_holder {
+    EOS_Connect_IdToken token;
+    std::string json_web_token;
+};
+
+std::mutex g_id_token_mutex;
+std::map<void*, std::unique_ptr<id_token_holder> > g_id_tokens;
+
+const char* duplicate(const std::string& text) {
+    char* copy = new char[text.size() + 1];
+    std::memcpy(copy, text.c_str(), text.size() + 1);
+    return copy;
+}
+
+i64 unix_seconds() {
+    return static_cast<i64>(
+        std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 }
 
 // Every EOS async completion info begins with this common initial sequence, so we can fill the
@@ -107,11 +129,17 @@ void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info
     g_external_account_infos.erase(info);
 }
 
+void release_connect_id_token(EOS_Connect_IdToken* token) {
+    std::lock_guard<std::mutex> lock(g_id_token_mutex);
+    g_id_tokens.erase(token);
+}
+
 sdk_connect::sdk_connect(sdk_settings& settings, callback_manager& callbacks, message_router& network)
     : settings_(settings),
       callbacks_(callbacks),
       network_(network),
       device_id_exists_(false),
+      logged_in_by_device_id_(false),
       registered_(false) {
 }
 
@@ -194,11 +222,13 @@ void sdk_connect::login(const EOS_Connect_LoginOptions* options, void* client_da
         id_registry::instance().get_product_user_id(settings_.product_user_id());
     // A completion dropped by callback backpressure must not leave a login the game was never told about.
     if (deliver_login_result(EOS_EResult::EOS_Success, self, client_data, delegate)) {
-        enter_session(self);
+        enter_session(self, options->Credentials->Type ==
+                                EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN);
     }
 }
 
-void sdk_connect::enter_session(EOS_ProductUserId self) {
+void sdk_connect::enter_session(EOS_ProductUserId self, bool by_device_id) {
+    logged_in_by_device_id_ = by_device_id;
     if (is_logged_in()) {
         return;
     }
@@ -275,7 +305,7 @@ void sdk_connect::create_user(const EOS_Connect_CreateUserOptions* options, void
     info->LocalUserId = self;
     result->set_done(true);
     if (callbacks_.add_callback(this, std::move(result)) && self != 0) {
-        enter_session(self);
+        enter_session(self, false);
     }
 }
 
@@ -548,6 +578,106 @@ EOS_EResult sdk_connect::copy_product_user_info(
     return copy_external_account(options->TargetUserId, out);
 }
 
+EOS_EResult sdk_connect::copy_id_token(const EOS_Connect_CopyIdTokenOptions* options,
+                                       EOS_Connect_IdToken** out) const {
+    if (out == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    *out = 0;
+    if (options == 0 || !version_ok(options->ApiVersion, EOS_CONNECT_COPYIDTOKEN_API_LATEST)) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    if (!is_logged_in() || options->LocalUserId != local_user()) {
+        return EOS_EResult::EOS_NotFound;
+    }
+
+    id_token_claims claims;
+    claims.client_id = settings_.client_id();
+    claims.product_id = settings_.product_id();
+    claims.sandbox_id = settings_.sandbox_id();
+    claims.deployment_id = settings_.deployment_id();
+    claims.has_account = !logged_in_by_device_id_;
+    claims.issued_at = unix_seconds();
+    std::unique_ptr<id_token_holder> holder(new id_token_holder());
+    holder->json_web_token = make_id_token(settings_.profile(), claims);
+    if (holder->json_web_token.empty()) {
+        return EOS_EResult::EOS_UnexpectedError;
+    }
+    holder->token.ApiVersion = EOS_CONNECT_IDTOKEN_API_LATEST;
+    holder->token.ProductUserId = local_user();
+    holder->token.JsonWebToken = holder->json_web_token.c_str();
+    *out = &holder->token;
+    std::lock_guard<std::mutex> lock(g_id_token_mutex);
+    g_id_tokens[*out] = std::move(holder);
+    return EOS_EResult::EOS_Success;
+}
+
+EOS_EResult sdk_connect::check_token(const EOS_Connect_VerifyIdTokenOptions* options,
+                                     id_token_claims& claims) const {
+    if (options == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    if (!version_ok(options->ApiVersion, EOS_CONNECT_VERIFYIDTOKEN_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    const EOS_Connect_IdToken* token = options->IdToken;
+    if (token == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    if (!version_ok(token->ApiVersion, EOS_CONNECT_IDTOKEN_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    if (token->JsonWebToken == 0 ||
+        !id_registry::instance().owns_product_user_id(token->ProductUserId)) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    claims.product_id = settings_.product_id();
+    claims.sandbox_id = settings_.sandbox_id();
+    claims.deployment_id = settings_.deployment_id();
+    switch (check_id_token(token->JsonWebToken, token->ProductUserId->id_str, unix_seconds(),
+                           claims)) {
+        case id_token_state::valid:
+            return EOS_EResult::EOS_Success;
+        case id_token_state::expired:
+            return EOS_EResult::EOS_Connect_AuthExpired;
+        case id_token_state::invalid:
+            break;
+    }
+    return EOS_EResult::EOS_Connect_InvalidToken;
+}
+
+void sdk_connect::verify_id_token(const EOS_Connect_VerifyIdTokenOptions* options,
+                                  void* client_data,
+                                  EOS_Connect_OnVerifyIdTokenCallback delegate) {
+    if (delegate == 0) {
+        return;
+    }
+    std::unique_ptr<frame_result> result(new frame_result());
+    EOS_Connect_VerifyIdTokenCallbackInfo* info =
+        static_cast<EOS_Connect_VerifyIdTokenCallbackInfo*>(
+            result->create_callback(cb_verify_id_token,
+                                    sizeof(EOS_Connect_VerifyIdTokenCallbackInfo),
+                                    reinterpret_cast<completion_delegate>(delegate)));
+    id_token_claims claims;
+    info->ResultCode = check_token(options, claims);
+    info->ClientData = client_data;
+    if (info->ResultCode == EOS_EResult::EOS_Success) {
+        info->ProductUserId = options->IdToken->ProductUserId;
+        info->bIsAccountInfoPresent = claims.has_account ? EOS_TRUE : EOS_FALSE;
+        info->AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+        info->AccountId = claims.has_account ? info->ProductUserId->id_str.c_str() : "";
+        // The emulator cannot vouch for a platform or a console.
+        info->Platform = "";
+        info->DeviceType = "";
+        info->ClientId = duplicate(claims.client_id);
+        info->ProductId = settings_.product_id().c_str();
+        info->SandboxId = settings_.sandbox_id().c_str();
+        info->DeploymentId = settings_.deployment_id().c_str();
+    }
+    result->set_done(true);
+    callbacks_.add_callback(this, std::move(result));
+}
+
 std::size_t sdk_connect::known_peer_count() const {
     return peers_.size();
 }
@@ -665,6 +795,12 @@ bool sdk_connect::run_callbacks(frame_result& result) {
 
 void sdk_connect::free_callback(frame_result& result) {
     pending_mapping_queries_.erase(&result);
+    if (result.type_id() == cb_verify_id_token) {
+        EOS_Connect_VerifyIdTokenCallbackInfo* info =
+            result.get_callback<EOS_Connect_VerifyIdTokenCallbackInfo>();
+        delete[] info->ClientId;
+        info->ClientId = 0;
+    }
 }
 
 bool sdk_connect::on_network_message(const net_envelope& message) {
@@ -739,6 +875,11 @@ void sdk_connect::announce_to(const std::string& peer_id) {
 std::size_t connect_external_account_info_count_for_testing() {
     std::lock_guard<std::mutex> lock(g_external_account_mutex);
     return g_external_account_infos.size();
+}
+
+std::size_t connect_id_token_count_for_testing() {
+    std::lock_guard<std::mutex> lock(g_id_token_mutex);
+    return g_id_tokens.size();
 }
 
 } // namespace eosr

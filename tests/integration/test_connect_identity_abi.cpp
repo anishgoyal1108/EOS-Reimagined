@@ -24,6 +24,8 @@ struct answer {
     void* client_data = nullptr;
     EOS_EResult result = EOS_EResult::EOS_UnexpectedError;
     EOS_ProductUserId user = nullptr;
+    bool account = false;
+    std::string texts;
 };
 
 void set_data_directory(const char* value) {
@@ -58,6 +60,18 @@ void EOS_CALL on_delete_device(const EOS_Connect_DeleteDeviceIdCallbackInfo* inf
 }
 void EOS_CALL on_create_user(const EOS_Connect_CreateUserCallbackInfo* info) {
     received(info).user = info->LocalUserId;
+}
+
+void EOS_CALL on_verify(const EOS_Connect_VerifyIdTokenCallbackInfo* info) {
+    answer& got = received(info);
+    got.user = info->ProductUserId;
+    got.account = info->bIsAccountInfoPresent == EOS_TRUE;
+    const char* const texts[] = {info->AccountId, info->ClientId, info->ProductId,
+                                 info->SandboxId, info->DeploymentId};
+    for (const char* text : texts) {
+        got.texts += text != nullptr ? text : "null";
+        got.texts += "|";
+    }
 }
 
 class live_connect {
@@ -134,6 +148,44 @@ public:
         return ask([&](void* data) { login_(connect, &options, data, on_login); });
     }
 
+    std::string id_token(EOS_ProductUserId user) {
+        RESOLVE(fn_copy, EOS_Connect_CopyIdToken);
+        RESOLVE(fn_release, EOS_Connect_IdToken_Release);
+        EOS_Connect_CopyIdTokenOptions options = {};
+        options.ApiVersion = EOS_CONNECT_COPYIDTOKEN_API_LATEST;
+        options.LocalUserId = user;
+        EOS_Connect_IdToken* out = nullptr;
+        const EOS_EResult result = fn_copy(connect, &options, &out);
+        if (result != EOS_EResult::EOS_Success) {
+            CHECK((out == nullptr));
+            return result == EOS_EResult::EOS_NotFound ? "not found" : "failed";
+        }
+        const std::string text = out->JsonWebToken;
+        fn_release(out);
+        return text;
+    }
+
+    answer verify(const std::string& user, const std::string& token) {
+        RESOLVE(fn_id, EOS_ProductUserId_FromString);
+        RESOLVE(fn_verify, EOS_Connect_VerifyIdToken);
+        EOS_Connect_IdToken id_token = {};
+        id_token.ApiVersion = EOS_CONNECT_IDTOKEN_API_LATEST;
+        id_token.ProductUserId = fn_id(user.c_str());
+        id_token.JsonWebToken = token.c_str();
+        EOS_Connect_VerifyIdTokenOptions options = {};
+        options.ApiVersion = EOS_CONNECT_VERIFYIDTOKEN_API_LATEST;
+        options.IdToken = &id_token;
+        return ask([&](void* data) { fn_verify(connect, &options, data, on_verify); });
+    }
+
+    std::string text_of(EOS_ProductUserId user) {
+        RESOLVE(fn_text, EOS_ProductUserId_ToString);
+        char text[EOS_PRODUCTUSERID_MAX_LENGTH + 1] = {};
+        int32_t length = static_cast<int32_t>(sizeof(text));
+        REQUIRE(fn_text(user, text, &length) == EOS_EResult::EOS_Success);
+        return text;
+    }
+
     dynamic_library lib;
     EOS_HPlatform platform;
     EOS_HConnect connect;
@@ -201,4 +253,46 @@ TEST_CASE("a game creates its user from a continuance token") {
     REQUIRE((got.user != nullptr));
     CHECK(fn_count(sdk.connect) == 1);
     CHECK((sdk.login(EOS_EExternalCredentialType::EOS_ECT_EPIC).user == got.user));
+}
+
+TEST_CASE("an id token verifies on another machine and nothing else does") {
+    const std::string stranger = "0123456789abcdef0123456789abcdef";
+    std::string alice;
+    std::string token;
+    {
+        live_connect sdk("id-token");
+        CHECK(sdk.id_token(nullptr) == "not found");
+        const EOS_ProductUserId user = sdk.login(EOS_EExternalCredentialType::EOS_ECT_EPIC).user;
+        REQUIRE((user != nullptr));
+        alice = sdk.text_of(user);
+        token = sdk.id_token(user);
+        const answer got = sdk.verify(alice, token);
+        CHECK(got.result == EOS_EResult::EOS_Success);
+        CHECK((got.user == user));
+    }
+    {
+        live_connect sdk("id-token", "second");
+        const answer got = sdk.verify(alice, token);
+        CHECK(got.result == EOS_EResult::EOS_Success);
+        CHECK(got.account);
+        CHECK(got.texts == alice + "|client|id-token|sandbox|deployment|");
+
+        std::string changed = token;
+        const std::size_t middle = token.size() / 2;
+        changed[middle] = token[middle] == 'A' ? 'B' : 'A';
+        CHECK(sdk.verify(alice, changed).result == EOS_EResult::EOS_Connect_InvalidToken);
+        CHECK(sdk.verify(stranger, token).result == EOS_EResult::EOS_Connect_InvalidToken);
+        const std::string fork = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0." + alice + ".id-token";
+        CHECK(sdk.verify(alice, fork).result == EOS_EResult::EOS_Connect_InvalidToken);
+
+        const EOS_ProductUserId user =
+            sdk.login(EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN).user;
+        const std::string mine = sdk.text_of(user);
+        CHECK(mine != alice);
+        const answer by_device = sdk.verify(mine, sdk.id_token(user));
+        CHECK(by_device.result == EOS_EResult::EOS_Success);
+        CHECK_FALSE(by_device.account);
+    }
+    live_connect other_title("another-title");
+    CHECK(other_title.verify(alice, token).result == EOS_EResult::EOS_Connect_InvalidToken);
 }

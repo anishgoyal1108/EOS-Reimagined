@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string>
 
+#include "common/crypto.h"
 #include "common/types.h"
 #include "platform/paths.h"
 
@@ -61,6 +62,9 @@ public:
 
     const u8* secret_key() const { return secret_; }
     const u8* public_key() const { return public_; }
+
+    // False when there is no key or no system random source.
+    bool sign(const std::string& message, u8 out_signature[xeddsa_signature_len]) const;
 
     const std::string& epic_account_id() const { return epic_account_id_; }
     const std::string& product_user_id() const { return product_user_id_; }

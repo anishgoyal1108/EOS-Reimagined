@@ -7,6 +7,8 @@
 #include "common/crypto.h"
 #include "common/types.h"
 #define private public
+#include "core/id_token.h"
+#include "core/identity.h"
 #include "net/secure_channel.h"
 #undef private
 
@@ -251,6 +253,18 @@ TEST_CASE("a tampered handshake message fails to read") {
 }
 
 #if defined(EOSR_TEST_WRAP_RANDOM_BYTES)
+TEST_CASE("an identity without a random source signs nothing") {
+    identity profile;
+    u8 signature[xeddsa_signature_len];
+    CHECK_FALSE(profile.sign("text", signature));
+    REQUIRE(profile.generate_ephemeral());
+    CHECK(profile.sign("text", signature));
+    force_random_bytes_failure = true;
+    CHECK_FALSE(profile.sign("text", signature));
+    CHECK(make_id_token(profile, id_token_claims()).empty());
+    force_random_bytes_failure = false;
+}
+
 TEST_CASE("Noise handshake fails closed when ephemeral randomness is unavailable") {
     const std::vector<u8> static_priv(32, 0x42);
     const std::vector<u8> static_pub = pub_of(static_priv);

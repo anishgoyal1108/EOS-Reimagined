@@ -31,6 +31,16 @@ Tier A (2020 source `eossdk_connect.*`). The **roster backbone**: owns the local
   mapping accessors are coherent views of that same alias. Copy results are owned by holder maps
   and must be released with `EOS_Connect_ExternalAccountInfo_Release`.
 - `CopyIdToken` (@`0x1800a01d0`, 9.9 KB — large; JWT id-token production/crypto).
+- **Id tokens here** (`src/core/id_token.*`) are JWTs signed with the profile's own X25519 key by
+  [XEdDSA](https://signal.org/docs/specifications/xeddsa/), named `XEd25519` in the `alg` field. The
+  header carries the public key (`kid`). The payload names the player, the client, the product, the
+  sandbox and the deployment, and the `EOS_EAT_EPIC` alias above unless the login was by device id.
+- `VerifyIdToken` needs no network and no login. It derives the ProductUserId from the key in the
+  token, compares it with the one the caller names, then checks the signature and every field. A token
+  of another player or title, a changed or an unsigned one is `EOS_Connect_InvalidToken`; one older than
+  24 hours is `EOS_Connect_AuthExpired`. The time is long because LAN machines share no clock.
+- A token proves an emulator profile, not an Epic account, and Epic's servers do not accept it.
+  `Platform` and `DeviceType` are always empty.
 
 ## 6. Async operations
 - **`Login`** (@`0x1800979b0`, 5.7 KB) — establishes local ProductUserId from `Credentials` (device id / external-account seed), inserts `_users[myself]`, advertises. `k_iCallback = EOS_Connect_LoginCallbackInfo`. Immediate-complete (no peer round-trip needed for self).
@@ -68,4 +78,4 @@ Tier A (2020 source `eossdk_connect.*`). The **roster backbone**: owns the local
 ### Follow-ups (open)
 - Confirm `_users` layout + "index 0 = myself" in the binary.
 - Decompile `_OnConnectResponse` fully → exact fan-out list + pending-query resolution.
-- `CopyIdToken` (9.9 KB) — document the id-token/JWT construction (shared with Auth).
+- `CopyIdToken` (9.9 KB) — document the original's id-token/JWT construction (shared with Auth).

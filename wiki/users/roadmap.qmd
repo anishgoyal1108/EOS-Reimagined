@@ -36,7 +36,7 @@ Legend: [Live]{.status-live} implemented and networked where the SDK is ·
 | Interface | Status | Notes |
 |---|---|---|
 | Platform & bootstrap | [Live]{.status-live} | Full lifecycle: `EOS_Initialize`, `EOS_Platform_Create`, tick-driven callbacks, every `Get*Interface` non-null. 42/42 platform exports. |
-| Connect | [Live]{.status-live} | Product-user identity derived from your [profile key](identity-and-profiles.qmd); the peer roster every other interface builds on. Games can log in with a device id. 28/28. |
+| Connect | [Live]{.status-live} | Product-user identity derived from your [profile key](identity-and-profiles.qmd); the peer roster every other interface builds on. Games can log in with a device id, and its id tokens are signed by the profile key and checked offline. 28/28. |
 | Auth | [Live]{.status-live} | Epic-account-style login against the same key-derived identity. 19/21 — the two missing are legacy `*Old` ABI duplicates. |
 | P2P | [Live]{.status-live} | Real packet transport: reliable traffic rides the authenticated TCP mesh, unreliable goes as sealed UDP datagrams — `EOS_EPacketReliability` actually selects a transport. 25/25. |
 | Sessions | [Live]{.status-live} | Host-authoritative sessions over the mesh: create/update/join/register, attribute search answered only by hosts, forged-verdict and result-planting hardened away. 33/33 (+ Details/Modification/Search/ActiveSession sub-handles). |
