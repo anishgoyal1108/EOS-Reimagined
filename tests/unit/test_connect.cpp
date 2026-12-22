@@ -301,9 +301,7 @@ TEST_CASE("a successful self mapping query exposes a stable external account") {
     REQUIRE(info != 0);
     CHECK(info->ProductUserId == self);
     CHECK(info->AccountIdType == EOS_EExternalAccountType::EOS_EAT_EPIC);
-    // The account is derived from the ProductUserId and never repeats it.
-    CHECK(std::string(info->AccountId).size() == 32);
-    CHECK(std::string(info->AccountId) != self->id_str);
+    CHECK(std::string(info->AccountId) == self->id_str);
     CHECK(std::string(info->DisplayName) == "Alice");
     release_connect_external_account_info(info);
 }
@@ -370,9 +368,7 @@ TEST_CASE("mapping query exposes one owned Epic account for each known product u
     CHECK(std::string(local_info->DisplayName) == "LocalPlayer");
     REQUIRE((local_info->AccountId != 0));
     const std::string local_account = local_info->AccountId;
-    CHECK(local_account.size() == 32);
-    CHECK(local_account != fx.settings.username());
-    CHECK(local_account != self->id_str);
+    CHECK(local_account == self->id_str);
     CHECK(local_info->AccountIdType == EOS_EExternalAccountType::EOS_EAT_EPIC);
     CHECK(local_info->LastLoginTime == EOS_CONNECT_TIME_UNDEFINED);
     release_connect_external_account_info(local_info);
@@ -397,9 +393,7 @@ TEST_CASE("mapping query exposes one owned Epic account for each known product u
     REQUIRE((peer_info != 0));
     REQUIRE((peer_info->AccountId != 0));
     const std::string peer_account = peer_info->AccountId;
-    CHECK(peer_account.size() == 32);
-    CHECK(peer_account != local_account);
-    CHECK(peer_account != peer.display_name);
+    CHECK(peer_account == peer.product_user_id);
     REQUIRE((peer_info->DisplayName != 0));
     CHECK(std::string(peer_info->DisplayName) == peer.display_name);
     release_connect_external_account_info(peer_info);
@@ -613,7 +607,7 @@ TEST_CASE("a peer announcement adds the peer to the roster") {
     length = static_cast<int32_t>(sizeof(buffer));
     REQUIRE(fx.connect.get_product_user_id_mapping(&options, buffer, &length) ==
             EOS_EResult::EOS_Success);
-    CHECK(std::string(buffer) != peer.display_name);
+    CHECK(std::string(buffer) == peer.product_user_id);
 
     // The reverse lookup answers with the same player, and only for an account it has handed out.
     EOS_Connect_GetExternalAccountMappingsOptions reverse = {};

@@ -8,7 +8,6 @@
 #include <memory>
 #include <mutex>
 
-#include "common/crypto.h"
 #include "common/ids.h"
 #include "common/log.h"
 #include "common/types.h"
@@ -36,25 +35,6 @@ const EOS_EExternalAccountType connect_account_type =
 
 bool version_ok(i32 version, i32 latest) {
     return version > 0 && version <= latest;
-}
-
-// Connect credentials are never retained, and display names are not identifiers. Instead every
-// known ProductUserId maps to a public, domain-separated 128-bit synthetic account id. A PUID is
-// already a public EOS identifier; hashing it here makes the namespaces unmistakably distinct while
-// keeping the mapping stable and independently derivable by every peer.
-std::string synthetic_external_account_id(const std::string& product_user_id) {
-    static const char domain[] = "EOSR.Connect.ExternalAccount.v1:";
-    const std::string material = std::string(domain) + product_user_id;
-    const std::vector<u8> digest =
-        sha256(reinterpret_cast<const u8*>(material.data()), material.size());
-    static const char hex[] = "0123456789abcdef";
-    std::string id;
-    id.reserve(32);
-    for (std::size_t i = 0; i < 16; ++i) {
-        id.push_back(hex[digest[i] >> 4]);
-        id.push_back(hex[digest[i] & 0x0f]);
-    }
-    return id;
 }
 
 // The returned struct owns its two strings through a holder. This storage is independent of any
@@ -394,7 +374,7 @@ bool sdk_connect::resolve_cached_external_account(EOS_ProductUserId user,
         mapped_product_users_.find(user->id_str) == mapped_product_users_.end()) {
         return false;
     }
-    account_id = synthetic_external_account_id(user->id_str);
+    account_id = user->id_str;
     if (is_logged_in() && user == local_user()) {
         display_name = settings_.username();
     } else {

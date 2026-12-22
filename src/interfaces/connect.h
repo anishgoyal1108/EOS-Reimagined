@@ -149,7 +149,7 @@ private:
     // Known remote peers: ProductUserId string -> display name, built from inbound Connect
     // messages. This is the roster used to resolve id mappings for peers.
     std::map<std::string, std::string> peers_;
-    // Product users whose synthetic external-account mapping has settled through a successful
+    // Product users whose external-account mapping has settled through a successful
     // QueryProductUserIdMappings callback. A peer disconnect or local logout invalidates its entry.
     std::set<std::string> mapped_product_users_;
     std::map<frame_result*, pending_mapping_query> pending_mapping_queries_;

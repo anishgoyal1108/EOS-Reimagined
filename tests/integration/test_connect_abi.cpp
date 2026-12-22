@@ -61,6 +61,7 @@ TEST_CASE("Connect mapping flat ABI defers cache publication and owns copy resul
     RESOLVE(fn_mapping, EOS_Connect_GetProductUserIdMapping);
     RESOLVE(fn_release_info, EOS_Connect_ExternalAccountInfo_Release);
     RESOLVE(fn_puid_from_string, EOS_ProductUserId_FromString);
+    RESOLVE(fn_puid_to_string, EOS_ProductUserId_ToString);
 
     EOS_InitializeOptions initialize = {};
     initialize.ApiVersion = EOS_INITIALIZE_API_LATEST;
@@ -139,9 +140,11 @@ TEST_CASE("Connect mapping flat ABI defers cache publication and owns copy resul
     CHECK(info->ApiVersion == EOS_CONNECT_EXTERNALACCOUNTINFO_API_LATEST);
     CHECK((info->ProductUserId == target));
     REQUIRE((info->AccountId != 0));
+    char puid_string[EOS_PRODUCTUSERID_MAX_LENGTH + 1] = {};
+    int32_t puid_length = static_cast<int32_t>(sizeof(puid_string));
+    REQUIRE(fn_puid_to_string(target, puid_string, &puid_length) == EOS_EResult::EOS_Success);
     const std::string account_id = info->AccountId;
-    CHECK(account_id.size() == 32);
-    CHECK(account_id != credentials.Token);
+    CHECK(account_id == puid_string);
     CHECK(info->AccountIdType == EOS_EExternalAccountType::EOS_EAT_EPIC);
     CHECK(info->LastLoginTime == EOS_CONNECT_TIME_UNDEFINED);
     fn_release_info(info);
