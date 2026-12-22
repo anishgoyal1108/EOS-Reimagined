@@ -39,6 +39,7 @@ add_executable(unit_tests
     unit/test_presence.cpp
     unit/test_lobby.cpp
     unit/test_ui.cpp
+    unit/test_control_protocol.cpp
     unit/test_integratedplatform.cpp
     unit/test_friends.cpp
     unit/test_userinfo.cpp

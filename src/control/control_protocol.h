@@ -1,0 +1,69 @@
+#ifndef EOSR_CONTROL_CONTROL_PROTOCOL_H
+#define EOSR_CONTROL_CONTROL_PROTOCOL_H
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "common/types.h"
+
+namespace eosr {
+namespace control {
+
+// The local control channel between a running SDK instance and its companion. It is deliberately
+// nothing like the peer mesh: a distinct four-byte magic, its own version, a bounded frame length,
+// and a per-run nonce the SDK mints at startup. The magic is not the mesh magic and does not begin
+// with an HTTP method, so a browser-originated request or a stray mesh frame is refused rather than
+// misparsed. The channel never carries a profile key; the trust boundary is the local desktop user.
+// Spec: wiki/developers/internals/companion-client.qmd (Local control channel)
+
+// 'E','O','R','C' -- EOS Reimagined Control. Not "GET ", "POST", or the mesh prologue domain.
+const u8 magic_0 = 'E';
+const u8 magic_1 = 'O';
+const u8 magic_2 = 'R';
+const u8 magic_3 = 'C';
+
+const u16 protocol_version = 1;
+
+// magic(4) + version(2) + command(2) + nonce(8) + body-length(4).
+const std::size_t frame_header_size = 20;
+
+// A single control frame body may not exceed this; a larger declared length is refused outright so a
+// malicious or confused peer cannot make us buffer without bound.
+const u32 max_frame_body = 65536;
+
+enum command_id {
+    cmd_error = 0, // response only: a bounded reason string, then the connection is dropped
+    cmd_hello = 1, // companion->SDK handshake; SDK returns identity, run nonce, supported routes
+    cmd_list  = 2, // companion->SDK list current join candidates
+    cmd_join  = 3  // companion->SDK accept a candidate by its opaque id
+};
+
+// Only Lobby is wired for this MVP. Presence and Sessions routes are deferred.
+enum route_id {
+    route_lobby = 1
+};
+
+// Append one framed message (header + raw body) to `out`.
+void encode_frame(std::vector<u8>& out, u16 command, u64 nonce, const std::vector<u8>& body);
+
+struct frame {
+    u16 command;
+    u64 nonce;
+    std::vector<u8> body;
+};
+
+enum parse_state {
+    parse_incomplete, // not a whole frame yet -- wait for more bytes
+    parse_ok,         // one whole frame taken; the consumed bytes are erased from `buffer`
+    parse_bad         // bad magic/version or an oversized length -- the caller drops the connection
+};
+
+// Pull one whole frame off the front of `buffer`. Bounded: it never reads past what has arrived and
+// never accepts a body larger than max_frame_body.
+parse_state decode_frame(std::vector<u8>& buffer, frame& out);
+
+} // namespace control
+} // namespace eosr
+
+#endif
