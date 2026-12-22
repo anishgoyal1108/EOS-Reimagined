@@ -4997,9 +4997,6 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
                 answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
             }
         } else if (!request.by_id && !open_without_invite(entry->infos, request.by_accept)) {
-            // Invite and presence authorization are not implemented yet. Exact-id knowledge is
-            // not authorization, so fail closed instead of admitting a peer into a restricted
-            // lobby. An already-seated member above remains idempotently successful.
             answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed);
         } else if (entry->infos.members.size() >= entry->infos.max_members) {
             answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_TooManyPlayers);
