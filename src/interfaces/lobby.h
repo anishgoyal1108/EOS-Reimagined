@@ -17,6 +17,7 @@
 #include "core/frame_result.h"
 #include "core/i_run_callback.h"
 #include "core/i_run_network.h"
+#include "core/join_requests.h"
 #include "net/messages.h"
 
 namespace eosr {
@@ -25,7 +26,6 @@ class sdk_settings;
 class callback_manager;
 class message_router;
 class sdk_connect;
-class ui_event_store;
 
 // The Lobby interface: persistent, owner-run groups a player joins and stays in, with a member list
 // and per-member attributes. Structurally the Sessions interface plus members and an owner who has
@@ -112,11 +112,11 @@ public:
     // a search result would -- so the game's own EOS_Lobby_JoinLobby completes the join over the mesh.
     EOS_EResult copy_lobby_details_by_ui_event(
         const EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions* options, EOS_HLobbyDetails* out);
-    // Queue one copy of each live join-accepted notification, carrying this user and event.
-    void fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
-    // Start a targeted resolve of a peer's hosted lobby for a companion-accepted join. When the peer
-    // answers, mint the UI event and schedule the join-accepted notification; drop quietly on timeout.
-    void begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user);
+    // Queue one copy of each live join-accepted notification; false when none was queued.
+    bool fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
+    // Ask a peer for its lobby and raise the join. The id finds the outcome in requests(); 0 if full.
+    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user);
+    join_requests& requests() { return requests_; }
 
     // Register a notification that never fires (invites, RTC, overlay -- deferred), so a game that
     // subscribes still gets a valid id and does not break.
@@ -368,6 +368,7 @@ private:
     // Retire a lobby we host. LeaveLobby may hand it to a survivor when migration is enabled;
     // DestroyLobby always closes it for every member. Does not erase our own copy; the caller does.
     void close_hosted_lobby(lobby& entry, bool permit_migration);
+    void send_accept_search(const std::string& search_id, const std::string& peer);
     bool lobby_matches(const lobby_infos& infos, const lobby_search& query) const;
     bool validate_network_lobby(const lobby_infos& infos, bool search_summary) const;
     std::vector<lobby_infos> hosted_search_results(const lobby_search& query) const;
@@ -439,6 +440,7 @@ private:
     message_router& network_;
     sdk_connect& connect_;
     ui_event_store& ui_events_;
+    join_requests requests_;
 
     std::map<std::string, lobby> lobbies_;
 
@@ -603,23 +605,6 @@ private:
     publication_key publication_retry_cursor_;
     bool publication_retry_cursor_valid_;
     std::size_t pending_publication_bytes_;
-
-    // A companion-accepted join awaiting the target peer's hosted-lobby answer. Bounded by a tick
-    // budget so a peer that never answers is dropped rather than pending forever.
-    struct pending_accept {
-        std::string target_peer;
-        std::string local_user;
-        std::string search_id;
-        int ticks_left;
-    };
-    std::vector<pending_accept> pending_accepts_;
-    // A minted UI event whose join-accepted notification is fired on the next frame, so the game
-    // callback lands on the tick rather than inside network dispatch.
-    struct pending_fire {
-        std::string local_user;
-        EOS_UI_EventId ui_event;
-    };
-    std::vector<pending_fire> pending_fires_;
 
     u64 next_search_id_;
     u64 next_request_id_;

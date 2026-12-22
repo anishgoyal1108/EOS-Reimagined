@@ -845,11 +845,11 @@ std::string callback_manager::notification_trace_token(EOS_NotificationId id) {
     return std::string();
 }
 
-void callback_manager::queue_notification(i_run_callback* owner, EOS_NotificationId id,
+bool callback_manager::queue_notification(i_run_callback* owner, EOS_NotificationId id,
                                            std::unique_ptr<frame_result> result,
                                            bool prioritize_before_callbacks) {
     if (owner == 0 || id == EOS_INVALID_NOTIFICATIONID || !result) {
-        return;
+        return false;
     }
     std::vector<managed_result> discarded;
     {
@@ -879,7 +879,7 @@ void callback_manager::queue_notification(i_run_callback* owner, EOS_Notificatio
                 if (wake_active_tick) {
                     notification_priority_requested_ = true;
                 }
-                return;
+                return true;
             }
         }
         if (state) {
@@ -894,6 +894,7 @@ void callback_manager::queue_notification(i_run_callback* owner, EOS_Notificatio
     } else {
         free_rejected_result(owner, std::move(result));
     }
+    return false;
 }
 
 void callback_manager::set_max_tick_budget(std::chrono::milliseconds budget) {

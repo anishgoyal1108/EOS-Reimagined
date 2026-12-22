@@ -5603,7 +5603,8 @@ TEST_CASE("an accepted join finds a join-via-presence lobby without its roster")
 
     const accepted_join_capture accepted = accept_join(host, client, faults);
     CHECK(accepted.callback_count == 1);
-    const ui_event_store::entry* event = client.events.find(accepted.event);
+    const ui_event_store::entry* event = client.events.find(
+        accepted.event, ui_event_store::route_lobby);
     REQUIRE(event != 0);
     CHECK(event->infos.lobby_id == lobby_id);
     CHECK(event->infos.owner_id == host.settings.product_user_id());
@@ -5640,6 +5641,32 @@ TEST_CASE("an accepted join is admitted to a join-via-presence lobby") {
     CHECK(client.lobby.details_member_count(details, &count) == 2);
     client.lobby.details_release(details);
     CHECK(faults.pending_count() == 0);
+}
+
+TEST_CASE("a details handle from an accepted join stays the copy it was") {
+    lobby_fixture host;
+    lobby_fixture client;
+    const std::string lobby_id = host.host(
+        "accept-copy", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    lobby_fault_transport faults;
+    connect_over_fault_transport(host, client, faults);
+    const accepted_join_capture accepted = accept_join(host, client, faults);
+    REQUIRE(accepted.callback_count == 1);
+    EOS_HLobbyDetails kept = details_for_event(client, accepted.event);
+
+    join_by_id_capture joined;
+    join_through_details(host, client, faults, details_for_event(client, accepted.event), joined);
+    complete_join_ack(host, client, faults);
+    client.callbacks.tick();
+    REQUIRE(joined.result == EOS_EResult::EOS_Success);
+
+    EOS_LobbyDetails_GetMemberCountOptions count = {};
+    count.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST;
+    CHECK(client.lobby.details_member_count(kept, &count) == 0);
+    client.lobby.details_release(kept);
+    EOS_HLobbyDetails live = client.details_for(lobby_id);
+    CHECK(client.lobby.details_member_count(live, &count) == 2);
+    client.lobby.details_release(live);
 }
 
 TEST_CASE("an accepted join neither finds nor enters an invite-only lobby") {
@@ -6326,6 +6353,13 @@ TEST_CASE("mixed member updates serialize only public data and commit private da
     CHECK(copied->Visibility == EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE);
     CHECK(std::string(copied->Data->Value.AsUtf8) == private_value);
     release_lobby_attribute(copied);
+    count.TargetUserId = host.me();
+    CHECK(client.lobby.details_member_attribute_count(details, &count) == 0);
+    copy.TargetUserId = host.me();
+    CHECK(client.lobby.details_copy_member_attribute_by_key(details, &copy, &copied) ==
+          EOS_EResult::EOS_NotFound);
+    count.TargetUserId = client.me();
+    copy.TargetUserId = client.me();
     client.lobby.details_release(details);
     REQUIRE(faults.pending_count() == 0);
 

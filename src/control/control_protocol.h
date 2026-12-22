@@ -36,12 +36,12 @@ enum command_id {
     cmd_error = 0, // response only: a bounded reason string, then the connection is dropped
     cmd_hello = 1, // companion->SDK handshake; SDK returns identity, run nonce, supported routes
     cmd_list  = 2, // companion->SDK list current join candidates
-    cmd_join  = 3  // companion->SDK accept a candidate by its opaque id
+    cmd_join  = 3  // companion->SDK accept a candidate by its opaque id; answered with the outcome
 };
 
-// Only Lobby is wired for this MVP. Presence and Sessions routes are deferred.
 enum route_id {
-    route_lobby = 1
+    route_lobby = 1,
+    route_session = 2
 };
 
 // Append one framed message (header + raw body) to `out`.

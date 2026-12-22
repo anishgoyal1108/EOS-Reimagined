@@ -673,8 +673,10 @@ TEST_CASE("one instance hosts a game and another finds it and joins") {
     message_router guest_net;
     sdk_connect host_connect(host_settings, host_cb, host_net);
     sdk_connect guest_connect(guest_settings, guest_cb, guest_net);
-    sdk_sessions host(host_settings, host_cb, host_net, host_connect);
-    sdk_sessions guest(guest_settings, guest_cb, guest_net, guest_connect);
+    ui_event_store host_events;
+    ui_event_store guest_events;
+    sdk_sessions host(host_settings, host_cb, host_net, host_connect, host_events);
+    sdk_sessions guest(guest_settings, guest_cb, guest_net, guest_connect, guest_events);
     host_connect.emu_init();
     guest_connect.emu_init();
     host.emu_init();
@@ -1077,9 +1079,10 @@ struct mesh_node {
     callback_manager cb;
     message_router net;
     sdk_connect connect;
+    ui_event_store events;
     sdk_sessions sessions;
 
-    mesh_node() : connect(settings, cb, net), sessions(settings, cb, net, connect) {}
+    mesh_node() : connect(settings, cb, net), sessions(settings, cb, net, connect, events) {}
 
     void start(const char* product, u16 port) {
         EOS_Platform_Options options = {};

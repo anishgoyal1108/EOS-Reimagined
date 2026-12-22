@@ -21,6 +21,7 @@
 #include "eos_init.h"
 #include "eos_lobby.h"
 #include "eos_sdk.h"
+#include "eos_sessions.h"
 #include "eos_ui.h"
 
 #include "common/byte_buffer.h"
@@ -57,6 +58,16 @@ struct sdk_api {
     decltype(&EOS_Lobby_JoinLobby) join_lobby;
     decltype(&EOS_LobbyDetails_Release) release_details;
     decltype(&EOS_UI_AcknowledgeEventId) acknowledge_event_id;
+    decltype(&EOS_Platform_GetSessionsInterface) get_sessions;
+    decltype(&EOS_Sessions_CreateSessionModification) create_session_modification;
+    decltype(&EOS_SessionModification_SetPermissionLevel) set_session_permission;
+    decltype(&EOS_SessionModification_Release) release_session_modification;
+    decltype(&EOS_Sessions_UpdateSession) update_session;
+    decltype(&EOS_Sessions_AddNotifyJoinSessionAccepted) add_notify_session_accepted;
+    decltype(&EOS_Sessions_RemoveNotifyJoinSessionAccepted) remove_notify_session_accepted;
+    decltype(&EOS_Sessions_CopySessionHandleByUiEventId) copy_session_by_ui_event;
+    decltype(&EOS_Sessions_JoinSession) join_session;
+    decltype(&EOS_SessionDetails_Release) release_session_details;
 };
 
 #define LOAD_API(field, name) \
@@ -90,6 +101,16 @@ bool load_api(eosr::platform::dynamic_library& library, sdk_api& api) {
     LOAD_API(join_lobby, EOS_Lobby_JoinLobby)
     LOAD_API(release_details, EOS_LobbyDetails_Release)
     LOAD_API(acknowledge_event_id, EOS_UI_AcknowledgeEventId)
+    LOAD_API(get_sessions, EOS_Platform_GetSessionsInterface)
+    LOAD_API(create_session_modification, EOS_Sessions_CreateSessionModification)
+    LOAD_API(set_session_permission, EOS_SessionModification_SetPermissionLevel)
+    LOAD_API(release_session_modification, EOS_SessionModification_Release)
+    LOAD_API(update_session, EOS_Sessions_UpdateSession)
+    LOAD_API(add_notify_session_accepted, EOS_Sessions_AddNotifyJoinSessionAccepted)
+    LOAD_API(remove_notify_session_accepted, EOS_Sessions_RemoveNotifyJoinSessionAccepted)
+    LOAD_API(copy_session_by_ui_event, EOS_Sessions_CopySessionHandleByUiEventId)
+    LOAD_API(join_session, EOS_Sessions_JoinSession)
+    LOAD_API(release_session_details, EOS_SessionDetails_Release)
     return true;
 }
 
@@ -110,6 +131,8 @@ std::string g_created_lobby_id;
 // The join-accepted path, driven from inside the notification callback per the spec test matrix.
 const sdk_api* g_api = 0;
 EOS_HLobby g_lobby = 0;
+EOS_HSessions g_sessions = 0;
+EOS_HSessionDetails g_copy_session = 0;
 bool g_join_accepted = false;
 EOS_ProductUserId g_join_local = 0;
 EOS_UI_EventId g_join_event = 0;
@@ -170,6 +193,57 @@ void EOS_CALL on_join_lobby_accepted(const EOS_Lobby_JoinLobbyAcceptedCallbackIn
         join.LocalUserId = g_local_product;
         g_api->join_lobby(g_lobby, &join, 0, on_join_lobby);
     }
+}
+
+void EOS_CALL on_update_session(const EOS_Sessions_UpdateSessionCallbackInfo* info) {
+    g_create_done = true;
+    g_create_result = info->ResultCode;
+}
+
+void EOS_CALL on_join_session(const EOS_Sessions_JoinSessionCallbackInfo* info) {
+    g_join_done = true;
+    g_join_result = info->ResultCode;
+}
+
+void EOS_CALL on_join_session_accepted(const EOS_Sessions_JoinSessionAcceptedCallbackInfo* info) {
+    g_join_accepted = true;
+    g_join_local = info->LocalUserId;
+    g_join_event = info->UiEventId;
+    EOS_Sessions_CopySessionHandleByUiEventIdOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYSESSIONHANDLEBYUIEVENTID_API_LATEST;
+    copy.UiEventId = info->UiEventId;
+    g_copy_result = g_api->copy_session_by_ui_event(g_sessions, &copy, &g_copy_session);
+    if (g_copy_result == EOS_EResult::EOS_Success && g_copy_session != 0) {
+        EOS_Sessions_JoinSessionOptions join = {};
+        join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+        join.SessionName = "joined";
+        join.SessionHandle = g_copy_session;
+        join.LocalUserId = g_local_product;
+        g_api->join_session(g_sessions, &join, 0, on_join_session);
+    }
+}
+
+bool host_session(const sdk_api& api) {
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = "hosted";
+    create.BucketId = "eosr-join";
+    create.MaxPlayers = 4;
+    create.LocalUserId = g_local_product;
+    EOS_HSessionModification change = 0;
+    if (api.create_session_modification(g_sessions, &create, &change) != EOS_EResult::EOS_Success) {
+        return false;
+    }
+    EOS_SessionModification_SetPermissionLevelOptions permission = {};
+    permission.ApiVersion = EOS_SESSIONMODIFICATION_SETPERMISSIONLEVEL_API_LATEST;
+    permission.PermissionLevel = EOS_EOnlineSessionPermissionLevel::EOS_OSPF_JoinViaPresence;
+    const bool set = api.set_session_permission(change, &permission) == EOS_EResult::EOS_Success;
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = change;
+    api.update_session(g_sessions, &update, 0, on_update_session);
+    api.release_session_modification(change);
+    return set;
 }
 
 void set_env(const char* name, const std::string& value) {
@@ -458,7 +532,8 @@ int main(int argc, char** argv) {
     if (!host && role != "joiner") {
         return 2;
     }
-    if (permission != "public" && permission != "presence") {
+    const bool sessions = permission == "session";
+    if (permission != "public" && permission != "presence" && !sessions) {
         return 2;
     }
     const EOS_ELobbyPermissionLevel permission_level =
@@ -520,8 +595,10 @@ int main(int argc, char** argv) {
     EOS_HConnect connect = api.get_connect(platform);
     EOS_HFriends friends = api.get_friends(platform);
     g_lobby = api.get_lobby(platform);
+    g_sessions = api.get_sessions(platform);
     EOS_HUI ui = api.get_ui(platform);
-    if (auth == 0 || connect == 0 || friends == 0 || g_lobby == 0 || ui == 0) {
+    if (auth == 0 || connect == 0 || friends == 0 || g_lobby == 0 || g_sessions == 0 ||
+        ui == 0) {
         return fail(result_path, "interface_getter");
     }
 
@@ -574,7 +651,12 @@ int main(int argc, char** argv) {
         return fail(result_path, "peer_discovery");
     }
 
-    if (host) {
+    if (host && sessions) {
+        if (!host_session(api) || !pump_until(api, platform, []() { return g_create_done; }) ||
+            g_create_result != EOS_EResult::EOS_Success || !write_text(host_ready_path, "ready")) {
+            return fail(result_path, "session_host");
+        }
+    } else if (host) {
         EOS_Lobby_CreateLobbyOptions create = {};
         create.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
         create.LocalUserId = g_local_product;
@@ -614,7 +696,9 @@ int main(int argc, char** argv) {
             !write_text(host_ready_path, "ready")) {
             return fail(result_path, "lobby_host");
         }
+    }
 
+    if (host) {
         std::string joined;
         if (!wait_for_file(api, platform, joined_path, joined)) {
             return fail(result_path, "join_wait");
@@ -635,8 +719,12 @@ int main(int argc, char** argv) {
         // Register the notification the whole path drives.
         EOS_Lobby_AddNotifyJoinLobbyAcceptedOptions notify = {};
         notify.ApiVersion = EOS_LOBBY_ADDNOTIFYJOINLOBBYACCEPTED_API_LATEST;
-        EOS_NotificationId notify_id =
-            api.add_notify_join_accepted(g_lobby, &notify, 0, on_join_lobby_accepted);
+        EOS_Sessions_AddNotifyJoinSessionAcceptedOptions notify_session = {};
+        notify_session.ApiVersion = EOS_SESSIONS_ADDNOTIFYJOINSESSIONACCEPTED_API_LATEST;
+        const EOS_NotificationId notify_id =
+            sessions ? api.add_notify_session_accepted(g_sessions, &notify_session, 0,
+                                                       on_join_session_accepted)
+                     : api.add_notify_join_accepted(g_lobby, &notify, 0, on_join_lobby_accepted);
         if (notify_id == EOS_INVALID_NOTIFICATIONID) {
             return fail(result_path, "notify_register");
         }
@@ -694,7 +782,8 @@ int main(int argc, char** argv) {
         if (g_join_local != g_local_product || g_join_event == 0) {
             return fail(result_path, "callback_fields");
         }
-        if (g_copy_result != EOS_EResult::EOS_Success || g_copy_details == 0) {
+        if (g_copy_result != EOS_EResult::EOS_Success ||
+            (sessions ? g_copy_session == 0 : g_copy_details == 0)) {
             return fail(result_path, "copy_by_ui_event");
         }
         if (!pump_until(api, platform, []() { return g_join_done; }) ||
@@ -717,7 +806,12 @@ int main(int argc, char** argv) {
         if (g_copy_details != 0) {
             api.release_details(g_copy_details);
         }
-        api.remove_notify_join_accepted(g_lobby, notify_id);
+        if (sessions) {
+            api.release_session_details(g_copy_session);
+            api.remove_notify_session_accepted(g_sessions, notify_id);
+        } else {
+            api.remove_notify_join_accepted(g_lobby, notify_id);
+        }
 
         if (!write_text(joined_path, "joined") || !write_text(own_done_path, "done")) {
             return fail(result_path, "joiner_done");

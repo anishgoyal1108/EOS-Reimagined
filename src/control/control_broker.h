@@ -8,6 +8,7 @@
 
 #include "common/types.h"
 #include "control/control_protocol.h"
+#include "core/join_requests.h"
 #include "platform/socket.h"
 
 namespace eosr {
@@ -16,11 +17,11 @@ class sdk_settings;
 class message_router;
 class sdk_connect;
 class sdk_lobby;
-class ui_event_store;
+class sdk_sessions;
 
 // The SDK side of the local control channel. It binds a loopback-only TCP listener on the first free
 // port in a small range and, polled from EOS_Platform_Tick, accepts a companion connection, validates
-// its versioned binary frames, and turns a "join" command into the ordinary lobby join-accepted
+// its versioned binary frames, and turns a "join" command into the ordinary join-accepted
 // notification the game already registered. There is no worker thread: everything runs on the game's
 // own tick, so the callback fires at the same point in the frame as every other EOS callback.
 //
@@ -31,7 +32,7 @@ class ui_event_store;
 class control_broker {
 public:
     control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
-                   sdk_lobby& lobby, ui_event_store& ui_events);
+                   sdk_lobby& lobby, sdk_sessions& sessions);
     ~control_broker();
 
     control_broker(const control_broker&) = delete;
@@ -56,7 +57,15 @@ private:
         std::vector<u8> inbuf;
         std::vector<u8> outbuf;
         bool dead;
-        connection() : dead(false) {}
+        // A join holds the connection until its outcome is known.
+        bool joining;
+        std::string join_peer;
+        u64 lobby_request;
+        u64 session_request;
+        join_outcome lobby_outcome;
+        connection()
+            : dead(false), joining(false), lobby_request(0), session_request(0),
+              lobby_outcome(join_outcome::no_room) {}
     };
 
     void accept_connections();
@@ -67,7 +76,13 @@ private:
 
     void write_hello(std::vector<u8>& out) const;
     void write_list(std::vector<u8>& out);
-    bool write_join(std::vector<u8>& out, const std::vector<u8>& body);
+    void begin_join(connection& c, const std::vector<u8>& body);
+    // Asks the lobby first, then the session, and answers once either raised the join or both failed.
+    void advance_join(connection& c);
+    void begin_session_join(connection& c);
+    void finish_join(connection& c, join_outcome outcome);
+    void answer(connection& c, u16 command, bool done, const std::string& message);
+    void cancel(connection& c);
 
     // Assign or reuse an opaque candidate id for a currently-connected peer.
     std::string candidate_for_peer(const std::string& peer_id);
@@ -78,7 +93,7 @@ private:
     message_router& network_;
     sdk_connect& connect_;
     sdk_lobby& lobby_;
-    ui_event_store& ui_events_;
+    sdk_sessions& sessions_;
 
     platform::socket listener_;
     u16 port_;

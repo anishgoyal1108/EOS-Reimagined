@@ -16,6 +16,7 @@
 #include "core/frame_result.h"
 #include "core/i_run_callback.h"
 #include "core/i_run_network.h"
+#include "core/join_requests.h"
 #include "net/messages.h"
 
 namespace eosr {
@@ -32,7 +33,7 @@ class sdk_connect;
 class sdk_sessions : public i_run_callback, public i_run_network {
 public:
     sdk_sessions(sdk_settings& settings, callback_manager& callbacks, message_router& network,
-                 sdk_connect& connect);
+                 sdk_connect& connect, ui_event_store& ui_events);
     ~sdk_sessions();
 
     sdk_sessions(const sdk_sessions&) = delete;
@@ -123,6 +124,16 @@ public:
         void* handle, const EOS_ActiveSession_GetRegisteredPlayerByIndexOptions* options) const;
     void active_release(void* handle);
 
+    // --- Companion join path (wiki/developers/internals/companion-client.qmd) ---
+    EOS_NotificationId add_notify_join_session_accepted(
+        const EOS_Sessions_AddNotifyJoinSessionAcceptedOptions* options, void* client_data,
+        EOS_Sessions_OnJoinSessionAcceptedCallback delegate);
+    EOS_EResult copy_session_details_by_ui_event(
+        const EOS_Sessions_CopySessionHandleByUiEventIdOptions* options, EOS_HSessionDetails* out);
+    // The Lobby pair's twins: zero when too many wait, the outcome is read from requests().
+    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user);
+    join_requests& requests() { return requests_; }
+
     // Notifications the invite path needs. They register and never fire until invites land.
     EOS_NotificationId add_stub_notification(void* client_data, completion_delegate delegate,
                                              std::size_t info_size, const char* event);
@@ -189,6 +200,8 @@ private:
                          const std::string& except);
     void broadcast_session(const session& entry);
 
+    void send_peer_search(const std::string& search_id, const std::string& peer);
+    bool fire_join_session_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
     bool session_matches(const session_infos& infos, const session_search& query) const;
     EOS_EResult emit_attribute(const session_attribute& from, EOS_SessionDetails_Attribute** out);
     // True only when the completion was retained. Stateful async calls admit their callback before
@@ -200,6 +213,8 @@ private:
     callback_manager& callbacks_;
     message_router& network_;
     sdk_connect& connect_;
+    ui_event_store& ui_events_;
+    join_requests requests_;
 
     std::map<std::string, session> sessions_;
 

@@ -33,9 +33,9 @@ The three callbacks are not identical:
 - **Lobby** carries a UI event id. The game resolves it with
   `EOS_Lobby_CopyLobbyDetailsHandleByUiEventId`, then calls `EOS_Lobby_JoinLobby`.
 
-The current implementation registers all three notifications, but only Presence has the underlying
-join data ready. Both `Copy*ByUiEventId` functions still return `EOS_NotFound`. A useful companion
-therefore needs a real UI-event store, not merely a button that fires callbacks.
+The Lobby and Sessions routes work today: the control broker mints a UI event, the notification
+fires on the next tick, and the matching `Copy*ByUiEventId` resolves it. The Presence notification
+is registered, but nothing fires it yet.
 
 ## Architecture
 
@@ -63,6 +63,35 @@ The SDK does not create a control worker thread. It polls the listener and estab
 connections from `EOS_Platform_Tick`, validates commands, and queues notifications through the
 existing callback manager. The game callback therefore runs on the same thread and at the same point
 in the frame as every other EOS callback.
+
+### What works today
+
+The control protocol is at version 1. Each frame is a 20-byte header (magic `EORC`, version, command,
+nonce, body length) and a body of at most 65,536 bytes; strings are length-prefixed.
+
+| Command | Request | Reply |
+|---|---|---|
+| 0 error | | reason; the connection then closes |
+| 1 hello | empty | product, PUID, EAID, name, nonce, routes (1 Lobby, 2 Session) |
+| 2 list | empty | per connected peer: candidate id, PUID, EAID, name, route |
+| 3 join | candidate id | flag, message |
+
+A join is answered when its outcome is known, not when it is received:
+
+| Message | Meaning |
+|---|---|
+| accepted | the game was notified; the flag is set |
+| no room open to you at that peer | the peer hosts nothing, or only invite-only rooms |
+| the room is full | nothing was raised in the game |
+| the peer did not answer | 5 seconds passed, or the peer left |
+| the game does not listen for joins | no matching accepted notification is registered |
+
+The broker asks for the peer's Lobby first. It asks for a Session only if the Lobby raised nothing in
+the game, and not if the peer did not answer. A companion that hangs up takes its unanswered join with
+it. Join-via-presence rooms open to an accepted join; invite-only ones do not. A Session has no accept
+mark on the wire, because its host shows a join-via-presence Session to every search.
+
+At most 16 UI events live at once; the oldest goes first. An event no listener heard of is dropped.
 
 ### Candidate model
 
@@ -101,7 +130,7 @@ to one local user, one route, and an immutable candidate snapshot.
 7. The SDK consumes the event and reports the result to the companion. Unacknowledged events expire.
 
 Copying a handle does not consume an event, because a game may inspect it more than once. An
-acknowledgement does. Event ids are never reused during a platform lifetime, and teardown releases
+acknowledgement does. Event ids are never reused while the process runs, and teardown releases
 all event snapshots and pending companion responses.
 
 ## Delivery plan

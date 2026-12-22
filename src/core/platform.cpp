@@ -52,14 +52,14 @@ sdk_platform::sdk_platform()
     : connect_(settings_, cb_manager_, network_),
       auth_(settings_, cb_manager_),
       p2p_(settings_, cb_manager_, network_),
-      sessions_(settings_, cb_manager_, network_, connect_),
+      sessions_(settings_, cb_manager_, network_, connect_, ui_events_),
       presence_(settings_, cb_manager_, network_),
       lobby_(settings_, cb_manager_, network_, connect_, ui_events_),
       ui_(settings_, cb_manager_, ui_events_),
       integrated_platform_(cb_manager_),
       friends_(settings_, cb_manager_, network_),
       userinfo_(settings_, cb_manager_, network_, connect_),
-      broker_(settings_, network_, connect_, lobby_, ui_events_),
+      broker_(settings_, network_, connect_, lobby_, sessions_),
       have_run_config_(false),
       // A game that never says otherwise is in the foreground with a working network, which is the
       // only state an emulator running beside it could be in.

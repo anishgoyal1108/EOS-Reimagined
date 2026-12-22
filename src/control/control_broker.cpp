@@ -4,9 +4,9 @@
 #include "common/ids.h"
 #include "common/log.h"
 #include "core/settings.h"
-#include "core/ui_event_store.h"
 #include "interfaces/connect.h"
 #include "interfaces/lobby.h"
+#include "interfaces/sessions.h"
 #include "net/message_router.h"
 #include "platform/rng.h"
 
@@ -39,12 +39,22 @@ std::string to_hex(const u8* data, std::size_t len) {
     return out;
 }
 
+const char* outcome_text(join_outcome outcome) {
+    switch (outcome) {
+        case join_outcome::accepted: return "accepted";
+        case join_outcome::room_full: return "the room is full";
+        case join_outcome::no_answer: return "the peer did not answer";
+        case join_outcome::no_listener: return "the game does not listen for joins";
+        default: return "no room open to you at that peer";
+    }
+}
+
 } // namespace
 
 control_broker::control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
-                               sdk_lobby& lobby, ui_event_store& ui_events)
+                               sdk_lobby& lobby, sdk_sessions& sessions)
     : settings_(settings), network_(network), connect_(connect), lobby_(lobby),
-      ui_events_(ui_events), port_(0), nonce_(0), running_(false), next_candidate_(1) {}
+      sessions_(sessions), port_(0), nonce_(0), running_(false), next_candidate_(1) {}
 
 control_broker::~control_broker() {
     stop();
@@ -135,8 +145,10 @@ void control_broker::service(connection& c) {
         break; // nothing more to read for now
     }
 
+    advance_join(c);
+
     // Parse and answer as many whole frames as arrived.
-    while (true) {
+    while (!c.joining) {
         control::frame frame;
         const control::parse_state state = control::decode_frame(c.inbuf, frame);
         if (state == control::parse_incomplete) {
@@ -196,9 +208,7 @@ bool control_broker::handle_frame(connection& c, const control::frame& frame) {
     }
 
     if (frame.command == control::cmd_join) {
-        std::vector<u8> body;
-        write_join(body, frame.body);
-        control::encode_frame(c.outbuf, control::cmd_join, nonce_, body);
+        begin_join(c, frame.body);
         return true;
     }
 
@@ -218,9 +228,9 @@ void control_broker::write_hello(std::vector<u8>& out) const {
     writer.put_string(settings_.epic_account_id());
     writer.put_string(settings_.username());
     writer.put_u64(nonce_);
-    // Supported join routes: Lobby only for this MVP.
-    writer.put_var(1);
+    writer.put_var(2); // the join routes
     writer.put_u8(static_cast<u8>(control::route_lobby));
+    writer.put_u8(static_cast<u8>(control::route_session));
     out = writer.data();
 }
 
@@ -239,32 +249,77 @@ void control_broker::write_list(std::vector<u8>& out) {
     out = writer.data();
 }
 
-bool control_broker::write_join(std::vector<u8>& out, const std::vector<u8>& body) {
+void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     byte_reader reader(body.data(), body.size());
     std::string candidate_id;
-    byte_writer writer;
-    if (!reader.get_string(candidate_id)) {
-        writer.put_u8(0);
-        writer.put_string("malformed join");
-        out = writer.data();
-        return true;
+    if (!reader.get_string(candidate_id) || !reader.at_end()) {
+        answer(c, control::cmd_join, false, "malformed join");
+        return;
     }
     // Re-resolve the opaque id to a currently-connected peer. Unknown, stale, or disconnected all
     // refuse here: the companion can never name a raw identity, only a candidate we minted.
     const std::string peer_id = resolve_candidate(candidate_id);
     if (peer_id.empty() || !connect_.is_known_peer(peer_id)) {
-        writer.put_u8(0);
-        writer.put_string("unknown or stale candidate");
-        out = writer.data();
-        return true;
+        answer(c, control::cmd_join, false, "unknown or stale candidate");
+        return;
     }
-    EOS_ProductUserId target = id_registry::instance().get_product_user_id(peer_id);
-    EOS_ProductUserId local = id_registry::instance().get_product_user_id(settings_.product_user_id());
-    lobby_.begin_join_accept(target, local);
-    writer.put_u8(1);
-    writer.put_string("accepted");
-    out = writer.data();
-    return true;
+    c.joining = true;
+    c.join_peer = peer_id;
+    c.lobby_request = lobby_.begin_join_accept(
+        id_registry::instance().get_product_user_id(peer_id),
+        id_registry::instance().get_product_user_id(settings_.product_user_id()));
+}
+
+void control_broker::begin_session_join(connection& c) {
+    c.session_request = sessions_.begin_join_accept(
+        id_registry::instance().get_product_user_id(c.join_peer),
+        id_registry::instance().get_product_user_id(settings_.product_user_id()));
+}
+
+void control_broker::advance_join(connection& c) {
+    if (c.lobby_request != 0) {
+        const join_request* request = lobby_.requests().find(c.lobby_request);
+        if (request != 0 && request->outcome == join_outcome::waiting) {
+            return;
+        }
+        const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
+        lobby_.requests().drop(c.lobby_request);
+        c.lobby_request = 0;
+        if (outcome == join_outcome::accepted || outcome == join_outcome::no_answer) {
+            finish_join(c, outcome);
+            return;
+        }
+        c.lobby_outcome = outcome;
+        begin_session_join(c);
+    } else if (c.session_request != 0) {
+        const join_request* request = sessions_.requests().find(c.session_request);
+        if (request != 0 && request->outcome == join_outcome::waiting) {
+            return;
+        }
+        const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
+        sessions_.requests().drop(c.session_request);
+        c.session_request = 0;
+        finish_join(c, outcome == join_outcome::no_room ? c.lobby_outcome : outcome);
+    } else if (c.joining) {
+        finish_join(c, join_outcome::no_answer);
+    }
+}
+
+void control_broker::finish_join(connection& c, join_outcome outcome) {
+    c.joining = false;
+    answer(c, control::cmd_join, outcome == join_outcome::accepted, outcome_text(outcome));
+}
+
+void control_broker::answer(connection& c, u16 command, bool done, const std::string& message) {
+    byte_writer writer;
+    writer.put_u8(done ? 1 : 0);
+    writer.put_string(message);
+    control::encode_frame(c.outbuf, command, nonce_, writer.data());
+}
+
+void control_broker::cancel(connection& c) {
+    lobby_.requests().drop(c.lobby_request);
+    sessions_.requests().drop(c.session_request);
 }
 
 std::string control_broker::candidate_for_peer(const std::string& peer_id) {
@@ -315,6 +370,8 @@ void control_broker::poll() {
     for (std::size_t i = 0; i < connections_.size(); i++) {
         if (!connections_[i]->dead) {
             survivors.push_back(std::move(connections_[i]));
+        } else {
+            cancel(*connections_[i]);
         }
     }
     connections_.swap(survivors);

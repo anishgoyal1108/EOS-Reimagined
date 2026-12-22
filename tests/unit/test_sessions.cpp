@@ -89,9 +89,10 @@ struct sessions_fixture {
     callback_manager callbacks;
     message_router network;
     sdk_connect connect;
+    ui_event_store events;
     sdk_sessions sessions;
 
-    sessions_fixture() : connect(settings, callbacks, network), sessions(settings, callbacks, network, connect) {
+    sessions_fixture() : connect(settings, callbacks, network), sessions(settings, callbacks, network, connect, events) {
         sessions.emu_init();
         g_update_fired = false;
         g_simple_fired = false;

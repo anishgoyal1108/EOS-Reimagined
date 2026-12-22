@@ -131,6 +131,7 @@ add_library(eosr_core STATIC
     src/core/runtime.cpp
     src/core/stub_completion.cpp
     src/core/ui_event_store.cpp
+    src/core/join_requests.cpp
     src/control/control_protocol.cpp
     src/control/control_broker.cpp
     src/interfaces/connect.cpp

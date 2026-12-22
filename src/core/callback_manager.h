@@ -58,7 +58,8 @@ public:
     // `prioritize_before_callbacks` is bound atomically to this exact accepted event. Priority is
     // reserved for interface ordering contracts; a notification that requeues itself is
     // automatically downgraded so it cannot starve one-shot callbacks.
-    void queue_notification(i_run_callback* owner, EOS_NotificationId id,
+    // Returns false when it was dropped: no such registration, or the retention limit.
+    bool queue_notification(i_run_callback* owner, EOS_NotificationId id,
                             std::unique_ptr<frame_result> result,
                             bool prioritize_before_callbacks = false);
     // Trace-only lookup: returns the stable opaque token without exposing a registration payload.

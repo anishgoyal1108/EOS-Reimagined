@@ -26,6 +26,7 @@ using namespace eosr;
 using namespace eosr::platform;
 
 const int recv_timeout_ms = 2000;
+const int join_timeout_ms = 12000; // the library waits up to 5 seconds on each of the two routes
 
 struct instance_info {
     u16 port;
@@ -48,6 +49,7 @@ struct candidate_info {
 const char* route_name(u8 route) {
     switch (route) {
         case control::route_lobby: return "Lobby";
+        case control::route_session: return "Session";
         default: return "Unknown";
     }
 }
@@ -85,7 +87,7 @@ bool send_all(socket& sock, const std::vector<u8>& bytes) {
 }
 
 bool exchange(socket& sock, u16 command, u64 nonce, const std::vector<u8>& body,
-              control::frame& response) {
+              control::frame& response, int timeout_ms = recv_timeout_ms) {
     std::vector<u8> framed;
     control::encode_frame(framed, command, nonce, body);
     if (!send_all(sock, framed)) {
@@ -105,7 +107,7 @@ bool exchange(socket& sock, u16 command, u64 nonce, const std::vector<u8>& body,
         }
         native_socket handle = sock.native();
         bool readable = false;
-        const int ready = poll_readable(&handle, 1, recv_timeout_ms, &readable);
+        const int ready = poll_readable(&handle, 1, timeout_ms, &readable);
         if (ready <= 0 || !readable) {
             return false;
         }
@@ -168,7 +170,7 @@ bool do_join(socket& sock, u64 nonce, const std::string& candidate_id, bool& acc
     byte_writer writer;
     writer.put_string(candidate_id);
     control::frame response;
-    if (!exchange(sock, control::cmd_join, nonce, writer.data(), response) ||
+    if (!exchange(sock, control::cmd_join, nonce, writer.data(), response, join_timeout_ms) ||
         response.command != control::cmd_join) {
         return false;
     }

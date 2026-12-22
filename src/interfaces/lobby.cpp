@@ -64,10 +64,6 @@ const std::size_t max_lobby_value_bytes = 128 * 1024;
 const std::size_t max_member_value_bytes = 32 * 1024;
 const std::size_t max_search_answer_bytes = max_message_size / 2;
 
-// How many ticks a companion-accepted join waits for the target peer to answer before it is dropped.
-// Generous enough to cross the mesh yet bounded, so an unanswered accept never lingers.
-const int accept_tick_budget = 1000;
-
 const char* const key_bucket = EOS_LOBBY_SEARCH_BUCKET_ID;
 const char* const key_min_members = EOS_LOBBY_SEARCH_MINCURRENTMEMBERS;
 const char* const key_min_slots = EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE;
@@ -543,7 +539,7 @@ const lobby_member* find_member_const(const std::vector<lobby_member>& members,
 sdk_lobby::sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,
                      sdk_connect& connect, ui_event_store& ui_events)
     : settings_(settings), callbacks_(callbacks), network_(network), connect_(connect),
-      ui_events_(ui_events), publication_retry_cursor_valid_(false),
+      ui_events_(ui_events), requests_(ui_events), publication_retry_cursor_valid_(false),
       pending_publication_bytes_(0), next_search_id_(1), next_request_id_(1), next_membership_epoch_(1), outbound_messages_(0),
       max_join_operations_(max_join_operations),
       max_quarantine_retries_per_frame_(max_quarantine_retries_per_frame),
@@ -611,8 +607,7 @@ void sdk_lobby::emu_deinit() {
     details_.clear();
     pending_finds_.clear();
     pending_joins_.clear();
-    pending_accepts_.clear();
-    pending_fires_.clear();
+    requests_.clear();
     quarantined_join_cleanups_.clear();
     quarantine_retry_cursor_.clear();
     pending_join_acks_.clear();
@@ -3800,7 +3795,8 @@ EOS_NotificationId sdk_lobby::add_notify_join_lobby_accepted(
     return callbacks_.add_notification(this, std::move(result), "JoinLobbyAccepted");
 }
 
-void sdk_lobby::fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
+bool sdk_lobby::fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
+    bool queued = false;
     std::vector<EOS_NotificationId> ids = callbacks_.notification_ids(this, cb_notify_join_accepted);
     for (std::size_t n = 0; n < ids.size(); n++) {
         std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
@@ -3811,8 +3807,9 @@ void sdk_lobby::fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_Ev
             note->get_callback<EOS_Lobby_JoinLobbyAcceptedCallbackInfo>();
         info->LocalUserId = local_user;
         info->UiEventId = ui_event;
-        callbacks_.queue_notification(this, ids[n], std::move(note));
+        queued = callbacks_.queue_notification(this, ids[n], std::move(note)) || queued;
     }
+    return queued;
 }
 
 EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
@@ -3827,7 +3824,7 @@ EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
     if (!version_ok(options->ApiVersion, EOS_LOBBY_COPYLOBBYDETAILSHANDLEBYUIEVENTID_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    const ui_event_store::entry* event = ui_events_.find(options->UiEventId);
+    const ui_event_store::entry* event = ui_events_.find(options->UiEventId, ui_event_store::route_lobby);
     if (event == 0) {
         return EOS_EResult::EOS_NotFound;
     }
@@ -3840,29 +3837,29 @@ EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
     return EOS_EResult::EOS_Success;
 }
 
-void sdk_lobby::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user) {
+u64 sdk_lobby::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user) {
     if (target_peer == 0 || local_user == 0) {
-        return;
+        return 0;
     }
-    pending_accept pending;
-    pending.target_peer = target_peer->id_str;
-    pending.local_user = local_user->id_str;
-    char id[32];
-    std::snprintf(id, sizeof(id), "%llu", static_cast<unsigned long long>(next_search_id_++));
-    pending.search_id = id;
-    pending.ticks_left = accept_tick_budget;
-    pending_accepts_.push_back(pending);
+    const std::string search_id = std::to_string(next_search_id_++);
+    const u64 id =
+        requests_.begin_join(search_id, target_peer->id_str, local_user->id_str);
+    if (id != 0) {
+        send_accept_search(search_id, target_peer->id_str);
+    }
+    return id;
+}
 
-    // A by-user search aimed at exactly that peer: it reaches only the host, and its answer is
-    // filtered to lobbies the host actually owns -- the same authority check search_find uses.
+// A by-user search aimed at exactly that peer, so only the host can answer it.
+void sdk_lobby::send_accept_search(const std::string& search_id, const std::string& peer) {
     lobby_search query;
-    query.search_id = pending.search_id;
-    query.target_user_id = pending.target_peer;
+    query.search_id = search_id;
+    query.target_user_id = peer;
     query.by_accept = true;
-    query.max_results = 1;
+    query.max_results = EOS_LOBBY_MAX_SEARCH_RESULTS;
     byte_writer writer;
     serialize(writer, query);
-    send_to(pending.target_peer, message_type::lobby_search, writer);
+    send_to(peer, message_type::lobby_search, writer);
 }
 
 EOS_EResult sdk_lobby::get_rtc_room_name(const EOS_Lobby_GetRTCRoomNameOptions* options,
@@ -4624,6 +4621,7 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
         purge_publications_for_peer(message.source_id);
         retiring_publication_peers_.erase(message.source_id);
         connected_peers_.erase(message.source_id);
+        requests_.peer_gone(message.source_id);
 
         // A disconnected identity cannot reuse an old request cache entry after reconnecting. This
         // also releases its bounded share immediately rather than waiting for global FIFO eviction.
@@ -4874,37 +4872,18 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
             }
             break;
         }
-        // A companion-accepted join resolves through the same responses: the peer we targeted has
-        // answered with the lobby it hosts, so mint the UI event and schedule the notification.
-        for (std::size_t a = 0; a < pending_accepts_.size();) {
-            if (pending_accepts_[a].search_id != answer.search_id ||
-                pending_accepts_[a].target_peer != message.source_id) {
-                ++a;
-                continue;
+        // For a companion's join only a lobby the responder hosts is a real target.
+        requests_.answer(answer.search_id, message.source_id, answer.lobbies,
+                         [&](const lobby_infos& infos, room_summary& room) {
+            if (infos.owner_id != message.source_id || !validate_network_lobby(infos, true) ||
+                !open_without_invite(infos, true)) {
+                return false;
             }
-            const lobby_infos* found = 0;
-            for (std::size_t l = 0; l < answer.lobbies.size(); l++) {
-                // Only a lobby the responder actually hosts is a real target; a result naming another
-                // owner would redirect the join to an unrelated peer.
-                if (answer.lobbies[l].owner_id == message.source_id &&
-                    validate_network_lobby(answer.lobbies[l], true)) {
-                    found = &answer.lobbies[l];
-                    break;
-                }
-            }
-            if (found == 0) {
-                ++a; // keep waiting until the tick budget runs out
-                continue;
-            }
-            EOS_ProductUserId local =
-                id_registry::instance().get_product_user_id(pending_accepts_[a].local_user);
-            const EOS_UI_EventId event = ui_events_.mint(local, *found);
-            pending_fire fire;
-            fire.local_user = pending_accepts_[a].local_user;
-            fire.ui_event = event;
-            pending_fires_.push_back(fire);
-            pending_accepts_.erase(pending_accepts_.begin() + a);
-        }
+            room.room_id = infos.lobby_id;
+            room.players = infos.max_members - infos.available_slots;
+            room.max_players = infos.max_members;
+            return true;
+        });
         return true;
     }
 
@@ -5866,26 +5845,11 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
 // --- i_run_callback ---
 
 bool sdk_lobby::cb_run_frame() {
-    // Age out targeted resolves the peer never answered. The companion learns of the failure by the
-    // join simply never producing a callback.
-    for (std::size_t a = 0; a < pending_accepts_.size();) {
-        if (--pending_accepts_[a].ticks_left <= 0) {
-            pending_accepts_.erase(pending_accepts_.begin() + a);
-        } else {
-            ++a;
-        }
-    }
     // Deliver any minted join-accepted events on the tick, matching how the UI interface re-fires a
     // stored notification from its own frame rather than from inside network dispatch.
-    if (!pending_fires_.empty()) {
-        std::vector<pending_fire> fires;
-        fires.swap(pending_fires_);
-        for (std::size_t i = 0; i < fires.size(); i++) {
-            EOS_ProductUserId local =
-                id_registry::instance().get_product_user_id(fires[i].local_user);
-            fire_join_lobby_accepted(local, fires[i].ui_event);
-        }
-    }
+    requests_.run_frame([this](EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
+        return fire_join_lobby_accepted(local_user, ui_event);
+    });
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
     retry_publications(now);
     reap_provisional_joins(now, false);
