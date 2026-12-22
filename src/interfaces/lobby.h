@@ -115,7 +115,9 @@ public:
     // Queue one copy of each live join-accepted notification; false when none was queued.
     bool fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
     // Ask a peer for its lobby and raise the join. The id finds the outcome in requests(); 0 if full.
-    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user);
+    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
+                          const std::string& lobby_id = std::string());
+    u64 begin_room_list(const std::set<std::string>& peers);
     join_requests& requests() { return requests_; }
 
     // Register a notification that never fires (invites, RTC, overlay -- deferred), so a game that

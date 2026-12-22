@@ -487,15 +487,27 @@ EOS_EResult sdk_sessions::copy_session_details_by_ui_event(
     return EOS_EResult::EOS_Success;
 }
 
-u64 sdk_sessions::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user) {
+u64 sdk_sessions::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
+                                    const std::string& session_id) {
     if (target_peer == 0 || local_user == 0) {
         return 0;
     }
     const std::string search_id = std::to_string(next_search_id_++);
     const u64 id =
-        requests_.begin_join(search_id, target_peer->id_str, local_user->id_str);
+        requests_.begin_join(search_id, target_peer->id_str, local_user->id_str, session_id);
     if (id != 0) {
         send_peer_search(search_id, target_peer->id_str);
+    }
+    return id;
+}
+
+u64 sdk_sessions::begin_room_list(const std::set<std::string>& peers) {
+    const std::string search_id = std::to_string(next_search_id_++);
+    const u64 id = requests_.begin_list(search_id, peers);
+    if (id != 0) {
+        for (const std::string& peer : peers) {
+            send_peer_search(search_id, peer);
+        }
     }
     return id;
 }
@@ -1774,6 +1786,9 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
                 if (it->second.local_state == session::hosting &&
                     session_matches(it->second.infos, query)) {
                     answer.sessions.push_back(it->second.infos);
+                    if (answer.sessions.size() == query.max_results) {
+                        break;
+                    }
                 }
             }
         }
@@ -1829,6 +1844,9 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
                 return false;
             }
             room.room_id = infos.session_id;
+            room.owner_id = infos.owner_id;
+            room.bucket_id = infos.bucket_id;
+            room.permission_level = infos.permission_level;
             room.players = static_cast<u32>(infos.registered_players.size());
             room.max_players = infos.max_players;
             return true;

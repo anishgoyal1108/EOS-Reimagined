@@ -74,7 +74,8 @@ nonce, body length) and a body of at most 65,536 bytes; strings are length-prefi
 | 0 error | | reason; the connection then closes |
 | 1 hello | empty | product, PUID, EAID, name, nonce, routes (1 Lobby, 2 Session) |
 | 2 list | empty | per connected peer: candidate id, PUID, EAID, name, route |
-| 3 join | candidate id | flag, message |
+| 3 join | candidate id or room id | flag, message |
+| 4 rooms | empty | silent peers, total, count, then the rooms |
 
 A join is answered when its outcome is known, not when it is received:
 
@@ -90,6 +91,16 @@ The broker asks for the peer's Lobby first. It asks for a Session only if the Lo
 the game, and not if the peer did not answer. A companion that hangs up takes its unanswered join with
 it. Join-via-presence rooms open to an accepted join; invite-only ones do not. A Session has no accept
 mark on the wire, because its host shows a join-via-presence Session to every search.
+
+A room is: room id, route, candidate id of its host, host name, bucket, players, seats, access (0
+public, 1 join-via-presence). `rooms` asks every connected peer for its Lobbies and Sessions and is
+answered when all have replied, or after 5 seconds with the number of peers that stayed silent. A
+peer lists at most 200 rooms on each route, and one reply holds at most 256; `total` counts the rooms
+found, so a cut shows. Names and buckets are cut to 64 bytes, and attributes are not sent. A join by
+room id takes exactly that room, and a room that has closed since is refused.
+
+An older companion shows route 2 as "Unknown" and gives up on a join after 2 seconds. An older library
+answers a command it does not know with an error, which the companion prints.
 
 At most 16 UI events live at once; the oldest goes first. An event no listener heard of is dropped.
 

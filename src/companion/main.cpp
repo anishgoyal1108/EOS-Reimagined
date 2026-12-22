@@ -7,6 +7,7 @@
 //   instances                     scan the control-port range on 127.0.0.1 and print each running
 //                                 game's display name, product, and supported join routes
 //   list  <port|instance>         print the current join candidates of one instance
+//   rooms <port|instance>         print the open lobbies and sessions of the connected peers
 //   join  <port|instance> <cand>  accept a candidate by its opaque id
 //
 // <port|instance> is either a raw control port (in the range) or a zero-based index into the list
@@ -45,6 +46,28 @@ struct candidate_info {
     std::string display_name;
     u8 route;
 };
+
+struct room_info {
+    std::string room_id;
+    u8 route;
+    std::string candidate_id;
+    std::string host_name;
+    std::string bucket;
+    u32 players;
+    u32 max_players;
+    u8 permission;
+};
+
+// Peers choose these strings, so nothing in them may steer the terminal.
+std::string printable(std::string text) {
+    for (std::size_t i = 0; i < text.size(); i++) {
+        const u8 byte = static_cast<u8>(text[i]);
+        if (byte < 0x20 || byte == 0x7f) {
+            text[i] = '?';
+        }
+    }
+    return text;
+}
 
 const char* route_name(u8 route) {
     switch (route) {
@@ -183,6 +206,34 @@ bool do_join(socket& sock, u64 nonce, const std::string& candidate_id, bool& acc
     return true;
 }
 
+bool do_rooms(socket& sock, u64 nonce, u64& silent, u64& total, std::vector<room_info>& out,
+              std::string& message) {
+    control::frame response;
+    if (!exchange(sock, control::cmd_rooms, nonce, std::vector<u8>(), response, join_timeout_ms)) {
+        return false;
+    }
+    byte_reader reader(response.body.data(), response.body.size());
+    if (response.command != control::cmd_rooms) {
+        reader.get_string(message);
+        return false;
+    }
+    u64 count = 0;
+    if (!reader.get_var(silent) || !reader.get_var(total) || !reader.get_var(count)) {
+        return false;
+    }
+    for (u64 i = 0; i < count; i++) {
+        room_info room;
+        if (!reader.get_string(room.room_id) || !reader.get_u8(room.route) ||
+            !reader.get_string(room.candidate_id) || !reader.get_string(room.host_name) ||
+            !reader.get_string(room.bucket) || !reader.get_u32(room.players) ||
+            !reader.get_u32(room.max_players) || !reader.get_u8(room.permission)) {
+            return false;
+        }
+        out.push_back(room);
+    }
+    return true;
+}
+
 std::vector<instance_info> scan_instances() {
     std::vector<instance_info> found;
     for (u32 port = 55830; port <= 55839; port++) {
@@ -264,8 +315,49 @@ int cmd_list(const std::string& target) {
     }
     for (std::size_t i = 0; i < candidates.size(); i++) {
         const candidate_info& c = candidates[i];
-        std::printf("%s route=%s name=\"%s\" puid=%s\n", c.candidate_id.c_str(),
-                    route_name(c.route), c.display_name.c_str(), c.peer_puid.c_str());
+        std::printf("%s name=\"%s\" puid=%s\n", c.candidate_id.c_str(),
+                    printable(c.display_name).c_str(), c.peer_puid.c_str());
+    }
+    return 0;
+}
+
+int cmd_rooms(const std::string& target) {
+    u16 port = 0;
+    if (!resolve_port(target, port)) {
+        std::fprintf(stderr, "no instance for '%s'\n", target.c_str());
+        return 1;
+    }
+    socket sock;
+    instance_info info;
+    if (!connect_port(port, sock) || !do_hello(sock, info)) {
+        std::fprintf(stderr, "handshake failed on port %u\n", static_cast<unsigned>(port));
+        return 1;
+    }
+    u64 silent = 0;
+    u64 total = 0;
+    std::vector<room_info> rooms;
+    std::string message;
+    if (!do_rooms(sock, info.nonce, silent, total, rooms, message)) {
+        std::fprintf(stderr, "rooms failed on port %u: %s\n", static_cast<unsigned>(port),
+                     printable(message).c_str());
+        return 1;
+    }
+    for (std::size_t i = 0; i < rooms.size(); i++) {
+        const room_info& room = rooms[i];
+        std::printf("%s route=%s host=\"%s\" players=%u/%u access=%s bucket=\"%s\"\n",
+                    room.room_id.c_str(), route_name(room.route),
+                    printable(room.host_name).c_str(), static_cast<unsigned>(room.players),
+                    static_cast<unsigned>(room.max_players),
+                    room.permission == 0 ? "public" : "presence", printable(room.bucket).c_str());
+    }
+    if (rooms.empty()) {
+        std::printf("no rooms\n");
+    }
+    if (total > rooms.size()) {
+        std::printf("%u more rooms are not shown\n", static_cast<unsigned>(total - rooms.size()));
+    }
+    if (silent != 0) {
+        std::printf("%u players did not answer\n", static_cast<unsigned>(silent));
     }
     return 0;
 }
@@ -297,7 +389,8 @@ void usage() {
                  "usage:\n"
                  "  eosr-companion instances\n"
                  "  eosr-companion list <port|instance>\n"
-                 "  eosr-companion join <port|instance> <candidate-id>\n");
+                 "  eosr-companion rooms <port|instance>\n"
+                 "  eosr-companion join <port|instance> <candidate-id|room-id>\n");
 }
 
 } // namespace
@@ -317,6 +410,8 @@ int main(int argc, char** argv) {
         rc = cmd_instances();
     } else if (command == "list" && argc == 3) {
         rc = cmd_list(argv[2]);
+    } else if (command == "rooms" && argc == 3) {
+        rc = cmd_rooms(argv[2]);
     } else if (command == "join" && argc == 4) {
         rc = cmd_join(argv[2], argv[3]);
     } else {

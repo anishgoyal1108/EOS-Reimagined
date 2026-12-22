@@ -57,14 +57,17 @@ private:
         std::vector<u8> inbuf;
         std::vector<u8> outbuf;
         bool dead;
-        // A join holds the connection until its outcome is known.
+        // A join or a room list holds the connection until its outcome is known.
         bool joining;
+        bool listing;
         std::string join_peer;
+        std::string join_room; // with join_route, the one room to join; empty takes any
+        u8 join_route;
         u64 lobby_request;
         u64 session_request;
         join_outcome lobby_outcome;
         connection()
-            : dead(false), joining(false), lobby_request(0), session_request(0),
+            : dead(false), joining(false), listing(false), join_route(0), lobby_request(0), session_request(0),
               lobby_outcome(join_outcome::no_room) {}
     };
 
@@ -80,6 +83,8 @@ private:
     // Asks the lobby first, then the session, and answers once either raised the join or both failed.
     void advance_join(connection& c);
     void begin_session_join(connection& c);
+    void begin_rooms(connection& c, const std::vector<u8>& body);
+    void advance_rooms(connection& c);
     void finish_join(connection& c, join_outcome outcome);
     void answer(connection& c, u16 command, bool done, const std::string& message);
     void cancel(connection& c);
@@ -88,6 +93,8 @@ private:
     std::string candidate_for_peer(const std::string& peer_id);
     // The peer a candidate id resolves to right now, or empty if unknown or no longer connected.
     std::string resolve_candidate(const std::string& candidate_id) const;
+    std::string opaque_id(char kind);
+    std::string room_token(u8 route, const room_summary& room);
 
     sdk_settings& settings_;
     message_router& network_;
@@ -105,6 +112,12 @@ private:
     std::map<std::string, std::string> candidates_;
     std::map<std::string, std::string> peer_to_candidate_;
     u64 next_candidate_;
+    struct room_target {
+        u8 route;
+        std::string peer;
+        std::string room_id;
+    };
+    std::map<std::string, room_target> rooms_;
 };
 
 } // namespace eosr

@@ -131,7 +131,9 @@ public:
     EOS_EResult copy_session_details_by_ui_event(
         const EOS_Sessions_CopySessionHandleByUiEventIdOptions* options, EOS_HSessionDetails* out);
     // The Lobby pair's twins: zero when too many wait, the outcome is read from requests().
-    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user);
+    u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
+                          const std::string& session_id = std::string());
+    u64 begin_room_list(const std::set<std::string>& peers);
     join_requests& requests() { return requests_; }
 
     // Notifications the invite path needs. They register and never fire until invites land.

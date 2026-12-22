@@ -3837,15 +3837,27 @@ EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
     return EOS_EResult::EOS_Success;
 }
 
-u64 sdk_lobby::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user) {
+u64 sdk_lobby::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
+                                 const std::string& lobby_id) {
     if (target_peer == 0 || local_user == 0) {
         return 0;
     }
     const std::string search_id = std::to_string(next_search_id_++);
     const u64 id =
-        requests_.begin_join(search_id, target_peer->id_str, local_user->id_str);
+        requests_.begin_join(search_id, target_peer->id_str, local_user->id_str, lobby_id);
     if (id != 0) {
         send_accept_search(search_id, target_peer->id_str);
+    }
+    return id;
+}
+
+u64 sdk_lobby::begin_room_list(const std::set<std::string>& peers) {
+    const std::string search_id = std::to_string(next_search_id_++);
+    const u64 id = requests_.begin_list(search_id, peers);
+    if (id != 0) {
+        for (const std::string& peer : peers) {
+            send_accept_search(search_id, peer);
+        }
     }
     return id;
 }
@@ -4880,6 +4892,9 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
                 return false;
             }
             room.room_id = infos.lobby_id;
+            room.owner_id = infos.owner_id;
+            room.bucket_id = infos.bucket_id;
+            room.permission_level = infos.permission_level;
             room.players = infos.max_members - infos.available_slots;
             room.max_players = infos.max_members;
             return true;

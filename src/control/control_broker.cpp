@@ -10,6 +10,8 @@
 #include "net/message_router.h"
 #include "platform/rng.h"
 
+#include <set>
+
 namespace eosr {
 
 using namespace platform;
@@ -27,6 +29,9 @@ const u16 control_port_last = 55839;
 const std::size_t read_chunk = 4096;
 const std::size_t max_connection_buffer = 1u << 20; // 1 MiB
 const std::size_t max_connections = 8;
+const std::size_t max_listed_rooms = 256;
+const std::size_t max_room_tokens = 1024;
+const std::size_t max_listed_text = 64;
 
 std::string to_hex(const u8* data, std::size_t len) {
     static const char digits[] = "0123456789abcdef";
@@ -37,6 +42,18 @@ std::string to_hex(const u8* data, std::size_t len) {
         out += digits[data[i] & 0xf];
     }
     return out;
+}
+
+// Cuts between characters, so the companion never gets half of one.
+std::string shortened(const std::string& text) {
+    std::size_t end = text.size();
+    if (end > max_listed_text) {
+        end = max_listed_text;
+        while (end > 0 && (static_cast<u8>(text[end]) & 0xc0) == 0x80) {
+            end--;
+        }
+    }
+    return text.substr(0, end);
 }
 
 const char* outcome_text(join_outcome outcome) {
@@ -103,6 +120,7 @@ void control_broker::stop() {
     listener_.close();
     candidates_.clear();
     peer_to_candidate_.clear();
+    rooms_.clear();
     port_ = 0;
     nonce_ = 0;
     next_candidate_ = 1;
@@ -146,9 +164,10 @@ void control_broker::service(connection& c) {
     }
 
     advance_join(c);
+    advance_rooms(c);
 
     // Parse and answer as many whole frames as arrived.
-    while (!c.joining) {
+    while (!c.joining && !c.listing) {
         control::frame frame;
         const control::parse_state state = control::decode_frame(c.inbuf, frame);
         if (state == control::parse_incomplete) {
@@ -212,6 +231,11 @@ bool control_broker::handle_frame(connection& c, const control::frame& frame) {
         return true;
     }
 
+    if (frame.command == control::cmd_rooms) {
+        begin_rooms(c, frame.body);
+        return true;
+    }
+
     // An unknown command from a peer that otherwise speaks our protocol: answer once and drop.
     std::vector<u8> body;
     byte_writer writer;
@@ -258,25 +282,37 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     }
     // Re-resolve the opaque id to a currently-connected peer. Unknown, stale, or disconnected all
     // refuse here: the companion can never name a raw identity, only a candidate we minted.
-    const std::string peer_id = resolve_candidate(candidate_id);
+    const std::map<std::string, room_target>::const_iterator room = rooms_.find(candidate_id);
+    const std::string peer_id = resolve_candidate(
+        room != rooms_.end() ? candidate_for_peer(room->second.peer) : candidate_id);
     if (peer_id.empty() || !connect_.is_known_peer(peer_id)) {
         answer(c, control::cmd_join, false, "unknown or stale candidate");
         return;
     }
     c.joining = true;
     c.join_peer = peer_id;
+    c.join_room = room != rooms_.end() ? room->second.room_id : std::string();
+    c.join_route = room != rooms_.end() ? room->second.route : 0;
+    c.lobby_outcome = join_outcome::no_room;
+    if (c.join_route == control::route_session) {
+        begin_session_join(c);
+        return;
+    }
     c.lobby_request = lobby_.begin_join_accept(
         id_registry::instance().get_product_user_id(peer_id),
-        id_registry::instance().get_product_user_id(settings_.product_user_id()));
+        id_registry::instance().get_product_user_id(settings_.product_user_id()), c.join_room);
 }
 
 void control_broker::begin_session_join(connection& c) {
     c.session_request = sessions_.begin_join_accept(
         id_registry::instance().get_product_user_id(c.join_peer),
-        id_registry::instance().get_product_user_id(settings_.product_user_id()));
+        id_registry::instance().get_product_user_id(settings_.product_user_id()), c.join_room);
 }
 
 void control_broker::advance_join(connection& c) {
+    if (!c.joining) {
+        return;
+    }
     if (c.lobby_request != 0) {
         const join_request* request = lobby_.requests().find(c.lobby_request);
         if (request != 0 && request->outcome == join_outcome::waiting) {
@@ -285,7 +321,8 @@ void control_broker::advance_join(connection& c) {
         const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
         lobby_.requests().drop(c.lobby_request);
         c.lobby_request = 0;
-        if (outcome == join_outcome::accepted || outcome == join_outcome::no_answer) {
+        if (outcome == join_outcome::accepted || outcome == join_outcome::no_answer ||
+            c.join_route == control::route_lobby) {
             finish_join(c, outcome);
             return;
         }
@@ -300,9 +337,69 @@ void control_broker::advance_join(connection& c) {
         sessions_.requests().drop(c.session_request);
         c.session_request = 0;
         finish_join(c, outcome == join_outcome::no_room ? c.lobby_outcome : outcome);
-    } else if (c.joining) {
+    } else {
         finish_join(c, join_outcome::no_answer);
     }
+}
+
+void control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
+    if (!body.empty()) {
+        byte_writer writer;
+        writer.put_string("malformed rooms");
+        control::encode_frame(c.outbuf, control::cmd_error, nonce_, writer.data());
+        return;
+    }
+    const std::vector<std::string> connected = network_.peer_ids();
+    const std::set<std::string> peers(connected.begin(), connected.end());
+    c.listing = true;
+    c.lobby_request = lobby_.begin_room_list(peers);
+    c.session_request = sessions_.begin_room_list(peers);
+}
+
+void control_broker::advance_rooms(connection& c) {
+    if (!c.listing) {
+        return;
+    }
+    const join_request* requests[2] = {lobby_.requests().find(c.lobby_request),
+                                       sessions_.requests().find(c.session_request)};
+    std::set<std::string> silent;
+    std::size_t total = 0;
+    for (int r = 0; r < 2; r++) {
+        if (requests[r] == 0) {
+            continue;
+        }
+        if (requests[r]->outcome == join_outcome::waiting) {
+            return;
+        }
+        silent.insert(requests[r]->awaiting.begin(), requests[r]->awaiting.end());
+        total += requests[r]->rooms.size();
+    }
+    if (rooms_.size() > max_room_tokens) {
+        rooms_.clear();
+    }
+    byte_writer writer;
+    writer.put_var(silent.size());
+    writer.put_var(total);
+    std::size_t left = total < max_listed_rooms ? total : max_listed_rooms;
+    writer.put_var(left);
+    for (int r = 0; r < 2; r++) {
+        const u8 route = r == 0 ? control::route_lobby : control::route_session;
+        for (std::size_t i = 0; requests[r] != 0 && i < requests[r]->rooms.size() && left > 0;
+             i++, left--) {
+            const room_summary& room = requests[r]->rooms[i];
+            writer.put_string(room_token(route, room));
+            writer.put_u8(route);
+            writer.put_string(candidate_for_peer(room.owner_id));
+            writer.put_string(shortened(connect_.peer_display_name(room.owner_id)));
+            writer.put_string(shortened(room.bucket_id));
+            writer.put_u32(room.players);
+            writer.put_u32(room.max_players);
+            writer.put_u8(static_cast<u8>(room.permission_level));
+        }
+    }
+    control::encode_frame(c.outbuf, control::cmd_rooms, nonce_, writer.data());
+    cancel(c);
+    c.listing = false;
 }
 
 void control_broker::finish_join(connection& c, join_outcome outcome) {
@@ -320,6 +417,8 @@ void control_broker::answer(connection& c, u16 command, bool done, const std::st
 void control_broker::cancel(connection& c) {
     lobby_.requests().drop(c.lobby_request);
     sessions_.requests().drop(c.session_request);
+    c.lobby_request = 0;
+    c.session_request = 0;
 }
 
 std::string control_broker::candidate_for_peer(const std::string& peer_id) {
@@ -327,17 +426,32 @@ std::string control_broker::candidate_for_peer(const std::string& peer_id) {
     if (it != peer_to_candidate_.end()) {
         return it->second;
     }
-    // Mint a fresh opaque token. Random when the OS source is available, a counter otherwise; either
-    // way it is opaque to the companion and scoped to this run.
-    u8 bytes[8] = {0};
-    std::string id;
-    if (platform::random_bytes(bytes, sizeof(bytes))) {
-        id = "c-" + to_hex(bytes, sizeof(bytes));
-    } else {
-        id = "c-" + std::to_string(next_candidate_++);
-    }
+    const std::string id = opaque_id('c');
     candidates_[id] = peer_id;
     peer_to_candidate_[peer_id] = id;
+    return id;
+}
+
+// Random when the OS source is available, a counter otherwise.
+std::string control_broker::opaque_id(char kind) {
+    u8 bytes[8] = {0};
+    const std::string prefix = std::string(1, kind) + "-";
+    return platform::random_bytes(bytes, sizeof(bytes))
+               ? prefix + to_hex(bytes, sizeof(bytes))
+               : prefix + std::to_string(next_candidate_++);
+}
+
+std::string control_broker::room_token(u8 route, const room_summary& room) {
+    for (std::map<std::string, room_target>::const_iterator it = rooms_.begin();
+         it != rooms_.end(); ++it) {
+        if (it->second.route == route && it->second.peer == room.owner_id &&
+            it->second.room_id == room.room_id) {
+            return it->first;
+        }
+    }
+    const std::string id = opaque_id('r');
+    const room_target target = {route, room.owner_id, room.room_id};
+    rooms_[id] = target;
     return id;
 }
 

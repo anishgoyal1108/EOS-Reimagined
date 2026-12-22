@@ -36,7 +36,8 @@ enum command_id {
     cmd_error = 0, // response only: a bounded reason string, then the connection is dropped
     cmd_hello = 1, // companion->SDK handshake; SDK returns identity, run nonce, supported routes
     cmd_list  = 2, // companion->SDK list current join candidates
-    cmd_join  = 3  // companion->SDK accept a candidate by its opaque id; answered with the outcome
+    cmd_join  = 3, // companion->SDK accept a candidate or room by its opaque id; answers the outcome
+    cmd_rooms = 4  // companion->SDK list the open lobbies and sessions of every connected peer
 };
 
 enum route_id {

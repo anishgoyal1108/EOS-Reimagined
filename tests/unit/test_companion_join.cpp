@@ -145,11 +145,12 @@ struct node {
         return id;
     }
 
-    std::string host_session(const char* name, u32 seats, EOS_EOnlineSessionPermissionLevel level) {
+    std::string host_session(const char* name, u32 seats, EOS_EOnlineSessionPermissionLevel level,
+                             const char* bucket = "session-bucket") {
         EOS_Sessions_CreateSessionModificationOptions create = {};
         create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
         create.SessionName = name;
-        create.BucketId = "session-bucket";
+        create.BucketId = bucket;
         create.MaxPlayers = seats;
         create.LocalUserId = me();
         EOS_HSessionModification change = 0;
@@ -521,4 +522,140 @@ TEST_CASE("unacknowledged events are bounded and an id names nothing after its p
     ui_event_store next;
     CHECK(next.mint(0, lobby_infos()) > last);
     CHECK((next.find(last, ui_event_store::route_session) == 0));
+}
+
+struct listed_room {
+    std::string room_id;
+    u8 route = 0;
+    std::string candidate_id;
+    std::string host_name;
+    std::string bucket;
+    u32 players = 0;
+    u32 max_players = 0;
+    u8 permission = 0;
+};
+
+struct room_list {
+    bool valid = false;
+    u64 silent = 0;
+    u64 total = 0;
+    std::vector<listed_room> rows;
+};
+
+room_list read_rooms(const reply& answer) {
+    room_list out;
+    byte_reader reader(answer.body.data(), answer.body.size());
+    u64 count = 0;
+    out.valid = answer.command == control::cmd_rooms && reader.get_var(out.silent) &&
+                reader.get_var(out.total) && reader.get_var(count);
+    for (u64 i = 0; out.valid && i < count; i++) {
+        listed_room row;
+        out.valid = reader.get_string(row.room_id) && reader.get_u8(row.route) &&
+                    reader.get_string(row.candidate_id) && reader.get_string(row.host_name) &&
+                    reader.get_string(row.bucket) && reader.get_u32(row.players) &&
+                    reader.get_u32(row.max_players) && reader.get_u8(row.permission);
+        out.rows.push_back(row);
+    }
+    out.valid = out.valid && reader.at_end();
+    return out;
+}
+
+TEST_CASE("the room list shows the open lobbies and sessions of a peer and joins the one chosen") {
+    pair p;
+    p.guest.listen_for_lobbies();
+    p.guest.listen_for_sessions();
+    p.host.host_lobby(3, EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE);
+    p.host.host_session("first", 4, session_public);
+    p.host.host_session("second", 6, session_presence);
+    p.host.host_session("hidden", 8, session_invite);
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+
+    c.send(control::cmd_rooms, std::vector<u8>());
+    const room_list list = read_rooms(c.wait(p.guest, p.host));
+    REQUIRE(list.valid);
+    CHECK(list.silent == 0);
+    CHECK(list.total == 3);
+    REQUIRE(list.rows.size() == 3);
+    CHECK(list.rows[0].route == control::route_lobby);
+    CHECK(list.rows[0].bucket == "lobby-bucket");
+    CHECK(list.rows[0].players == 1);
+    CHECK(list.rows[0].max_players == 3);
+    CHECK(list.rows[0].permission == 1);
+    std::string second;
+    for (std::size_t i = 0; i < list.rows.size(); i++) {
+        CHECK(list.rows[i].candidate_id == candidate);
+        CHECK(list.rows[i].host_name == "host");
+        if (i > 0) {
+            CHECK(list.rows[i].route == control::route_session);
+            CHECK(list.rows[i].bucket == "session-bucket");
+            CHECK(list.rows[i].max_players != 8);
+        }
+        if (list.rows[i].max_players == 6) {
+            second = list.rows[i].room_id;
+        }
+    }
+
+    REQUIRE(c.join(p.guest, p.host, second).done);
+    CHECK(p.guest.lobby_seen.count == 0);
+    REQUIRE(p.guest.session_seen.count == 1);
+    EOS_HSessionDetails details = 0;
+    REQUIRE(p.guest.copy_session(p.guest.session_seen.event, &details) == EOS_EResult::EOS_Success);
+    CHECK(p.guest.level_of(details) == session_presence);
+    p.guest.sdk.sessions().details_release(details);
+    CHECK(c.join(p.guest, p.host, list.rows[0].room_id).done);
+    CHECK(p.guest.lobby_seen.count == 1);
+    CHECK(p.guest.session_seen.count == 1);
+
+    c.send(control::cmd_rooms, std::vector<u8>());
+    const room_list again = read_rooms(c.wait(p.guest, p.host));
+    REQUIRE(again.rows.size() == 3);
+    CHECK(again.rows[0].room_id == list.rows[0].room_id);
+
+    p.host.change_session("second", session_invite);
+    const reply closed = c.join(p.guest, p.host, second);
+    CHECK(closed.message == "no room open to you at that peer");
+    CHECK(p.guest.lobby_seen.count == 1);
+}
+
+TEST_CASE("a room list is cut to its rows and texts and says how many rooms there were") {
+    pair p;
+    companion c(p.guest, p.host);
+    c.send(control::cmd_rooms, std::vector<u8>());
+    const room_list none = read_rooms(c.wait(p.guest, p.host));
+    CHECK(none.valid);
+    CHECK(none.rows.empty());
+
+    // 63 plain bytes, then a character of two bytes across the 64th.
+    const std::string bucket = std::string(63, 'b') + "\xc3\xa9" + std::string(400, 'c');
+    for (int i = 0; i < 300; i++) {
+        p.host.host_session(("s" + std::to_string(i)).c_str(), 4, session_public, bucket.c_str());
+    }
+    for (int i = 0; i < 100; i++) {
+        p.host.host_lobby(4, lobby_public);
+    }
+    c.send(control::cmd_rooms, std::vector<u8>());
+    const room_list list = read_rooms(c.wait(p.guest, p.host));
+    REQUIRE(list.valid);
+    CHECK(list.total == 300); // 200 of the sessions, the most one peer may list on one route
+    REQUIRE(list.rows.size() == 256);
+    CHECK(list.rows.back().bucket == std::string(63, 'b'));
+}
+
+TEST_CASE("a malformed room list or join body is refused") {
+    pair p;
+    p.guest.listen_for_lobbies();
+    p.host.host_lobby(4, lobby_public);
+    companion c(p.guest, p.host);
+    c.send(control::cmd_rooms, std::vector<u8>(1, 7));
+    CHECK(c.wait(p.guest, p.host).command == control::cmd_error);
+    byte_writer writer;
+    writer.put_string(c.candidate(p.guest, p.host));
+    writer.put_u8(7);
+    c.send(control::cmd_join, writer.data());
+    const reply refused = c.wait(p.guest, p.host);
+    CHECK_FALSE(refused.done);
+    CHECK(refused.message == "malformed join");
+    CHECK(c.join(p.guest, p.host, "r-unknown").message == "unknown or stale candidate");
+    CHECK(p.guest.lobby_seen.count == 0);
 }
