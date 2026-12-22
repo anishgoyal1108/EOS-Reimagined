@@ -203,6 +203,37 @@ add_test(
 )
 set_tests_properties(integration_abi_mesh PROPERTIES TIMEOUT 60)
 
+# The companion join path end to end: two instances mesh, one hosts a lobby, and this process drives
+# the joiner's loopback control channel to fire JoinLobbyAccepted, copy the handle, join, and ack. It
+# links the socket shim + control codec (eosr_mesh + control_protocol) so it can speak the protocol,
+# and loads the real library through the C ABI exactly as a game would.
+add_executable(abi_join_probe
+    integration/abi_join_probe.cpp
+    ${CMAKE_SOURCE_DIR}/src/control/control_protocol.cpp)
+if(WIN32)
+    target_sources(abi_join_probe PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/dynlib_win32.cpp)
+else()
+    target_sources(abi_join_probe PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/dynlib_linux.cpp)
+    target_link_libraries(abi_join_probe PRIVATE ${CMAKE_DL_LIBS})
+endif()
+target_include_directories(abi_join_probe PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_SOURCE_DIR}/include/eos
+)
+target_link_libraries(abi_join_probe PRIVATE eosr_mesh)
+add_dependencies(abi_join_probe eos_shared)
+set_target_properties(abi_join_probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(
+    NAME integration_abi_join
+    COMMAND ${CMAKE_COMMAND}
+        "-DWORKER=$<TARGET_FILE:abi_join_probe>"
+        "-DLIBRARY=$<TARGET_FILE:eos_shared>"
+        "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-join-probe"
+        "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
+)
+set_tests_properties(integration_abi_join PROPERTIES TIMEOUT 120)
+
 if(UNIX AND CMAKE_NM)
     add_test(
         NAME export_surface
