@@ -198,6 +198,11 @@ private:
     void accept_request(const connection_key& key, connection& entry);
     // Both sides agreed: report it and send what waited.
     void establish(const connection_key& key, connection& entry);
+    // Takes back a request the game has not heard yet, so it cannot accept one that is gone.
+    void forget_request(const connection_key& key);
+    // Only a connection the game accepted is reported closed.
+    void report_closed(const connection_key& key, const connection& entry,
+                       EOS_EConnectionClosedReason reason);
     void lose_peer(const std::string& peer);
     // Both sides ask when they meet again, and each takes the other's request as its answer.
     void ask_again(const std::string& peer);

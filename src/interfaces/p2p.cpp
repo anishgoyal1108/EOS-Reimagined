@@ -455,6 +455,26 @@ void sdk_p2p::establish(const connection_key& key, connection& entry) {
     flush_delayed(key, entry);
 }
 
+void sdk_p2p::forget_request(const connection_key& key) {
+    for (std::size_t i = pending_events_.size(); i-- > 0;) {
+        const pending_event& event = pending_events_[i];
+        if (event.type == pending_event::request && event.peer == key.peer &&
+            event.socket == key.socket) {
+            pending_events_.erase(pending_events_.begin() + i);
+            return;
+        }
+    }
+}
+
+void sdk_p2p::report_closed(const connection_key& key, const connection& entry,
+                            EOS_EConnectionClosedReason reason) {
+    if (entry.state != connection_requested) {
+        queue_event(pending_event::closed, key.peer, key.socket, reason);
+    } else {
+        forget_request(key);
+    }
+}
+
 void sdk_p2p::lose_peer(const std::string& peer) {
     std::map<connection_key, connection>::iterator it = connections_.begin();
     while (it != connections_.end()) {
@@ -464,6 +484,7 @@ void sdk_p2p::lose_peer(const std::string& peer) {
             continue;
         }
         if (entry.state == connection_requested) {
+            forget_request(it->first);
             connections_.erase(it++); // the game never accepted it, and a returning peer asks again
             continue;
         }
@@ -679,8 +700,8 @@ EOS_EResult sdk_p2p::close_connection(const EOS_P2P_CloseConnectionOptions* opti
         if (it->first.peer == peer && (socket.empty() || it->first.socket == socket)) {
             send_p2p(message_type::p2p_connection_close, peer, it->first.socket, 0,
                      std::vector<u8>(), true);
-            queue_event(pending_event::closed, peer, it->first.socket,
-                        EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
+            report_closed(it->first, it->second,
+                          EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
             connections_.erase(it++);
         } else {
             ++it;
@@ -707,8 +728,8 @@ EOS_EResult sdk_p2p::close_connections(const EOS_P2P_CloseConnectionsOptions* op
         if (it->first.socket == socket) {
             const std::string peer = it->first.peer;
             send_p2p(message_type::p2p_connection_close, peer, socket, 0, std::vector<u8>(), true);
-            queue_event(pending_event::closed, peer, socket,
-                        EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
+            report_closed(it->first, it->second,
+                          EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
             connections_.erase(it++);
             flush_packets(peer, socket);
         } else {
@@ -1289,10 +1310,9 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
     if (message.type_tag == static_cast<u16>(message_type::p2p_connection_close)) {
         // A close for a connection we do not have tells us nothing and must not reach the game.
         if (it != connections_.end()) {
+            report_closed(key, it->second, EOS_EConnectionClosedReason::EOS_CCR_ClosedByPeer);
             connections_.erase(it);
             flush_packets(key.peer, key.socket);
-            queue_event(pending_event::closed, key.peer, key.socket,
-                        EOS_EConnectionClosedReason::EOS_CCR_ClosedByPeer);
         }
         return true;
     }

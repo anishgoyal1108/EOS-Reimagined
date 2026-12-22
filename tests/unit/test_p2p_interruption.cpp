@@ -370,7 +370,7 @@ TEST_CASE("a restarted game is asked again and only its own yes establishes the 
         CHECK(told == static_cast<std::size_t>(answers == 1 ? 0 : 1));
         deliver(pair.a, again);
         CHECK(again.accept(pair.a) == EOS_EResult::EOS_Success);
-        CHECK(again.events.find('b') == std::string::npos);
+        CHECK(again.events == (answers == 1 ? "rn" : "r"));
     }
 }
 
@@ -469,6 +469,65 @@ TEST_CASE("a packet that is too large does not accept a waiting request") {
     CHECK(pair.a.sent.empty());
     pair.a.frame();
     CHECK(pair.a.events == "r");
+}
+
+TEST_CASE("a peer that takes its request back is forgotten without a closed event") {
+    asked_pair pair;
+    CHECK(pair.b.close(pair.a) == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    CHECK(pair.a.events == "r");
+    CHECK(pair.b.events == "c");
+    CHECK(pair.a.send(pair.b, "one", true, true, true) == EOS_EResult::EOS_NoConnection);
+}
+
+TEST_CASE("a game that closes a request it never accepted hears no closed event") {
+    for (int every = 0; every < 2; every++) {
+        CAPTURE(every);
+        asked_pair pair;
+        if (every == 1) {
+            EOS_P2P_SocketId socket = socket_named("game");
+            EOS_P2P_CloseConnectionsOptions options = {};
+            options.ApiVersion = EOS_P2P_CLOSECONNECTIONS_API_LATEST;
+            options.LocalUserId = player::handle(pair.a.id());
+            options.SocketId = &socket;
+            CHECK(pair.a.p2p.close_connections(&options) == EOS_EResult::EOS_Success);
+        } else {
+            CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+        }
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == "r");
+        CHECK(pair.b.events == "c");
+        CHECK(pair.b.reason == EOS_EConnectionClosedReason::EOS_CCR_ClosedByPeer);
+    }
+}
+
+TEST_CASE("a request that is gone before the game hears it is not reported") {
+    for (int how = 0; how < 3; how++) {
+        CAPTURE(how);
+        player a(low_seed);
+        player b(high_seed);
+        a.use_test_transport();
+        b.use_test_transport();
+        REQUIRE(b.accept(a) == EOS_EResult::EOS_Success);
+        REQUIRE(b.accept(a, "voice") == EOS_EResult::EOS_Success);
+        REQUIRE(b.sent.size() == 2);
+        a.p2p.on_network_message(b.sent[0]);
+        if (how != 1) {
+            a.p2p.on_network_message(b.sent[1]);
+        }
+        b.sent.clear();
+        if (how == 0) {
+            REQUIRE(b.close(a) == EOS_EResult::EOS_Success);
+            deliver(a, b);
+        } else if (how == 1) {
+            a.lose(b);
+        } else {
+            REQUIRE(a.close(b) == EOS_EResult::EOS_Success);
+        }
+        a.frame();
+        CHECK(a.events == (how == 1 ? "" : "r"));
+        CHECK(a.sockets == (how == 1 ? "" : "v"));
+    }
 }
 
 TEST_CASE("a lost peer takes every socket of its own and nothing of another peer") {
@@ -741,4 +800,34 @@ TEST_CASE("a restarted game that only sends is connected again over the mesh") {
         b.reset();
         platform::net_shutdown();
     }
+}
+
+TEST_CASE("a restarted game that never answers hears a request and nothing else") {
+    REQUIRE(platform::net_init());
+    player a(low_seed, 3000, 29310, mesh_port);
+    std::unique_ptr<player> b(new player(high_seed, 30000, 29320));
+    b->side.dial(mesh_port);
+    REQUIRE(a.side.start());
+    REQUIRE(b->side.start());
+    REQUIRE(pump(a.side, b->side, [&]() { return meshed(a.side, b->side); }, 4000));
+    REQUIRE(b->accept(a) == EOS_EResult::EOS_Success);
+    REQUIRE(until(a, *b, "r", ""));
+    REQUIRE(a.accept(*b) == EOS_EResult::EOS_Success);
+    REQUIRE(until(a, *b, "rn", "n"));
+
+    b.reset();
+    b.reset(new player(high_seed, 30000, 29320));
+    b->side.dial(mesh_port);
+    REQUIRE(b->side.start());
+    REQUIRE(until(a, *b, "rni", "r"));
+    CHECK(until(a, *b, "rnic", "r"));
+    CHECK(a.reason == EOS_EConnectionClosedReason::EOS_CCR_ConnectionClosed);
+    // The close reaches the other game within these frames.
+    pump(a.side, b->side, []() { return false; }, 200);
+    b->frame();
+    CHECK(b->events == "r");
+    CHECK(b->send(a, "", true, true, true) == EOS_EResult::EOS_NoConnection);
+    CHECK(meshed(a.side, b->side));
+    b.reset();
+    platform::net_shutdown();
 }

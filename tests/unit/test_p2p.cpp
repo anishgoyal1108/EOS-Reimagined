@@ -612,23 +612,25 @@ TEST_CASE("the aggregate connection map stays bounded when the interface is driv
 
 TEST_CASE("pre-tick connection events drop newest at their finite retention ceiling") {
     p2p_fixture fx;
-    REQUIRE(fx.p2p.pending_connection_event_capacity() % 2 == 0);
+    REQUIRE(fx.p2p.pending_connection_event_capacity() % 3 == 1);
     REQUIRE(fx.p2p.add_notify_connection_request(0, 0, on_request) !=
+            EOS_INVALID_NOTIFICATIONID);
+    REQUIRE(fx.p2p.add_notify_connection_established(0, on_established) !=
             EOS_INVALID_NOTIFICATIONID);
     REQUIRE(fx.p2p.add_notify_connection_closed(0, on_closed) !=
             EOS_INVALID_NOTIFICATIONID);
 
-    const std::size_t cycles = fx.p2p.pending_connection_event_capacity() / 2 + 32;
+    const std::size_t cycles = fx.p2p.pending_connection_event_capacity() / 3 + 32;
     for (std::size_t i = 0; i < cycles; ++i) {
-        fx.p2p.on_network_message(make_p2p_envelope(
-            message_type::p2p_connect_request, peer_id, "cycle", 0, std::vector<u8>()));
+        fx.open_connection("cycle");
         fx.p2p.on_network_message(make_p2p_envelope(
             message_type::p2p_connection_close, peer_id, "cycle", 0, std::vector<u8>()));
     }
     fx.callbacks.tick();
-    CHECK(static_cast<std::size_t>(g_request_count + g_closed_count) ==
+    CHECK(static_cast<std::size_t>(g_request_count + g_established_count + g_closed_count) ==
           fx.p2p.pending_connection_event_capacity());
-    CHECK(g_request_count == g_closed_count);
+    CHECK(g_request_count == g_closed_count + 1);
+    CHECK(g_established_count == g_closed_count);
 }
 
 TEST_CASE("one frame shares a finite notification fan-out budget across event families") {
