@@ -330,8 +330,9 @@ private:
         // EOS keeps a directly-copied local details handle coherent with member changes committed
         // to that same local membership. Search-result handles remain immutable snapshots.
         u64 local_membership_epoch;
+        bool by_accept; // copied from a UI event, so JoinLobby tells the host the join was accepted
 
-        details_object() : local_membership_epoch(0) {}
+        details_object() : local_membership_epoch(0), by_accept(false) {}
     };
 
     struct pending_join;
@@ -376,8 +377,8 @@ private:
     u64 allocate_request_id();
     u64 allocate_membership_epoch();
     void start_join(lobby_infos target, EOS_ProductUserId local_user,
-                    std::set<std::string> probe_peers, std::size_t info_size,
-                    void* client_data, completion_delegate delegate);
+                    std::set<std::string> probe_peers, bool by_accept,
+                    std::size_t info_size, void* client_data, completion_delegate delegate);
     void send_pending_join(pending_join& pending);
     void send_pending_join_ack(const std::string& lobby_id);
     void erase_pending_join_ack(const std::string& lobby_id, u64 local_membership_epoch,

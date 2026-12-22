@@ -668,6 +668,38 @@ TEST_CASE("Lobby protocol-v4 join messages round-trip and decode transactionally
     }
 }
 
+TEST_CASE("Lobby searches and join requests carry the accept claim") {
+    lobby_search search;
+    search.search_id = "q1";
+    search.target_user_id = std::string(32, 'a');
+    search.by_accept = true;
+    search.max_results = 1;
+    byte_writer search_writer;
+    serialize(search_writer, search);
+    byte_reader search_reader(search_writer.data().data(), search_writer.size());
+    lobby_search found;
+    REQUIRE(deserialize(search_reader, found));
+    CHECK(search_reader.at_end());
+    CHECK(found.target_user_id == search.target_user_id);
+    CHECK(found.by_accept);
+    CHECK(found.max_results == 1);
+
+    lobby_join_request request;
+    request.request_id = 7;
+    request.lobby_id = "accepted-lobby";
+    request.by_accept = true;
+    request.member.user_id = std::string(32, 'b');
+    byte_writer request_writer;
+    serialize(request_writer, request);
+    byte_reader request_reader(request_writer.data().data(), request_writer.size());
+    lobby_join_request joined;
+    REQUIRE(deserialize(request_reader, joined));
+    CHECK(request_reader.at_end());
+    CHECK_FALSE(joined.by_id);
+    CHECK(joined.by_accept);
+    CHECK(joined.member.user_id == request.member.user_id);
+}
+
 TEST_CASE("Lobby protocol-v4 mutation requests and authoritative responses round-trip") {
     lobby_leave_request leave;
     leave.request_id = 11;

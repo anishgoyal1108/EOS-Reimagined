@@ -219,6 +219,14 @@ bool has_one_search_mode(const lobby_search& query) {
     return modes == 1;
 }
 
+// Whether a lobby opens to a peer that shows no invite; an invite-only one never does.
+bool open_without_invite(const lobby_infos& infos, bool by_accept) {
+    return infos.permission_level ==
+               static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED) ||
+           (by_accept && infos.permission_level ==
+                             static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE));
+}
+
 bool valid_wire_search(const lobby_search& query) {
     if (!bounded_nonempty_string(query.search_id, 64) || query.max_results == 0 ||
         query.max_results > EOS_LOBBY_MAX_SEARCH_RESULTS ||
@@ -227,7 +235,8 @@ bool valid_wire_search(const lobby_search& query) {
         (!query.target_user_id.empty() &&
          !bounded_nonempty_string(query.target_user_id, max_wire_user_id_length)) ||
         query.parameters.size() > EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
-        !has_one_search_mode(query)) {
+        !has_one_search_mode(query) ||
+        (query.by_accept && query.target_user_id.empty())) {
         return false;
     }
     std::set<std::string> keys;
@@ -2404,11 +2413,10 @@ void sdk_lobby::deliver_result(callback_type_id type, std::size_t info_size,
 }
 
 bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& query) const {
-    // Invite and presence authorization are not implemented. No search mode may disclose a
+    // Invite and presence authorization are not implemented. No search by a game may disclose a
     // restricted lobby: exact-id probes are currently fanned out to authenticated LAN peers, so
     // treating possession as a secret bearer would be unsafe.
-    if (infos.permission_level !=
-        static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED)) {
+    if (!open_without_invite(infos, query.by_accept)) {
         return false;
     }
     if ((!query.lobby_id.empty() && infos.lobby_id != query.lobby_id) ||
@@ -3348,8 +3356,9 @@ void sdk_lobby::join_lobby(const EOS_Lobby_JoinLobbyOptions* options, void* clie
         return;
     }
 
-    start_join(target, options->LocalUserId, {}, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-               client_data, reinterpret_cast<completion_delegate>(delegate));
+    start_join(target, options->LocalUserId, {}, details->by_accept,
+               sizeof(EOS_Lobby_JoinLobbyCallbackInfo), client_data,
+               reinterpret_cast<completion_delegate>(delegate));
 }
 
 void sdk_lobby::join_lobby_by_id(const EOS_Lobby_JoinLobbyByIdOptions* options, void* client_data,
@@ -3408,14 +3417,15 @@ void sdk_lobby::join_lobby_by_id(const EOS_Lobby_JoinLobbyByIdOptions* options, 
 
     lobby_infos target;
     target.lobby_id = lobby_id;
-    start_join(std::move(target), options->LocalUserId, std::move(peers),
+    start_join(std::move(target), options->LocalUserId, std::move(peers), false,
                sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo), client_data,
                reinterpret_cast<completion_delegate>(delegate));
 }
 
 void sdk_lobby::start_join(lobby_infos target, EOS_ProductUserId local_user,
-                           std::set<std::string> probe_peers, std::size_t info_size,
-                           void* client_data, completion_delegate delegate) {
+                           std::set<std::string> probe_peers, bool by_accept,
+                           std::size_t info_size, void* client_data,
+                           completion_delegate delegate) {
     lobby joining;
     joining.local_user = local_user->id_str;
     joining.local_membership_epoch = allocate_membership_epoch();
@@ -3433,6 +3443,7 @@ void sdk_lobby::start_join(lobby_infos target, EOS_ProductUserId local_user,
     pending.request.lobby_id = joining.infos.lobby_id;
     pending.probing_by_id = !probe_peers.empty();
     pending.request.by_id = pending.probing_by_id;
+    pending.request.by_accept = by_accept;
     pending.request.incarnation = pending.probing_by_id ? 0 : joining.infos.incarnation;
     pending.request.member.user_id = joining.local_user;
     pending.local_membership_epoch = joining.local_membership_epoch;
@@ -3809,6 +3820,7 @@ EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
     // the event was accepted against, and a later JoinLobby with it meets the host over the mesh.
     std::unique_ptr<details_object> copy(new details_object());
     copy->infos = event->infos;
+    copy->by_accept = true;
     *out = reinterpret_cast<EOS_HLobbyDetails>(details_.add(std::move(copy)));
     return EOS_EResult::EOS_Success;
 }
@@ -3831,6 +3843,7 @@ void sdk_lobby::begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUser
     lobby_search query;
     query.search_id = pending.search_id;
     query.target_user_id = pending.target_peer;
+    query.by_accept = true;
     query.max_results = 1;
     byte_writer writer;
     serialize(writer, query);
@@ -4947,9 +4960,7 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
             } else {
                 answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
             }
-        } else if (!request.by_id && entry->infos.permission_level !=
-                                      static_cast<i32>(
-                                          EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED)) {
+        } else if (!request.by_id && !open_without_invite(entry->infos, request.by_accept)) {
             // Invite and presence authorization are not implemented yet. Exact-id knowledge is
             // not authorization, so fail closed instead of admitting a peer into a restricted
             // lobby. An already-seated member above remains idempotently successful.

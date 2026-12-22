@@ -5272,6 +5272,278 @@ TEST_CASE("target-user search cannot disclose a restricted JoinLobbyById bearer"
     }
 }
 
+struct accepted_join_capture {
+    EOS_UI_EventId event = 0;
+    int callback_count = 0;
+};
+
+void EOS_CALL on_join_accepted_capture(const EOS_Lobby_JoinLobbyAcceptedCallbackInfo* info) {
+    accepted_join_capture* capture = static_cast<accepted_join_capture*>(info->ClientData);
+    REQUIRE(capture != 0);
+    capture->event = info->UiEventId;
+    ++capture->callback_count;
+}
+
+void EOS_CALL on_join_capture(const EOS_Lobby_JoinLobbyCallbackInfo* info) {
+    join_by_id_capture* capture = static_cast<join_by_id_capture*>(info->ClientData);
+    REQUIRE(capture != 0);
+    capture->result = info->ResultCode;
+    capture->lobby_id = info->LobbyId != 0 ? info->LobbyId : "";
+    ++capture->callback_count;
+}
+
+void connect_over_fault_transport(lobby_fixture& host, lobby_fixture& client,
+                                  lobby_fault_transport& faults) {
+    make_known_peer(host, client.settings.product_user_id());
+    make_known_peer(client, host.settings.product_user_id());
+    REQUIRE(faults.attach(host));
+    REQUIRE(faults.attach(client));
+}
+
+void set_permission_level(lobby_fixture& host, const std::string& lobby_id,
+                          EOS_ELobbyPermissionLevel level) {
+    EOS_Lobby_UpdateLobbyModificationOptions open = {};
+    open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+    open.LobbyId = lobby_id.c_str();
+    open.LocalUserId = host.me();
+    EOS_HLobbyModification modification = 0;
+    REQUIRE(host.lobby.update_lobby_modification(&open, &modification) ==
+            EOS_EResult::EOS_Success);
+    EOS_LobbyModification_SetPermissionLevelOptions permission = {};
+    permission.ApiVersion = EOS_LOBBYMODIFICATION_SETPERMISSIONLEVEL_API_LATEST;
+    permission.PermissionLevel = level;
+    REQUIRE(host.lobby.modification_set_permission_level(modification, &permission) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    host.lobby.update_lobby(&update, 0, on_update_lobby);
+    host.callbacks.tick();
+    REQUIRE(g_simple_result == EOS_EResult::EOS_Success);
+    host.lobby.modification_release(modification);
+}
+
+// Accept a join to the host outside the game and return what the game is told about it.
+accepted_join_capture accept_join(lobby_fixture& host, lobby_fixture& client,
+                                  lobby_fault_transport& faults) {
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    accepted_join_capture accepted;
+    EOS_Lobby_AddNotifyJoinLobbyAcceptedOptions notify = {};
+    notify.ApiVersion = EOS_LOBBY_ADDNOTIFYJOINLOBBYACCEPTED_API_LATEST;
+    const EOS_NotificationId note = client.lobby.add_notify_join_lobby_accepted(
+        &notify, &accepted, on_join_accepted_capture);
+    REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
+
+    client.lobby.begin_join_accept(host.me(), client.me());
+    lobby_fault_transport::ticket ticket = faults.next(
+        message_type::lobby_search, client_id, owner_id);
+    REQUIRE(ticket != 0);
+    REQUIRE(faults.deliver(ticket));
+    ticket = faults.next(message_type::lobby_search_response, owner_id, client_id);
+    REQUIRE(ticket != 0);
+    REQUIRE(faults.deliver(ticket));
+    client.callbacks.tick();
+    client.lobby.remove_notify(note);
+    return accepted;
+}
+
+// Join through a details handle and return the host's verdict, before any acknowledgement.
+lobby_join_response join_through_details(lobby_fixture& host, lobby_fixture& client,
+                                         lobby_fault_transport& faults,
+                                         EOS_HLobbyDetails details,
+                                         join_by_id_capture& joined) {
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    EOS_Lobby_JoinLobbyOptions join = {};
+    join.ApiVersion = EOS_LOBBY_JOINLOBBY_API_LATEST;
+    join.LobbyDetailsHandle = details;
+    join.LocalUserId = client.me();
+    client.lobby.join_lobby(&join, &joined, on_join_capture);
+    client.lobby.details_release(details);
+
+    lobby_fault_transport::ticket ticket = faults.next(
+        message_type::lobby_join_request, client_id, owner_id);
+    REQUIRE(ticket != 0);
+    REQUIRE(faults.deliver(ticket));
+    ticket = faults.next(message_type::lobby_join_response, owner_id, client_id);
+    REQUIRE(ticket != 0);
+    const lobby_join_response verdict = decode_lobby_join_response_ticket(faults, ticket);
+    REQUIRE(faults.deliver(ticket));
+    return verdict;
+}
+
+EOS_HLobbyDetails details_for_event(lobby_fixture& client, EOS_UI_EventId event) {
+    EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions copy = {};
+    copy.ApiVersion = EOS_LOBBY_COPYLOBBYDETAILSHANDLEBYUIEVENTID_API_LATEST;
+    copy.UiEventId = event;
+    EOS_HLobbyDetails details = 0;
+    REQUIRE(client.lobby.copy_lobby_details_by_ui_event(&copy, &details) ==
+            EOS_EResult::EOS_Success);
+    return details;
+}
+
+TEST_CASE("an accepted join finds a join-via-presence lobby without its roster") {
+    lobby_fixture host;
+    lobby_fixture client;
+    const std::string lobby_id = host.host(
+        "accept-presence", 4, EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE);
+    REQUIRE(g_create_result == EOS_EResult::EOS_Success);
+    lobby_fault_transport faults;
+    connect_over_fault_transport(host, client, faults);
+
+    const accepted_join_capture accepted = accept_join(host, client, faults);
+    CHECK(accepted.callback_count == 1);
+    const ui_event_store::entry* event = client.events.find(accepted.event);
+    REQUIRE(event != 0);
+    CHECK(event->infos.lobby_id == lobby_id);
+    CHECK(event->infos.owner_id == host.settings.product_user_id());
+    CHECK(event->infos.available_slots == 3);
+    CHECK(event->infos.members.empty());
+    CHECK(faults.pending_count() == 0);
+}
+
+TEST_CASE("an accepted join is admitted to a join-via-presence lobby") {
+    lobby_fixture host;
+    lobby_fixture client;
+    // Public until the accept is answered, so the join request alone decides this case.
+    const std::string lobby_id = host.host(
+        "accept-admission", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    lobby_fault_transport faults;
+    connect_over_fault_transport(host, client, faults);
+    const accepted_join_capture accepted = accept_join(host, client, faults);
+    REQUIRE(accepted.callback_count == 1);
+    set_permission_level(host, lobby_id, EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE);
+
+    join_by_id_capture joined;
+    const lobby_join_response verdict = join_through_details(
+        host, client, faults, details_for_event(client, accepted.event), joined);
+    REQUIRE(verdict.reason == static_cast<i32>(EOS_EResult::EOS_Success));
+    complete_join_ack(host, client, faults);
+    client.callbacks.tick();
+    CHECK(joined.callback_count == 1);
+    CHECK(joined.result == EOS_EResult::EOS_Success);
+    CHECK(joined.lobby_id == lobby_id);
+
+    EOS_HLobbyDetails details = client.details_for(lobby_id);
+    EOS_LobbyDetails_GetMemberCountOptions count = {};
+    count.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST;
+    CHECK(client.lobby.details_member_count(details, &count) == 2);
+    client.lobby.details_release(details);
+    CHECK(faults.pending_count() == 0);
+}
+
+TEST_CASE("an accepted join neither finds nor enters an invite-only lobby") {
+    lobby_fixture host;
+    lobby_fixture client;
+    const std::string lobby_id = host.host(
+        "accept-invite", 4, EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY);
+    lobby_fault_transport faults;
+    connect_over_fault_transport(host, client, faults);
+    CHECK(accept_join(host, client, faults).callback_count == 0);
+    CHECK(client.events.live_count() == 0);
+
+    set_permission_level(host, lobby_id, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    const accepted_join_capture accepted = accept_join(host, client, faults);
+    REQUIRE(accepted.callback_count == 1);
+    set_permission_level(host, lobby_id, EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY);
+
+    join_by_id_capture joined;
+    const lobby_join_response verdict = join_through_details(
+        host, client, faults, details_for_event(client, accepted.event), joined);
+    CHECK(verdict.reason == static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed));
+    CHECK_FALSE(verdict.has_infos);
+    client.callbacks.tick();
+    CHECK(joined.callback_count == 1);
+    CHECK(joined.result == EOS_EResult::EOS_Lobby_NotAllowed);
+    CHECK(faults.pending_count() == 0);
+}
+
+TEST_CASE("an accept claim opens neither a search by id nor a join by id") {
+    lobby_fixture host;
+    lobby_fixture client;
+    const std::string lobby_id = create_joinable_lobby(host, "accept-by-id");
+    set_permission_level(host, lobby_id, EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE);
+    lobby_fault_transport faults;
+    connect_over_fault_transport(host, client, faults);
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+
+    lobby_search query;
+    query.search_id = "by-id";
+    query.lobby_id = lobby_id;
+    query.by_accept = true;
+    query.max_results = 1;
+    inject_message(host, message_type::lobby_search, client_id, query);
+    CHECK(faults.next(message_type::lobby_search_response, owner_id, client_id) == 0);
+
+    lobby_join_request request;
+    request.request_id = 700;
+    request.lobby_id = lobby_id;
+    request.incarnation = host.lobby.lobby_incarnation_for_test(lobby_id);
+    request.by_id = true;
+    request.by_accept = true;
+    request.member.user_id = client_id;
+    inject_message(host, message_type::lobby_join_request, client_id, request);
+    const lobby_fault_transport::ticket ticket = faults.next(
+        message_type::lobby_join_response, owner_id, client_id);
+    REQUIRE(ticket != 0);
+    const lobby_join_response verdict = decode_lobby_join_response_ticket(faults, ticket);
+    CHECK(verdict.reason == static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed));
+    CHECK_FALSE(verdict.has_infos);
+}
+
+TEST_CASE("a searched details handle does not enter a join-via-presence lobby") {
+    lobby_fixture host;
+    lobby_fixture client;
+    const std::string lobby_id = host.host(
+        "search-presence", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    lobby_fault_transport faults;
+    connect_over_fault_transport(host, client, faults);
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+
+    EOS_Lobby_CreateLobbySearchOptions create_search = {};
+    create_search.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    create_search.MaxResults = 1;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(client.lobby.create_lobby_search(&create_search, &search) ==
+            EOS_EResult::EOS_Success);
+    EOS_LobbySearch_SetTargetUserIdOptions target = {};
+    target.ApiVersion = EOS_LOBBYSEARCH_SETTARGETUSERID_API_LATEST;
+    target.TargetUserId = host.me();
+    REQUIRE(client.lobby.search_set_target_user(search, &target) == EOS_EResult::EOS_Success);
+    EOS_LobbySearch_FindOptions find = {};
+    find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+    find.LocalUserId = client.me();
+    client.lobby.search_find(search, &find, 0, on_find);
+    lobby_fault_transport::ticket ticket = faults.next(
+        message_type::lobby_search, client_id, owner_id);
+    REQUIRE(ticket != 0);
+    REQUIRE(faults.deliver(ticket));
+    ticket = faults.next(message_type::lobby_search_response, owner_id, client_id);
+    REQUIRE(ticket != 0);
+    REQUIRE(faults.deliver(ticket));
+    client.callbacks.tick();
+    REQUIRE(client.lobby.search_result_count(search) == 1);
+    EOS_LobbySearch_CopySearchResultByIndexOptions copy = {};
+    copy.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    EOS_HLobbyDetails details = 0;
+    REQUIRE(client.lobby.search_copy_result(search, &copy, &details) ==
+            EOS_EResult::EOS_Success);
+    client.lobby.search_release(search);
+    set_permission_level(host, lobby_id, EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE);
+
+    join_by_id_capture joined;
+    const lobby_join_response verdict =
+        join_through_details(host, client, faults, details, joined);
+    CHECK(verdict.reason == static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed));
+    CHECK_FALSE(verdict.has_infos);
+    client.callbacks.tick();
+    CHECK(joined.result == EOS_EResult::EOS_Lobby_NotAllowed);
+    CHECK(faults.pending_count() == 0);
+}
+
 TEST_CASE("target-user search asks authorities and finds a public lobby for an ordinary member") {
     lobby_fixture host;
     lobby_fixture member;

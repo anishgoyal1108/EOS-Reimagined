@@ -14,7 +14,8 @@ namespace eosr {
 // cannot complete one -- there is no downgrade to refuse, only a handshake that does not finish.
 // Version 3 makes Lobby mutation retries idempotent and Lobby state monotonic. Version 4 adds the
 // request-bound Lobby admission acknowledgement used to retire provisional seats safely.
-constexpr u8 wire_protocol_version = 4;
+// Version 5 marks the Lobby search and join that follow a join accepted outside the game.
+constexpr u8 wire_protocol_version = 5;
 
 // Largest message body we accept from a peer; a larger declared frame is treated as
 // malformed rather than buffered, so a peer cannot exhaust memory.
@@ -273,6 +274,7 @@ struct lobby_search {
     std::string search_id;
     std::string lobby_id;       // exact-id search; empty means no id filter
     std::string target_user_id; // find a particular player's lobby; empty means no user filter
+    bool by_accept = false;     // from an accepted join; only valid with target_user_id
     u32 max_results = 0;
     std::vector<search_parameter> parameters;
 };
@@ -293,6 +295,7 @@ struct lobby_join_request {
     std::string lobby_id;
     u64 incarnation = 1;
     bool by_id = false;
+    bool by_accept = false; // from an accepted join: the peer's own claim, not a proof
     lobby_member member;
 };
 

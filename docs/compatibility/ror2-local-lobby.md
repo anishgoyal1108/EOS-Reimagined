@@ -230,7 +230,8 @@ non-mutating probe of every authenticated peer. It waits for replies or the boun
 the lexicographically smallest eligible authority, and sends the mutating commit only to that peer.
 Because invite and presence proofs are not implemented, probes and searches expose only
 public-advertised Lobbies, and new unauthorized details-handle admissions plus every by-ID attempt
-fail closed for restricted permission levels even when the caller knows the Lobby ID. An
+fail closed for restricted permission levels even when the caller knows the Lobby ID. A join the
+player accepted outside the game is the exception: it finds and enters a join-via-presence Lobby. An
 already-seated details-handle member remains idempotently successful.
 
 Explicit `DestroyLobby` always closes the Lobby and never migrates it. Graceful owner leave or
@@ -241,7 +242,7 @@ fail-closed instead of electing a new authority locally.
 
 ## Authenticated LAN protocol
 
-Portable peers use wire protocol version 4. Discovery advertisements are untrusted hints. A TCP peer
+Portable peers use wire protocol version 5. Discovery advertisements are untrusted hints. A TCP peer
 is adopted only after `Noise_XX_25519_ChaChaPoly_SHA256` proves its persistent static key in a
 Product/Sandbox/Deployment-bound transcript. Subsequent TCP frames are ChaCha20-Poly1305 sealed with
 strict directional counters. The router recomputes and stamps the authenticated source ID, rejects

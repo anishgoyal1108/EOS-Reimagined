@@ -2,7 +2,7 @@
 
 This page describes the protocol emitted by the portable implementation in `src/net`. It is not the
 recovered protobuf protocol documented under `wiki/developers/internals/protocol.qmd`.
-The current portable wire version is 4; it is bound into the authenticated handshake, so another
+The current portable wire version is 5; it is bound into the authenticated handshake, so another
 version cannot silently downgrade or exchange application frames.
 
 ## Identity, discovery, and startup evidence
@@ -78,9 +78,14 @@ only after an authorized join and carry a monotonic Lobby revision, a per-member
 presence/migration/RTC/join-by-ID state copied by the public EOS details API.
 
 Invite and presence proofs are not implemented. Consequently, invite-only and
-join-via-presence Lobbies are neither advertised nor returned by exact-ID or target-user searches,
-and new unauthorized details-handle admissions plus every `JoinLobbyById` attempt fail closed for
-them. An already-seated details-handle member remains idempotently successful. The by-ID probe
+join-via-presence Lobbies are neither advertised nor returned by any search a game starts, and new
+unauthorized details-handle admissions plus every `JoinLobbyById` attempt fail closed for them.
+There is one exception. When the player accepts a join outside the game, the target-user search and
+the details-handle join that follow carry `by_accept`, and the host answers and admits them for a
+join-via-presence Lobby; an invite-only Lobby stays closed. `by_accept` is the authenticated peer's
+own claim, not a proof: a modified peer can set it. A search with `by_accept` and no target user is
+malformed, and `by_accept` does not open a by-ID join.
+An already-seated details-handle member remains idempotently successful. The by-ID probe
 fan-out is eligible only for a public-advertised Lobby whose host explicitly enabled join-by-ID;
 knowing a restricted Lobby ID is not treated as authorization.
 

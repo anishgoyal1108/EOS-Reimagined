@@ -1,4 +1,4 @@
-// Two SDK instances mesh over loopback discovery. One hosts a public lobby; the other registers
+// Two SDK instances mesh over loopback discovery. One hosts a lobby; the other registers
 // EOS_Lobby_AddNotifyJoinLobbyAccepted. This same process then acts as the external companion: it
 // connects to the joiner's loopback control port, handshakes, lists candidates, finds the host, and
 // sends "join". The joiner's callback fires on its next tick; from inside that callback the test
@@ -444,7 +444,7 @@ bool connect_to_own_control_port(const sdk_api& api, EOS_HPlatform platform,
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 7) {
+    if (argc != 8) {
         return 2;
     }
     const std::string library_path = argv[1];
@@ -453,10 +453,17 @@ int main(int argc, char** argv) {
     const std::string run_dir = argv[4];
     const std::string coord_dir = argv[5];
     const std::string display_name = argv[6];
+    const std::string permission = argv[7];
     const bool host = role == "host";
     if (!host && role != "joiner") {
         return 2;
     }
+    if (permission != "public" && permission != "presence") {
+        return 2;
+    }
+    const EOS_ELobbyPermissionLevel permission_level =
+        permission == "public" ? EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED
+                               : EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE;
 
     const std::string result_path = coord_dir + "/" + role + ".result";
     const std::string own_id_path = coord_dir + "/" + role + ".id";
@@ -572,7 +579,7 @@ int main(int argc, char** argv) {
         create.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
         create.LocalUserId = g_local_product;
         create.MaxLobbyMembers = 4;
-        create.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+        create.PermissionLevel = permission_level;
         create.BucketId = "eosr-join";
         api.create_lobby(g_lobby, &create, 0, on_create_lobby);
         if (!pump_until(api, platform, []() { return g_create_done; }) ||
@@ -580,7 +587,7 @@ int main(int argc, char** argv) {
             return fail(result_path, "lobby_create");
         }
 
-        // Update it public (again) through a modification, exercising the update path.
+        // Set the same level again through a modification, exercising the update path.
         EOS_Lobby_UpdateLobbyModificationOptions mod_options = {};
         mod_options.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
         mod_options.LocalUserId = g_local_product;
@@ -592,7 +599,7 @@ int main(int argc, char** argv) {
         }
         EOS_LobbyModification_SetPermissionLevelOptions perm = {};
         perm.ApiVersion = EOS_LOBBYMODIFICATION_SETPERMISSIONLEVEL_API_LATEST;
-        perm.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+        perm.PermissionLevel = permission_level;
         if (api.set_permission_level(modification, &perm) != EOS_EResult::EOS_Success) {
             api.release_modification(modification);
             return fail(result_path, "lobby_permission");
