@@ -1,0 +1,147 @@
+---
+title: "ADR 0003 — Managed Session & Collective Diagnostics"
+---
+
+Status: **proposed** (2026-07-27).
+
+## Context
+
+The manager today is a single-machine tool: it installs the drop-in SDK into a game, provisions a
+named instance, launches, and bundles diagnostics. The next step is to make it the shared control
+room for a LAN co-op session. Testers on the same subnet — who already exchange IPv4 addresses to
+seed peer discovery for the game mesh (`peer_seeds`) — want their *managers* to also:
+
+1. form a group (a **managed session**) and see each other's presence;
+2. track each member's live **game-launch state** (has this player launched the game yet, is it
+   running, did it fail to launch); and
+3. share **debug logs** with the whole session on demand — as a sanitized zip, whether the sender
+   is in game or never got the game to launch — so everyone can see what happened on every client.
+
+This is a manager-to-manager control plane. It is distinct from, and parallel to, the in-game
+authenticated mesh: the game mesh connects game *processes* to carry lobbies/sessions/P2P; the
+managed session connects *managers* to coordinate testing and move diagnostics.
+
+Constraints inherited from the rest of the project: strict C++11; **LAN-only** (no Internet
+traversal); every shared artifact passes the existing deny-by-default sanitizer; the replacement
+SDK library stays headless and gains no dependency on any of this.
+
+## Decisions
+
+### 1. Identity: a per-manager key, reusing the SDK's Noise/identity primitives
+
+A managed-session member authenticates with a **key-proven identity derived exactly like the game
+mesh's** — an X25519 keypair, ids derived from the public half, the private half proving them over a
+Noise XX handshake (see [ADR 0001](0001-authenticated-mesh-identity.qmd)). We reuse
+`eosr::identity`, `eosr::secure_channel`, `eosr::peer_channel`, and the wire framing, now factored
+into the linkable **`eosr_mesh`** library.
+
+The session identity is a **per-manager key**, minted once at `<manager-root>/manager-identity.key`,
+**not** a game instance's `profile.key`. Rationale: a manager coordinates testing before any game
+runs (the instance `profile.key` does not exist until first launch), may manage several
+games/instances, and should never load a game's private identity into a networking path it doesn't
+own. The manager identity represents *this tester's manager*; the instance `profile.key` remains the
+in-game identity. The two are independent by design.
+
+### 2. Transport: the manager drives its own loop over `eosr_mesh` primitives
+
+`eosr_mesh` gains the portable socket primitives (`platform::socket`, `net_iface`) so the manager
+can link them without pulling in the SDK's game `message_router` (which stays in `eosr_core`). The
+manager runs its **own** lightweight transport in `eosr_manager_core`:
+
+- **Discovery** — UDP advertisements on a dedicated **manager-session port range** (default
+  `55810–55819`, distinct from the game's `55789–55798` so the two planes never collide), sent both
+  as subnet broadcast and as unicast to explicitly configured peer IPv4s (the "added each other's
+  IP addresses" case; reuses the `peer_seeds` idea). The advertisement is a hint only — **nothing in
+  it is believed** until Noise XX proves the key.
+- **Control** — a TCP listener on an OS-assigned port, learned from a sealed advertisement over the
+  already-authenticated channel, exactly as the game mesh does. Every frame after the handshake is
+  sealed; a forged/tampered/replayed frame does not open and ends the connection.
+- **Session binding** — a **session token** (a short shared code the testers agree on, or the
+  canonical game id under test) is mixed into the handshake transcript, so only managers who share
+  the token mesh. Two unrelated manager sessions on one LAN cannot talk, the same way two unrelated
+  games cannot. Absent an explicit code, the token defaults to the app id under test.
+
+The manager pumps this transport from a periodic tick on the FLTK event thread (like the SDK's
+`EOS_Platform_Tick`), applying completed snapshots; no blocking I/O on the UI thread.
+
+### 3. Roster and game-state tracking
+
+The session roster keys peers by their **key-derived member id** (never a self-asserted field). Each
+roster entry carries: display name, the game under test (app id), a **launch state**, and last-seen.
+
+Launch states, derived from signals the manager already has (install state + the `runtime.json`
+trace-dir watch used for launch detection):
+
+```
+idle → installed → launching → running → exited
+                          └──────────→ launch_failed
+```
+
+`running` is proven by a fresh `runtime.json` with `sdk_initialized`; `launch_failed` is a launch
+attempt with no `runtime.json` within the bounded window; `exited` is the game process ending. A
+member broadcasts its own state on change and on peer-connect; peers display it. This is what lets
+one tester see "Bob: launch_failed" or "Alice: running" without asking.
+
+### 4. Message protocol (over the sealed channel)
+
+Compact framed messages, bounded before parse, versioned:
+
+| Message | Direction | Payload |
+|---|---|---|
+| `session_hello` | on connect | member id (derived, not trusted), display name, app id, session-token proof, launch state |
+| `state_update` | on change | new launch state (+ optional reason code, no free text paths) |
+| `log_offer` | sender → all | a content id, sanitized-bundle size, file count, sha256 |
+| `log_accept` / `log_decline` | receiver → sender | per-offer decision |
+| `log_chunk` | sender → receiver | bounded ordered chunk of the zip |
+| `log_complete` | sender → receiver | final sha256 for end-to-end verification |
+
+Log transfer is **explicit, per-request** ("Share my log"): the owner of the log consents each time;
+no auto-collection, no host-pull. A receiver may decline. Chunks are bounded and back-pressured.
+
+### 5. Collective diagnostics: sanitize → zip → transfer
+
+Sharing a log reuses the existing deny-by-default bundle path
+(`create_support_bundle`, [manager.qmd](../manager.qmd#diagnostic-runs-and-bundles)): it already
+strips `profile.key`, absolute user paths, `display_name`, and rewrites the instance label to
+`instance#0`. The bundle directory is then packed into a **zip** by a small strict-C++11 zip writer
+(store + CRC32 is sufficient; deflate optional later) and streamed over the session. Receivers save
+it under `<manager-root>/received-logs/<session>/<member-alias>-<content-id>.zip` and never
+auto-open it. The GUI never labels an unsanitized directory shareable; the zip is built from the
+sanitized bundle, not the raw run.
+
+A per-session **toggle** governs whether this member participates in log sharing at all; with it off,
+the member still appears in the roster with its launch state but offers/serves no logs.
+
+### 6. Boundaries
+
+- LAN-only. The session provides no NAT traversal or relay; routed private networks (Tailscale) work
+  only via explicitly configured peer IPv4s, same as the game mesh.
+- The managed session is **separate from the game mesh**: different port range, a per-manager
+  identity, its own transport. Neither depends on the other running.
+- The replacement SDK library links none of this; `eosr_mesh` stays GUI-free and the FLTK dependency
+  stays in the manager executable only.
+- Everything shared is sanitized before it leaves the machine; a private key is never transmitted.
+
+## Consequences
+
+- `eosr_mesh` absorbs `platform::socket` + `net_iface` (behavior-preserving; `eosr_core` still links
+  `eosr_mesh` publicly).
+- New `eosr_manager_core` module `manager_session` (headless, testable): identity, transport,
+  roster, protocol, and the zip writer. A two-instance session handshake + state + log-transfer test
+  mirrors the SDK's ABI mesh probe.
+- New manager GUI surface: a **Session** view listing peers with their launch state, the log-sharing
+  toggle, and a "Share my log" action; wired to the core over the same snapshot/tick discipline.
+
+## Deferred
+
+- Deflate compression (store-only zip first), auto-collection on events, host-initiated pull.
+- Internet traversal / relays. A web/remote companion. Cross-session federation.
+- Sharing anything other than the sanitized diagnostic bundle.
+
+## Implementation stages
+
+1. Promote `platform::socket` + `net_iface` into `eosr_mesh`; keep all SDK tests green.
+2. `manager_session` core: per-manager identity, transport (discovery + Noise TCP), roster, presence
+   and state messages; two-instance handshake/state test.
+3. Zip writer + `log_offer`/chunk/complete transfer; sanitized-bundle-to-zip round-trip test.
+4. GUI Session view: roster + launch state, sharing toggle, "Share my log", received-logs folder.
