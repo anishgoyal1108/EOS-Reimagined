@@ -381,8 +381,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserExternalAccountByAccoun
     }
     return traced_external_copy(
         trace, eosr_trace,
-        connect->copy_product_user_external_account_by_account_type(
-            Options, OutExternalAccountInfo),
+        connect->copy_product_user_external_account_by_type(Options, OutExternalAccountInfo),
         OutExternalAccountInfo);
 }
 
@@ -408,8 +407,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserExternalAccountByAccoun
     }
     return traced_external_copy(
         trace, eosr_trace,
-        connect->copy_product_user_external_account_by_account_id(
-            Options, OutExternalAccountInfo),
+        connect->copy_product_user_external_account_by_id(Options, OutExternalAccountInfo),
         OutExternalAccountInfo);
 }
 

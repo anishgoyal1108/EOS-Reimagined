@@ -30,41 +30,34 @@ const callback_type_id cb_login_status_changed = 4;
 const callback_type_id cb_auth_expiration = 5;
 const callback_type_id cb_stub = 6;
 
-const EOS_EExternalAccountType connect_account_type =
-    EOS_EExternalAccountType::EOS_EAT_EPIC;
-
 bool version_ok(i32 version, i32 latest) {
     return version > 0 && version <= latest;
 }
 
-// The returned struct owns its two strings through a holder. This storage is independent of any
-// platform lifetime because EOS_Connect_ExternalAccountInfo_Release takes no interface handle.
 struct external_account_info_holder {
     EOS_Connect_ExternalAccountInfo info;
     std::string display_name;
     std::string account_id;
 };
 
-std::mutex g_external_account_info_mutex;
-std::map<EOS_Connect_ExternalAccountInfo*, std::unique_ptr<external_account_info_holder> >
-    g_external_account_infos;
+std::mutex g_external_account_mutex;
+std::map<void*, std::unique_ptr<external_account_info_holder> > g_external_account_infos;
 
 EOS_Connect_ExternalAccountInfo* build_external_account_info(
-    EOS_ProductUserId product_user_id, const std::string& account_id,
-    const std::string& display_name) {
+    EOS_ProductUserId product_user_id, const std::string& display_name,
+    const std::string& account_id) {
     std::unique_ptr<external_account_info_holder> holder(new external_account_info_holder());
     holder->display_name = display_name;
     holder->account_id = account_id;
     holder->info.ApiVersion = EOS_CONNECT_EXTERNALACCOUNTINFO_API_LATEST;
     holder->info.ProductUserId = product_user_id;
-    holder->info.DisplayName =
-        holder->display_name.empty() ? 0 : holder->display_name.c_str();
+    holder->info.DisplayName = holder->display_name.c_str();
     holder->info.AccountId = holder->account_id.c_str();
-    holder->info.AccountIdType = connect_account_type;
+    holder->info.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
     holder->info.LastLoginTime = EOS_CONNECT_TIME_UNDEFINED;
     EOS_Connect_ExternalAccountInfo* info = &holder->info;
     {
-        std::lock_guard<std::mutex> lock(g_external_account_info_mutex);
+        std::lock_guard<std::mutex> lock(g_external_account_mutex);
         g_external_account_infos[info] = std::move(holder);
     }
     return info;
@@ -105,6 +98,14 @@ bool login_options_are_valid(const EOS_Connect_LoginOptions* options) {
 
 } // namespace
 
+void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info) {
+    if (info == 0) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(g_external_account_mutex);
+    g_external_account_infos.erase(info);
+}
+
 sdk_connect::sdk_connect(sdk_settings& settings, callback_manager& callbacks, message_router& network)
     : settings_(settings), callbacks_(callbacks), network_(network), registered_(false) {
 }
@@ -139,8 +140,6 @@ void sdk_connect::emu_deinit() {
     callbacks_.unregister_frame(this);
     local_users_.clear();
     peers_.clear();
-    mapped_product_users_.clear();
-    pending_mapping_queries_.clear();
     pending_status_changes_.clear();
     registered_ = false;
 }
@@ -227,7 +226,6 @@ void sdk_connect::logout(const EOS_Connect_LogoutOptions* options, void* client_
     }
 
     if (matches_self) {
-        mapped_product_users_.erase(user->id_str);
         local_users_.clear();
         status_transition change;
         change.user = user;
@@ -268,7 +266,6 @@ void sdk_connect::query_product_user_id_mappings(
         options->LocalUserId->valid;
     EOS_ProductUserId local = local_handle_valid ? options->LocalUserId : 0;
     EOS_EResult code = EOS_EResult::EOS_InvalidParameters;
-    pending_mapping_query pending;
 
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST)) {
@@ -278,18 +275,18 @@ void sdk_connect::query_product_user_id_mappings(
     } else if (options != 0 && local_handle_valid && options->ProductUserIds != 0 &&
                options->ProductUserIdCount != 0) {
         code = EOS_EResult::EOS_Success;
-        pending.targets.reserve(options->ProductUserIdCount);
         for (u32 i = 0; i < options->ProductUserIdCount; ++i) {
             EOS_ProductUserId target = options->ProductUserIds[i];
             if (!id_registry::instance().owns_product_user_id(target) || !target->valid) {
                 code = EOS_EResult::EOS_InvalidParameters;
                 break;
             }
-            if (!is_resolvable_product_user(target)) {
+            std::string display_name;
+            std::string account_id;
+            if (!external_account_for(target, display_name, account_id)) {
                 code = EOS_EResult::EOS_NotFound;
                 break;
             }
-            pending.targets.push_back(target->id_str);
         }
     }
 
@@ -302,47 +299,23 @@ void sdk_connect::query_product_user_id_mappings(
     info->ResultCode = code;
     info->ClientData = client_data;
     info->LocalUserId = local;
-    if (code != EOS_EResult::EOS_Success) {
-        result->set_done(true);
-    } else {
-        // Do not expose the cache synchronously. run_callbacks installs these mappings on Tick,
-        // immediately before the success callback crosses back into the game.
-        pending_mapping_queries_[result.get()] = pending;
-    }
-    frame_result* pending_result = result.get();
-    if (!callbacks_.add_callback(this, std::move(result))) {
-        // add_callback currently routes rejected results through free_callback as well, but keep
-        // admission explicit and transactional here: a dropped completion never leaves target data
-        // associated with a pointer the manager does not own.
-        pending_mapping_queries_.erase(pending_result);
-    }
+    result->set_done(true);
+    callbacks_.add_callback(this, std::move(result));
 }
 
 EOS_EResult sdk_connect::get_product_user_id_mapping(
     const EOS_Connect_GetProductUserIdMappingOptions* options, char* out_buffer,
     i32* in_out_buffer_length) const {
-    if (out_buffer == 0 || in_out_buffer_length == 0 || options == 0) {
+    if (options == 0 ||
+        !version_ok(options->ApiVersion, EOS_CONNECT_GETPRODUCTUSERIDMAPPING_API_LATEST) ||
+        options->LocalUserId == 0 || options->LocalUserId != local_user() ||
+        options->TargetProductUserId == 0 || out_buffer == 0 || in_out_buffer_length == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!version_ok(options->ApiVersion, EOS_CONNECT_GETPRODUCTUSERIDMAPPING_API_LATEST)) {
-        return EOS_EResult::EOS_IncompatibleVersion;
-    }
-    if (!id_registry::instance().owns_product_user_id(options->LocalUserId) ||
-        !options->LocalUserId->valid ||
-        !id_registry::instance().owns_product_user_id(options->TargetProductUserId) ||
-        !options->TargetProductUserId->valid) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    if (local_user() != options->LocalUserId) {
-        return EOS_EResult::EOS_InvalidUser;
-    }
-    if (options->AccountIdType != connect_account_type) {
-        return EOS_EResult::EOS_NotFound;
-    }
-    std::string account_id;
     std::string display_name;
-    if (!resolve_cached_external_account(options->TargetProductUserId, account_id,
-                                         display_name)) {
+    std::string account_id;
+    if (options->AccountIdType != EOS_EExternalAccountType::EOS_EAT_EPIC ||
+        !external_account_for(options->TargetProductUserId, display_name, account_id)) {
         return EOS_EResult::EOS_NotFound;
     }
     const i32 needed = static_cast<i32>(account_id.size()) + 1;
@@ -355,58 +328,57 @@ EOS_EResult sdk_connect::get_product_user_id_mapping(
     return EOS_EResult::EOS_Success;
 }
 
-bool sdk_connect::is_resolvable_product_user(EOS_ProductUserId user) const {
-    if (!id_registry::instance().owns_product_user_id(user) || !user->valid) {
+bool sdk_connect::external_account_for(EOS_ProductUserId target, std::string& display_name,
+                                       std::string& account_id) const {
+    display_name.clear();
+    account_id.clear();
+    if (!id_registry::instance().owns_product_user_id(target) || !target->valid) {
         return false;
     }
-    if (is_logged_in() && user == local_user()) {
+    if (is_logged_in() && target == local_user()) {
+        display_name = settings_.username();
+        account_id = target->id_str;
         return true;
     }
-    return peers_.find(user->id_str) != peers_.end();
-}
-
-bool sdk_connect::resolve_cached_external_account(EOS_ProductUserId user,
-                                                  std::string& account_id,
-                                                  std::string& display_name) const {
-    account_id.clear();
-    display_name.clear();
-    if (!is_resolvable_product_user(user) ||
-        mapped_product_users_.find(user->id_str) == mapped_product_users_.end()) {
+    const std::map<std::string, std::string>::const_iterator peer = peers_.find(target->id_str);
+    if (peer == peers_.end()) {
         return false;
     }
-    account_id = user->id_str;
-    if (is_logged_in() && user == local_user()) {
-        display_name = settings_.username();
-    } else {
-        std::map<std::string, std::string>::const_iterator peer = peers_.find(user->id_str);
-        if (peer == peers_.end()) {
-            return false;
-        }
-        display_name = peer->second;
-    }
+    display_name = peer->second;
+    account_id = target->id_str;
     return true;
+}
+
+EOS_EResult sdk_connect::copy_external_account(
+    EOS_ProductUserId target, EOS_Connect_ExternalAccountInfo** out) const {
+    if (out == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    *out = 0;
+    std::string display_name;
+    std::string account_id;
+    if (!external_account_for(target, display_name, account_id)) {
+        return EOS_EResult::EOS_NotFound;
+    }
+    *out = build_external_account_info(target, display_name, account_id);
+    return EOS_EResult::EOS_Success;
 }
 
 EOS_ProductUserId sdk_connect::external_account_mapping(
     const EOS_Connect_GetExternalAccountMappingsOptions* options) const {
     if (options == 0 ||
         !version_ok(options->ApiVersion, EOS_CONNECT_GETEXTERNALACCOUNTMAPPING_API_LATEST) ||
-        !id_registry::instance().owns_product_user_id(options->LocalUserId) ||
-        local_user() != options->LocalUserId ||
-        options->AccountIdType != connect_account_type || options->TargetExternalUserId == 0) {
+        options->LocalUserId == 0 || options->LocalUserId != local_user() ||
+        options->AccountIdType != EOS_EExternalAccountType::EOS_EAT_EPIC ||
+        options->TargetExternalUserId == 0) {
         return 0;
     }
-    for (std::set<std::string>::const_iterator it = mapped_product_users_.begin();
-         it != mapped_product_users_.end(); ++it) {
-        EOS_ProductUserId user = id_registry::instance().get_product_user_id(*it);
-        std::string account_id;
-        std::string display_name;
-        if (resolve_cached_external_account(user, account_id, display_name) &&
-            account_id == options->TargetExternalUserId) {
-            return user;
-        }
+    const std::string target = options->TargetExternalUserId;
+    if (is_logged_in() && local_user()->id_str == target) {
+        return local_user();
     }
-    return 0;
+    return peers_.find(target) != peers_.end() ?
+        id_registry::instance().get_product_user_id(target) : 0;
 }
 
 u32 sdk_connect::product_user_external_account_count(
@@ -416,10 +388,9 @@ u32 sdk_connect::product_user_external_account_count(
                     EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST)) {
         return 0;
     }
-    std::string account_id;
     std::string display_name;
-    return resolve_cached_external_account(options->TargetUserId, account_id, display_name) ? 1u
-                                                                                             : 0u;
+    std::string account_id;
+    return external_account_for(options->TargetUserId, display_name, account_id) ? 1 : 0;
 }
 
 EOS_EResult sdk_connect::copy_product_user_external_account_by_index(
@@ -429,81 +400,55 @@ EOS_EResult sdk_connect::copy_product_user_external_account_by_index(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    if (options == 0) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    if (!version_ok(options->ApiVersion,
+    if (options == 0 ||
+        !version_ok(options->ApiVersion,
                     EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST)) {
-        return EOS_EResult::EOS_IncompatibleVersion;
-    }
-    if (!id_registry::instance().owns_product_user_id(options->TargetUserId) ||
-        !options->TargetUserId->valid) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    std::string account_id;
-    std::string display_name;
-    if (options->ExternalAccountInfoIndex != 0 ||
-        !resolve_cached_external_account(options->TargetUserId, account_id, display_name)) {
+    if (options->ExternalAccountInfoIndex != 0) {
         return EOS_EResult::EOS_NotFound;
     }
-    *out = build_external_account_info(options->TargetUserId, account_id, display_name);
-    return EOS_EResult::EOS_Success;
+    return copy_external_account(options->TargetUserId, out);
 }
 
-EOS_EResult sdk_connect::copy_product_user_external_account_by_account_type(
+EOS_EResult sdk_connect::copy_product_user_external_account_by_type(
     const EOS_Connect_CopyProductUserExternalAccountByAccountTypeOptions* options,
     EOS_Connect_ExternalAccountInfo** out) const {
     if (out == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    if (options == 0) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    if (!version_ok(options->ApiVersion,
+    if (options == 0 ||
+        !version_ok(options->ApiVersion,
                     EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYACCOUNTTYPE_API_LATEST)) {
-        return EOS_EResult::EOS_IncompatibleVersion;
-    }
-    if (!id_registry::instance().owns_product_user_id(options->TargetUserId) ||
-        !options->TargetUserId->valid) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    std::string account_id;
-    std::string display_name;
-    if (options->AccountIdType != connect_account_type ||
-        !resolve_cached_external_account(options->TargetUserId, account_id, display_name)) {
+    if (options->AccountIdType != EOS_EExternalAccountType::EOS_EAT_EPIC) {
         return EOS_EResult::EOS_NotFound;
     }
-    *out = build_external_account_info(options->TargetUserId, account_id, display_name);
-    return EOS_EResult::EOS_Success;
+    return copy_external_account(options->TargetUserId, out);
 }
 
-EOS_EResult sdk_connect::copy_product_user_external_account_by_account_id(
+EOS_EResult sdk_connect::copy_product_user_external_account_by_id(
     const EOS_Connect_CopyProductUserExternalAccountByAccountIdOptions* options,
     EOS_Connect_ExternalAccountInfo** out) const {
     if (out == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    if (options == 0 || options->AccountId == 0) {
+    if (options == 0 ||
+        !version_ok(options->ApiVersion,
+                    EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYACCOUNTID_API_LATEST) ||
+        options->AccountId == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!version_ok(options->ApiVersion,
-                    EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYACCOUNTID_API_LATEST)) {
-        return EOS_EResult::EOS_IncompatibleVersion;
-    }
-    if (!id_registry::instance().owns_product_user_id(options->TargetUserId) ||
-        !options->TargetUserId->valid) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    std::string account_id;
     std::string display_name;
-    if (!resolve_cached_external_account(options->TargetUserId, account_id, display_name) ||
+    std::string account_id;
+    if (!external_account_for(options->TargetUserId, display_name, account_id) ||
         account_id != options->AccountId) {
         return EOS_EResult::EOS_NotFound;
     }
-    *out = build_external_account_info(options->TargetUserId, account_id, display_name);
-    return EOS_EResult::EOS_Success;
+    return copy_external_account(options->TargetUserId, out);
 }
 
 EOS_EResult sdk_connect::copy_product_user_info(
@@ -513,31 +458,15 @@ EOS_EResult sdk_connect::copy_product_user_info(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    if (options == 0) {
+    if (options == 0 ||
+        !version_ok(options->ApiVersion, EOS_CONNECT_COPYPRODUCTUSERINFO_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!version_ok(options->ApiVersion, EOS_CONNECT_COPYPRODUCTUSERINFO_API_LATEST)) {
-        return EOS_EResult::EOS_IncompatibleVersion;
-    }
-    if (!id_registry::instance().owns_product_user_id(options->TargetUserId) ||
-        !options->TargetUserId->valid) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    std::string account_id;
-    std::string display_name;
-    if (!resolve_cached_external_account(options->TargetUserId, account_id, display_name)) {
-        return EOS_EResult::EOS_NotFound;
-    }
-    *out = build_external_account_info(options->TargetUserId, account_id, display_name);
-    return EOS_EResult::EOS_Success;
+    return copy_external_account(options->TargetUserId, out);
 }
 
 std::size_t sdk_connect::known_peer_count() const {
     return peers_.size();
-}
-
-std::size_t sdk_connect::pending_mapping_query_count_for_testing() const {
-    return pending_mapping_queries_.size();
 }
 
 bool sdk_connect::is_known_peer(const std::string& product_user_id) const {
@@ -632,33 +561,11 @@ bool sdk_connect::cb_run_frame() {
     return false;
 }
 
-bool sdk_connect::run_callbacks(frame_result& result) {
-    std::map<frame_result*, pending_mapping_query>::iterator pending =
-        pending_mapping_queries_.find(&result);
-    if (pending == pending_mapping_queries_.end()) {
-        return false;
-    }
-
-    // A peer can disconnect between the API call and Tick. Never install a mapping that no longer
-    // belongs to a local/connection-proven user; settle the deferred operation as NotFound instead.
-    for (std::size_t i = 0; i < pending->second.targets.size(); ++i) {
-        EOS_ProductUserId target =
-            id_registry::instance().get_product_user_id(pending->second.targets[i]);
-        if (!is_resolvable_product_user(target)) {
-            EOS_Connect_QueryProductUserIdMappingsCallbackInfo* info =
-                result.get_callback<EOS_Connect_QueryProductUserIdMappingsCallbackInfo>();
-            info->ResultCode = EOS_EResult::EOS_NotFound;
-            return true;
-        }
-    }
-    for (std::size_t i = 0; i < pending->second.targets.size(); ++i) {
-        mapped_product_users_.insert(pending->second.targets[i]);
-    }
-    return true;
+bool sdk_connect::run_callbacks(frame_result&) {
+    return false;
 }
 
-void sdk_connect::free_callback(frame_result& result) {
-    pending_mapping_queries_.erase(&result);
+void sdk_connect::free_callback(frame_result&) {
 }
 
 bool sdk_connect::on_network_message(const net_envelope& message) {
@@ -678,7 +585,6 @@ bool sdk_connect::on_network_message(const net_envelope& message) {
     }
     if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
         peers_.erase(message.source_id);
-        mapped_product_users_.erase(message.source_id);
         return true;
     }
 
@@ -731,16 +637,8 @@ void sdk_connect::announce_to(const std::string& peer_id) {
     network_.send(envelope);
 }
 
-void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info) {
-    if (info == 0) {
-        return;
-    }
-    std::lock_guard<std::mutex> lock(g_external_account_info_mutex);
-    g_external_account_infos.erase(info);
-}
-
 std::size_t connect_external_account_info_count_for_testing() {
-    std::lock_guard<std::mutex> lock(g_external_account_info_mutex);
+    std::lock_guard<std::mutex> lock(g_external_account_mutex);
     return g_external_account_infos.size();
 }
 

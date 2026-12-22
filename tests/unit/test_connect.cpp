@@ -338,17 +338,18 @@ TEST_CASE("mapping query exposes one owned Epic account for each known product u
     EOS_Connect_GetProductUserExternalAccountCountOptions count = {};
     count.ApiVersion = EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST;
     count.TargetUserId = self;
-    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
+    CHECK(fx.connect.product_user_external_account_count(&count) == 1);
 
     EOS_Connect_CopyProductUserExternalAccountByIndexOptions by_index = {};
     by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST;
     by_index.TargetUserId = self;
     by_index.ExternalAccountInfoIndex = 0;
-    EOS_Connect_ExternalAccountInfo* before_tick =
-        reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
-    CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &before_tick) ==
-          EOS_EResult::EOS_NotFound);
-    CHECK((before_tick == 0));
+    EOS_Connect_ExternalAccountInfo* before_tick = 0;
+    REQUIRE(fx.connect.copy_product_user_external_account_by_index(&by_index, &before_tick) ==
+            EOS_EResult::EOS_Success);
+    REQUIRE((before_tick != 0));
+    CHECK(std::string(before_tick->AccountId) == self->id_str);
+    release_connect_external_account_info(before_tick);
 
     fx.callbacks.tick();
     CHECK(g_query_count == 1);
@@ -419,7 +420,7 @@ TEST_CASE("mapping query exposes one owned Epic account for each known product u
     by_type.TargetUserId = peer_id;
     by_type.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
     EOS_Connect_ExternalAccountInfo* type_info = 0;
-    CHECK(fx.connect.copy_product_user_external_account_by_account_type(&by_type, &type_info) ==
+    CHECK(fx.connect.copy_product_user_external_account_by_type(&by_type, &type_info) ==
           EOS_EResult::EOS_Success);
     REQUIRE((type_info != 0));
     CHECK(std::string(type_info->AccountId) == peer_account);
@@ -430,7 +431,7 @@ TEST_CASE("mapping query exposes one owned Epic account for each known product u
     by_id.TargetUserId = peer_id;
     by_id.AccountId = peer_account.c_str();
     EOS_Connect_ExternalAccountInfo* id_info = 0;
-    CHECK(fx.connect.copy_product_user_external_account_by_account_id(&by_id, &id_info) ==
+    CHECK(fx.connect.copy_product_user_external_account_by_id(&by_id, &id_info) ==
           EOS_EResult::EOS_Success);
     REQUIRE((id_info != 0));
     release_connect_external_account_info(id_info);
@@ -466,14 +467,14 @@ TEST_CASE("mapping copies reject invalid unknown and disconnected product users"
     by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST + 1;
     out = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
     CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
-          EOS_EResult::EOS_IncompatibleVersion);
+          EOS_EResult::EOS_InvalidParameters);
     CHECK((out == 0));
 
     by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST;
     by_index.TargetUserId = reinterpret_cast<EOS_ProductUserId>(0xdeadbeef);
     out = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
     CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, &out) ==
-          EOS_EResult::EOS_InvalidParameters);
+          EOS_EResult::EOS_NotFound);
     CHECK((out == 0));
     CHECK(fx.connect.copy_product_user_external_account_by_index(&by_index, 0) ==
           EOS_EResult::EOS_InvalidParameters);
@@ -532,7 +533,7 @@ TEST_CASE("mapping copies reject invalid unknown and disconnected product users"
     CHECK((out == 0));
 }
 
-TEST_CASE("mapping query backpressure retains neither pending targets nor cache state") {
+TEST_CASE("mapping query backpressure drops the callback and leaves the mapping readable") {
     connect_fixture fx;
     fx.do_login(0);
     fx.callbacks.tick();
@@ -552,16 +553,14 @@ TEST_CASE("mapping query backpressure retains neither pending targets nor cache 
     query.ProductUserIdCount = 1;
     fx.connect.query_product_user_id_mappings(&query, 0, on_query);
     CHECK(g_query_count == 0);
-    CHECK(fx.connect.pending_mapping_query_count_for_testing() == 0);
 
     EOS_Connect_GetProductUserExternalAccountCountOptions count = {};
     count.ApiVersion = EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST;
     count.TargetUserId = self;
-    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
+    CHECK(fx.connect.product_user_external_account_count(&count) == 1);
     fx.callbacks.tick();
     CHECK(g_query_count == 0); // the dropped query never fires later
-    CHECK(fx.connect.pending_mapping_query_count_for_testing() == 0);
-    CHECK(fx.connect.product_user_external_account_count(&count) == 0);
+    CHECK(fx.connect.product_user_external_account_count(&count) == 1);
 }
 
 TEST_CASE("a peer announcement adds the peer to the roster") {
@@ -583,8 +582,7 @@ TEST_CASE("a peer announcement adds the peer to the roster") {
     CHECK(fx.connect.on_network_message(envelope));
     CHECK(fx.connect.known_peer_count() == 1);
 
-    // An authenticated roster entry is not itself a completed mapping query. The copy cache remains
-    // NotFound until QueryProductUserIdMappings settles; the display name is never used as an id.
+    // The authenticated ProductUserId is also the account id, never an id from the payload.
     EOS_ProductUserId peer_id = id_registry::instance().get_product_user_id(peer.product_user_id);
     EOS_Connect_GetProductUserIdMappingOptions options = {};
     options.ApiVersion = EOS_CONNECT_GETPRODUCTUSERIDMAPPING_API_LATEST;
@@ -594,29 +592,38 @@ TEST_CASE("a peer announcement adds the peer to the roster") {
 
     char buffer[64];
     int32_t length = static_cast<int32_t>(sizeof(buffer));
-    CHECK(fx.connect.get_product_user_id_mapping(&options, buffer, &length) == EOS_EResult::EOS_NotFound);
-
-    EOS_Connect_QueryProductUserIdMappingsOptions query = {};
-    query.ApiVersion = EOS_CONNECT_QUERYPRODUCTUSERIDMAPPINGS_API_LATEST;
-    query.LocalUserId = options.LocalUserId;
-    query.ProductUserIds = &peer_id;
-    query.ProductUserIdCount = 1;
-    fx.connect.query_product_user_id_mappings(&query, 0, on_query);
-    fx.callbacks.tick();
-    REQUIRE(g_query_result == EOS_EResult::EOS_Success);
-    length = static_cast<int32_t>(sizeof(buffer));
     REQUIRE(fx.connect.get_product_user_id_mapping(&options, buffer, &length) ==
             EOS_EResult::EOS_Success);
     CHECK(std::string(buffer) == peer.product_user_id);
+}
 
-    // The reverse lookup answers with the same player, and only for an account it has handed out.
+TEST_CASE("a reverse mapping finds a known player without a query") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    const std::string peer_id = "0123456789abcdef0123456789abcdef";
+    connect_infos peer;
+    peer.product_user_id = peer_id;
+    peer.display_name = "RemotePlayer";
+    byte_writer writer;
+    serialize(writer, peer);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::connect_response);
+    envelope.source_id = peer_id;
+    envelope.payload = writer.data();
+    REQUIRE(fx.connect.on_network_message(envelope));
+
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
     EOS_Connect_GetExternalAccountMappingsOptions reverse = {};
     reverse.ApiVersion = EOS_CONNECT_GETEXTERNALACCOUNTMAPPING_API_LATEST;
-    reverse.LocalUserId = options.LocalUserId;
+    reverse.LocalUserId = self;
     reverse.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
-    reverse.TargetExternalUserId = buffer;
-    CHECK((fx.connect.external_account_mapping(&reverse) == peer_id));
-    reverse.TargetExternalUserId = "ffffffffffffffffffffffffffffffff";
+    reverse.TargetExternalUserId = peer_id.c_str();
+    CHECK(fx.connect.external_account_mapping(&reverse) ==
+          id_registry::instance().get_product_user_id(peer_id));
+    reverse.TargetExternalUserId = self->id_str.c_str();
+    CHECK(fx.connect.external_account_mapping(&reverse) == self);
+    reverse.TargetExternalUserId = "fedcba9876543210fedcba9876543210";
     CHECK((fx.connect.external_account_mapping(&reverse) == 0));
 }
 

@@ -40,7 +40,7 @@ void EOS_CALL on_query(const EOS_Connect_QueryProductUserIdMappingsCallbackInfo*
     auto var = reinterpret_cast<decltype(&api_name)>(lib.symbol(#api_name)); \
     REQUIRE((var != nullptr))
 
-TEST_CASE("Connect mapping flat ABI defers cache publication and owns copy results") {
+TEST_CASE("Connect mapping flat ABI answers without a query and owns copy results") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
     REQUIRE(lib.open(g_library_path.c_str()));
@@ -116,16 +116,16 @@ TEST_CASE("Connect mapping flat ABI defers cache publication and owns copy resul
     EOS_Connect_GetProductUserExternalAccountCountOptions count = {};
     count.ApiVersion = EOS_CONNECT_GETPRODUCTUSEREXTERNALACCOUNTCOUNT_API_LATEST;
     count.TargetUserId = target;
-    CHECK(fn_count(connect, &count) == 0);
+    CHECK(fn_count(connect, &count) == 1);
 
     EOS_Connect_CopyProductUserExternalAccountByIndexOptions by_index = {};
     by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST;
     by_index.TargetUserId = target;
     by_index.ExternalAccountInfoIndex = 0;
-    EOS_Connect_ExternalAccountInfo* info =
-        reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
-    CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_NotFound);
-    CHECK((info == 0));
+    EOS_Connect_ExternalAccountInfo* info = 0;
+    CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_Success);
+    REQUIRE((info != 0));
+    fn_release_info(info);
 
     for (int i = 0; i < 8 && !g_query_fired; ++i) {
         fn_tick(platform);
@@ -209,12 +209,12 @@ TEST_CASE("Connect mapping flat ABI defers cache publication and owns copy resul
     CHECK((info == 0));
     by_index.TargetUserId = reinterpret_cast<EOS_ProductUserId>(0xdeadbeef);
     info = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
-    CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_NotFound);
     CHECK((info == 0));
     by_index.TargetUserId = target;
     by_index.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYINDEX_API_LATEST + 1;
     info = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
-    CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_IncompatibleVersion);
+    CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_InvalidParameters);
     CHECK((info == 0));
 
     // A copied info object owns its strings independently of the platform. A stale interface handle
