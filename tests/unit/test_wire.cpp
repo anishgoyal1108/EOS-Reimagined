@@ -540,6 +540,7 @@ TEST_CASE("a presence request carries just the target") {
 TEST_CASE("a lobby with members and attributes round-trips") {
     lobby_infos a;
     a.lobby_id = "lobby-7";
+    a.revision = 9;
     a.owner_id = std::string(32, '1');
     a.bucket_id = "Region:Coop";
     a.permission_level = 1;
@@ -548,6 +549,7 @@ TEST_CASE("a lobby with members and attributes round-trips") {
     a.allow_invites = true;
     a.allow_host_migration = false;
     a.rtc_enabled = true;
+    a.presence_enabled = true;
     session_attribute map;
     map.key = "map";
     map.value_type = 3;
@@ -557,6 +559,7 @@ TEST_CASE("a lobby with members and attributes round-trips") {
 
     lobby_member owner;
     owner.user_id = std::string(32, '1');
+    owner.revision = 8;
     owner.platform = 1;
     session_attribute skin;
     skin.key = "skin";
@@ -565,6 +568,7 @@ TEST_CASE("a lobby with members and attributes round-trips") {
     owner.attributes.push_back(skin);
     lobby_member guest;
     guest.user_id = std::string(32, '2');
+    guest.revision = 9;
     a.members.push_back(owner);
     a.members.push_back(guest);
 
@@ -574,14 +578,17 @@ TEST_CASE("a lobby with members and attributes round-trips") {
     lobby_infos b;
     REQUIRE(deserialize(reader, b));
     CHECK(b.lobby_id == "lobby-7");
+    CHECK(b.revision == 9);
     CHECK(b.owner_id == a.owner_id);
     CHECK(b.permission_level == 1);
     CHECK(b.max_members == 8);
     CHECK(b.rtc_enabled);
+    CHECK(b.presence_enabled);
     REQUIRE(b.attributes.size() == 1);
     CHECK(b.attributes[0].as_string == "crab-island");
     REQUIRE(b.members.size() == 2);
     CHECK(b.members[0].user_id == a.owner_id);
+    CHECK(b.members[0].revision == 8);
     REQUIRE(b.members[0].attributes.size() == 1);
     CHECK(b.members[0].attributes[0].key == "skin");
     CHECK(b.members[0].attributes[0].as_int64 == 42);
@@ -592,6 +599,8 @@ TEST_CASE("a lobby with members and attributes round-trips") {
 TEST_CASE("a lobby with an absurd member count is rejected") {
     byte_writer w;
     w.put_string("L1");
+    w.put_u64(1);          // incarnation
+    w.put_u64(1);
     w.put_string("owner");
     w.put_string("bucket");
     w.put_svar(0);
@@ -599,15 +608,174 @@ TEST_CASE("a lobby with an absurd member count is rejected") {
     w.put_u32(8);          // available_slots
     w.put_bool(true);
     w.put_bool(false);
-    w.put_bool(false);
+    w.put_bool(false);     // allow_join_by_id
+    w.put_bool(false);     // rtc_enabled
+    w.put_bool(false);     // presence_enabled
     w.put_var(0);          // attributes: none
     w.put_var(static_cast<u64>(100000)); // member count past the 64 cap
     for (int i = 0; i < 100000; i++) {
         w.put_string("m");
+        w.put_u64(1);
         w.put_svar(0);
         w.put_var(0);
     }
     byte_reader r(w.data().data(), w.size());
     lobby_infos decoded;
     CHECK_FALSE(deserialize(r, decoded));
+}
+
+TEST_CASE("Lobby protocol-v4 join messages round-trip and decode transactionally") {
+    lobby_join_response source;
+    source.request_id = 0x1020304050607080ull;
+    source.lobby_id = "collision-safe-lobby";
+    source.player_id = std::string(32, 'b');
+    source.reason = 0;
+    source.has_infos = true;
+    source.infos.lobby_id = source.lobby_id;
+    source.infos.revision = 7;
+    source.infos.owner_id = std::string(32, 'a');
+    source.infos.permission_level = 0;
+    source.infos.max_members = 4;
+    source.infos.available_slots = 2;
+    lobby_member owner;
+    owner.user_id = source.infos.owner_id;
+    owner.revision = 1;
+    lobby_member joined;
+    joined.user_id = source.player_id;
+    joined.revision = 7;
+    source.infos.members.push_back(owner);
+    source.infos.members.push_back(joined);
+
+    byte_writer writer;
+    serialize(writer, source);
+    byte_reader complete(writer.data().data(), writer.size());
+    lobby_join_response decoded;
+    REQUIRE(deserialize(complete, decoded));
+    CHECK(complete.at_end());
+    CHECK(decoded.request_id == source.request_id);
+    CHECK(decoded.has_infos);
+    CHECK(decoded.infos.revision == 7);
+    REQUIRE(decoded.infos.members.size() == 2);
+
+    for (std::size_t length = 0; length < writer.size(); ++length) {
+        byte_reader truncated(writer.data().data(), length);
+        lobby_join_response unchanged;
+        unchanged.request_id = 99;
+        unchanged.lobby_id = "sentinel";
+        CHECK_FALSE(deserialize(truncated, unchanged));
+        CHECK(unchanged.request_id == 99);
+        CHECK(unchanged.lobby_id == "sentinel");
+    }
+}
+
+TEST_CASE("Lobby protocol-v4 mutation requests and authoritative responses round-trip") {
+    lobby_leave_request leave;
+    leave.request_id = 11;
+    leave.lobby_id = "leave-lobby";
+    leave.expected_lobby_revision = 9;
+    leave.expected_member_revision = 7;
+    byte_writer leave_writer;
+    serialize(leave_writer, leave);
+    byte_reader leave_reader(leave_writer.data().data(), leave_writer.size());
+    lobby_leave_request decoded_leave;
+    REQUIRE(deserialize(leave_reader, decoded_leave));
+    CHECK(leave_reader.at_end());
+    CHECK(decoded_leave.request_id == 11);
+    CHECK(decoded_leave.expected_member_revision == 7);
+
+    lobby_member_update update;
+    update.request_id = 12;
+    update.lobby_id = "update-lobby";
+    update.expected_lobby_revision = 10;
+    update.member.user_id = std::string(32, 'a');
+    update.member.revision = 8;
+    byte_writer update_writer;
+    serialize(update_writer, update);
+    byte_reader update_reader(update_writer.data().data(), update_writer.size());
+    lobby_member_update decoded_update;
+    REQUIRE(deserialize(update_reader, decoded_update));
+    CHECK(update_reader.at_end());
+    CHECK(decoded_update.request_id == 12);
+    CHECK(decoded_update.member.revision == 8);
+
+    lobby_mutation_response response;
+    response.request_id = 12;
+    response.lobby_id = update.lobby_id;
+    response.player_id = update.member.user_id;
+    response.reason = 0;
+    response.has_infos = true;
+    response.infos.lobby_id = update.lobby_id;
+    response.infos.revision = 10;
+    response.infos.owner_id = std::string(32, 'b');
+    response.infos.permission_level = 0;
+    response.infos.max_members = 4;
+    response.infos.available_slots = 2;
+    lobby_member owner;
+    owner.user_id = response.infos.owner_id;
+    owner.revision = 1;
+    response.infos.members.push_back(owner);
+    response.infos.members.push_back(update.member);
+    byte_writer response_writer;
+    serialize(response_writer, response);
+    byte_reader response_reader(response_writer.data().data(), response_writer.size());
+    lobby_mutation_response decoded_response;
+    REQUIRE(deserialize(response_reader, decoded_response));
+    CHECK(response_reader.at_end());
+    CHECK(decoded_response.has_infos);
+    CHECK(decoded_response.infos.members[1].revision == 8);
+
+    for (std::size_t length = 0; length < response_writer.size(); ++length) {
+        byte_reader truncated(response_writer.data().data(), length);
+        lobby_mutation_response unchanged;
+        unchanged.request_id = 99;
+        unchanged.lobby_id = "sentinel";
+        CHECK_FALSE(deserialize(truncated, unchanged));
+        CHECK(unchanged.request_id == 99);
+        CHECK(unchanged.lobby_id == "sentinel");
+    }
+}
+
+TEST_CASE("Lobby decoders leave trailing-byte rejection to the message boundary") {
+    lobby_join_probe_response source;
+    source.request_id = 42;
+    source.reason = 0;
+    byte_writer writer;
+    serialize(writer, source);
+    writer.put_u8(0xff);
+
+    byte_reader reader(writer.data().data(), writer.size());
+    lobby_join_probe_response decoded;
+    REQUIRE(deserialize(reader, decoded));
+    CHECK(decoded.request_id == 42);
+    CHECK_FALSE(reader.at_end());
+    CHECK(reader.remaining() == 1);
+}
+
+TEST_CASE("Lobby join acknowledgement round-trips transactionally") {
+    lobby_join_ack source;
+    source.request_id = 0x1020304050607080ull;
+    source.lobby_id = "acknowledged-lobby";
+    source.incarnation = 0x8877665544332211ull;
+    byte_writer writer;
+    serialize(writer, source);
+
+    byte_reader reader(writer.data().data(), writer.size());
+    lobby_join_ack decoded;
+    REQUIRE(deserialize(reader, decoded));
+    CHECK(reader.at_end());
+    CHECK(decoded.request_id == source.request_id);
+    CHECK(decoded.lobby_id == source.lobby_id);
+    CHECK(decoded.incarnation == source.incarnation);
+
+    for (std::size_t length = 0; length < writer.size(); ++length) {
+        lobby_join_ack unchanged;
+        unchanged.request_id = 7;
+        unchanged.lobby_id = "sentinel";
+        unchanged.incarnation = 9;
+        byte_reader truncated(writer.data().data(), length);
+        CHECK_FALSE(deserialize(truncated, unchanged));
+        CHECK(unchanged.request_id == 7);
+        CHECK(unchanged.lobby_id == "sentinel");
+        CHECK(unchanged.incarnation == 9);
+    }
 }

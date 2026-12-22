@@ -454,16 +454,14 @@ bool sdk_ui::cb_run_frame() {
     if (pending_initial_delivery_.empty()) {
         return false;
     }
-    // Deliver each notification's promised initial call by firing the persistent registration once:
-    // it already holds the delegate, the client data, and the zeroed current state. We re-look-up by
-    // id and only fire a still-live one, so a notification removed before this tick delivers nothing
-    // -- and a fired callback that removes another pending one takes effect on the re-look-up.
+    // Deliver each promised initial call through an independently owned event. A notification
+    // removed before this frame or while another delegate runs is discarded without firing.
     std::vector<EOS_NotificationId> pending;
     pending.swap(pending_initial_delivery_);
     for (std::size_t i = 0; i < pending.size(); i++) {
-        frame_result* note = callbacks_.find_notification(this, pending[i]);
-        if (note != 0) {
-            note->fire();
+        std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, pending[i]);
+        if (note) {
+            callbacks_.queue_notification(this, pending[i], std::move(note));
         }
     }
     return false;

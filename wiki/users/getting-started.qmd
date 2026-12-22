@@ -70,7 +70,7 @@ cp ~/EOS-Reimagined/build/libEOSSDK-Linux-Shipping.so .
 There is nothing to sign up for. On first run the library mints a **profile key** and saves it in
 your user data directory; your player identity is derived from that key, and it persists across
 runs. The default display name is `Player` — give yourself a real one by creating a small
-[`eosr.json`](configuration.qmd) next to your data directory, or with an environment variable:
+[`eosr.json`](configuration.qmd) in your data directory, or with an environment variable:
 
 ```sh
 EOSR_DISPLAY_NAME="Alice" ./the-game

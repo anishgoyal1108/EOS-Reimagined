@@ -293,6 +293,40 @@ TEST_CASE("instance label accepts a slug and rejects unsafe values") {
         const resolved_config config = resolve_config(source, defaults);
         CHECK(config.instance_label.empty()); // rejected back to unset
     }
+
+    fake_source phase_six_alias;
+    phase_six_alias.file_strings["instance_name"] = "host";
+    CHECK(resolve_config(phase_six_alias, defaults).instance_label == "host");
+
+    fake_source canonical_wins;
+    canonical_wins.file_strings["instance_label"] = "canonical";
+    canonical_wins.file_strings["instance_name"] = "alias";
+    CHECK(resolve_config(canonical_wins, defaults).instance_label == "canonical");
+
+    fake_source unsafe_alias;
+    unsafe_alias.file_strings["instance_name"] = "../host";
+    const resolved_config unsafe_alias_config = resolve_config(unsafe_alias, defaults);
+    CHECK(unsafe_alias_config.instance_label.empty());
+    CHECK(has_diagnostic(unsafe_alias_config, "instance_name"));
+}
+
+TEST_CASE("the only discovery mode is explicit and invalid modes are diagnosed") {
+    fake_source supported;
+    supported.file_strings["discovery_mode"] = "broadcast_and_loopback";
+    const resolved_config supported_config = resolve_config(supported, make_defaults());
+    CHECK(supported_config.enable_lan);
+    CHECK(supported_config.diagnostics.empty());
+
+    fake_source unsupported;
+    unsupported.file_strings["discovery_mode"] = "broadcast_only";
+    const resolved_config unsupported_config = resolve_config(unsupported, make_defaults());
+    REQUIRE(unsupported_config.diagnostics.size() == 1);
+    CHECK(unsupported_config.diagnostics[0].field == "discovery_mode");
+    CHECK(unsupported_config.diagnostics[0].reason == "unrecognized value");
+
+    fake_source wrong_type;
+    wrong_type.file_flags["discovery_mode"] = true;
+    CHECK(has_diagnostic(resolve_config(wrong_type, make_defaults()), "wrong type"));
 }
 
 TEST_CASE("an invalid environment label falls through to the file label") {
@@ -466,10 +500,14 @@ TEST_CASE("options we cannot honour are reported rather than silently ignored") 
     fake_source ids;
     ids.file_strings["epicid"] = "00112233445566778899aabbccddeeff";
     ids.file_strings["productuserid"] = "ffeeddccbbaa99887766554433221100";
+    ids.file_strings["product_user_id"] = "local_host_001";
+    ids.file_strings["log_path"] = "logs/host.jsonl";
     const resolved_config id_config = resolve_config(ids, make_defaults());
-    REQUIRE(id_config.diagnostics.size() == 2);
+    REQUIRE(id_config.diagnostics.size() == 4);
     CHECK(id_config.diagnostics[0].field == "epicid");
     CHECK(id_config.diagnostics[1].field == "productuserid");
+    CHECK(id_config.diagnostics[2].field == "product_user_id");
+    CHECK(id_config.diagnostics[3].field == "log_path");
 
     fake_source overlay;
     overlay.file_flags["enable_overlay"] = true;

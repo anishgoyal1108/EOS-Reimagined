@@ -82,6 +82,16 @@ public:
     EOS_EResult clear_packet_queue(const EOS_P2P_ClearPacketQueueOptions* options);
     void clear_packet_queue();
 
+    // Internal safety ceilings remain finite even when the EOS-visible byte setting is the
+    // documented 0/unlimited value. These accessors make the hardening policy testable without
+    // exposing mutable implementation state.
+    static u64 internal_queue_byte_capacity();
+    static std::size_t internal_queue_packet_capacity();
+    static std::size_t pending_connection_event_capacity();
+    static std::size_t pending_overflow_event_capacity();
+    static std::size_t notification_attempt_capacity_per_frame();
+    std::size_t last_notification_attempt_count() const;
+
     // True when `user` is the configured local user. The flat layer validates the LocalUserId of
     // every notification registration through this.
     bool is_local_user(EOS_ProductUserId user) const;
@@ -160,12 +170,25 @@ private:
         std::string socket;
     };
 
+    // Notification ids are fetched once per type at the start of a frame. Without this snapshot,
+    // every retained event rescans the full registration table before the fan-out cap can help.
+    struct notification_batch {
+        std::vector<EOS_NotificationId> requests;
+        std::vector<EOS_NotificationId> established;
+        std::vector<EOS_NotificationId> interrupted;
+        std::vector<EOS_NotificationId> closed;
+        std::vector<EOS_NotificationId> queue_full;
+    };
+
     // Frame one P2P message and get it to `peer`. A packet the game does not need to arrive goes by
     // datagram; everything else -- and anything the datagram path cannot carry yet -- goes over the
     // reliable mesh. Control messages are always reliable: a connection request that is allowed to
     // vanish is a connection that never opens.
     void send_p2p(message_type type, const std::string& peer, const std::string& socket, u8 channel,
                   const std::vector<u8>& data, bool reliable);
+    // EOS permits at most EOS_P2P_MAX_CONNECTIONS socket ids per remote user. The router also has
+    // a finite authenticated-peer cap, so enforcing both bounds the whole connection map.
+    bool can_create_connection(const std::string& peer) const;
     // Push out everything we held back while the connection was being agreed.
     void flush_delayed(const connection_key& key, connection& entry);
     // Throw away what we are holding to send. An empty peer or socket means every one of them.
@@ -173,8 +196,10 @@ private:
     void remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* socket_filter);
     void queue_event(pending_event::kind type, const std::string& peer, const std::string& socket,
                      EOS_EConnectionClosedReason reason);
-    void fire_connection_notifications();
-    void fire_queue_full_notifications();
+    void fire_connection_notifications(const notification_batch& batch, std::size_t& attempts);
+    void fire_queue_full_notifications(const std::vector<EOS_NotificationId>& ids,
+                                       std::size_t& attempts);
+    void remember_overflow(u8 channel, u32 packet_size, u64 queue_size, u64 queue_max);
     // Bytes the incoming queue is holding, and what the delayed-delivery queues are holding for
     // peers that have not agreed yet -- which is the only outgoing queue we own.
     u64 incoming_queued_bytes() const;
@@ -201,6 +226,7 @@ private:
     u16 additional_ports_;
     u64 incoming_queue_max_bytes_;
     u64 outgoing_queue_max_bytes_;
+    std::size_t last_notification_attempts_;
     bool registered_;
 };
 

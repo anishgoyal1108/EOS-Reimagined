@@ -8,6 +8,28 @@
 
 namespace eosr {
 
+namespace {
+
+#if defined(EOSR_BUILD_ID)
+const char* const emulator_build = EOSR_BUILD_ID;
+#else
+const char* const emulator_build = "eosr (unknown build)";
+#endif
+
+#if defined(EOSR_BUILD_CONFIG)
+const char* const build_configuration = EOSR_BUILD_CONFIG;
+#else
+const char* const build_configuration = "unknown";
+#endif
+
+#if defined(EOSR_BUILD_COMPILER)
+const char* const build_compiler = EOSR_BUILD_COMPILER;
+#else
+const char* const build_compiler = "unknown";
+#endif
+
+} // namespace
+
 sdk_platform::sdk_platform()
     : connect_(settings_, cb_manager_, network_),
       auth_(settings_, cb_manager_),
@@ -24,7 +46,8 @@ sdk_platform::sdk_platform()
       // only state an emulator running beside it could be in.
       application_status_(EOS_EApplicationStatus::EOS_AS_Foreground),
       network_status_(EOS_ENetworkStatus::EOS_NS_Online),
-      created_(false) {
+      created_(false),
+      tick_depth_(0) {
     for (int i = 0; i < if_count; i++) {
         interfaces_[i].id = static_cast<interface_id>(i);
     }
@@ -118,7 +141,13 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
     friends_.emu_init();
     userinfo_.emu_init();
     created_ = true;
-    log_info("platform created for product '" + settings_.product_id() + "'");
+    log_info(std::string("EOS-Reimagined startup: build=") + emulator_build +
+             " configuration=" + build_configuration + " compiler=" + build_compiler +
+             " pid=" + std::to_string(platform::process_id()) +
+             " product_id=" + settings_.product_id() +
+             " product_user_id=" + settings_.product_user_id() +
+             " discovery_port=" + std::to_string(network_.discovery_port()) +
+             " tcp_mesh_port=" + std::to_string(network_.mesh_port()));
     return true;
 }
 
@@ -129,16 +158,16 @@ void sdk_platform::release() {
     // Unregister the interfaces before clearing the engine, then discard any queued callbacks
     // and registrations so a platform created after this one never inherits stale async state
     // or fires through a destroyed owner.
-    connect_.emu_deinit();
-    auth_.emu_deinit();
-    p2p_.emu_deinit();
-    sessions_.emu_deinit();
-    presence_.emu_deinit();
-    lobby_.emu_deinit();
-    ui_.emu_deinit();
-    integrated_platform_.emu_deinit();
-    friends_.emu_deinit();
     userinfo_.emu_deinit();
+    friends_.emu_deinit();
+    integrated_platform_.emu_deinit();
+    ui_.emu_deinit();
+    lobby_.emu_deinit();
+    presence_.emu_deinit();
+    sessions_.emu_deinit();
+    p2p_.emu_deinit();
+    auth_.emu_deinit();
+    connect_.emu_deinit();
     network_.stop();
     cb_manager_.clear();
     platform::net_shutdown();
@@ -147,14 +176,23 @@ void sdk_platform::release() {
 }
 
 void sdk_platform::tick() {
-    if (!created_) {
+    if (!created_ || tick_depth_ != 0) {
         return;
     }
-    // Drain inbound peer traffic first so a message that arrived this frame can enqueue its
-    // callback, then run housekeeping frames and deliver every matured game callback. The
-    // precise frame/network interleave is revisited when the RX path lands.
-    network_.cb_run_frame();
-    cb_manager_.tick();
+    ++tick_depth_;
+    try {
+        // Drain inbound peer traffic first so a message that arrived this frame can enqueue its
+        // callback, then run housekeeping frames and deliver every matured game callback. The
+        // precise frame/network interleave is revisited when the RX path lands.
+        network_.cb_run_frame();
+        cb_manager_.tick();
+        --tick_depth_;
+    } catch (...) {
+        // A game delegate is external code and may unwind through EOS_Platform_Tick. Keep the
+        // recursion guard usable so the next real Tick can deliver work queued by that delegate.
+        --tick_depth_;
+        throw;
+    }
 }
 
 EOS_EResult sdk_platform::set_application_status(EOS_EApplicationStatus status) {

@@ -12,15 +12,14 @@
 
 namespace {
 
-eosr::sdk_ui* checked_ui(EOS_HUI handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HUI>(platform->interface_handle(eosr::if_ui))) {
-        return 0;
-    }
-    return &platform->ui();
+eosr::sdk_ui* resolve_ui(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->ui() : 0;
+}
+
+typedef eosr::interface_lease<eosr::sdk_ui> locked_ui;
+
+locked_ui checked_ui(EOS_HUI handle) {
+    return locked_ui(handle, eosr::if_ui, resolve_ui);
 }
 
 const char* notification_location_name(EOS_UI_ENotificationLocation location) {
@@ -41,7 +40,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_ShowFriends(EOS_HUI Handle, const EOS_UI_ShowFrien
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_ShowFriends",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->show_friends(Options, ClientData, CompletionDelegate);
     }
@@ -53,7 +52,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_HideFriends(EOS_HUI Handle, const EOS_UI_HideFrien
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_HideFriends",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->hide_friends(Options, ClientData, CompletionDelegate);
     }
@@ -64,7 +63,7 @@ EOS_DECLARE_FUNC(EOS_Bool) EOS_UI_GetFriendsVisible(EOS_HUI Handle,
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_GetFriendsVisible",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     return eosr::traced_bool(
         eosr_trace, (ui != 0) ? ui->friends_visible(Options) : EOS_FALSE);
 }
@@ -75,7 +74,7 @@ EOS_DECLARE_FUNC(EOS_Bool) EOS_UI_GetFriendsExclusiveInput(
                                  "EOS_UI_GetFriendsExclusiveInput",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     return eosr::traced_bool(
         eosr_trace, (ui != 0) ? ui->friends_exclusive_input(Options) : EOS_FALSE);
 }
@@ -87,7 +86,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_UI_AddNotifyDisplaySettingsUpdated(
                                  "EOS_UI_AddNotifyDisplaySettingsUpdated",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_NotificationId result =
         (ui != 0)
             ? ui->add_notify_display_settings_updated(Options, ClientData, NotificationFn)
@@ -100,7 +99,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_RemoveNotifyDisplaySettingsUpdated(EOS_HUI Handle,
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_UI_RemoveNotifyDisplaySettingsUpdated", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->remove_notify(Id);
     }
@@ -111,7 +110,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_SetToggleFriendsKey(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_SetToggleFriendsKey",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->set_toggle_friends_key(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -123,7 +122,7 @@ EOS_DECLARE_FUNC(EOS_UI_EKeyCombination) EOS_UI_GetToggleFriendsKey(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_GetToggleFriendsKey",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_UI_EKeyCombination result =
         (ui != 0) ? ui->toggle_friends_key(Options)
                   : EOS_UI_EKeyCombination::EOS_UIK_None;
@@ -147,7 +146,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_SetToggleFriendsButton(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_SetToggleFriendsButton",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->set_toggle_friends_button(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -159,7 +158,7 @@ EOS_DECLARE_FUNC(EOS_UI_EInputStateButtonFlags) EOS_UI_GetToggleFriendsButton(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_GetToggleFriendsButton",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_UI_EInputStateButtonFlags result =
         (ui != 0) ? ui->toggle_friends_button(Options)
                   : EOS_UI_EInputStateButtonFlags::EOS_UISBF_None;
@@ -182,7 +181,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_SetDisplayPreference(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_SetDisplayPreference",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->set_display_preference(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -194,7 +193,7 @@ EOS_DECLARE_FUNC(EOS_UI_ENotificationLocation) EOS_UI_GetNotificationLocationPre
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_UI_GetNotificationLocationPreference", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_UI_ENotificationLocation result =
         (ui != 0) ? ui->notification_location()
                   : EOS_UI_ENotificationLocation::EOS_UNL_BottomRight;
@@ -206,7 +205,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_AcknowledgeEventId(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_AcknowledgeEventId",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->acknowledge_event_id(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -218,7 +217,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_ReportInputState(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_ReportInputState",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->report_input_state(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -230,7 +229,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_PrePresent(EOS_HUI Handle,
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_PrePresent",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->pre_present(Options) : EOS_EResult::EOS_InvalidParameters;
     return eosr::traced_result(eosr_trace, result);
@@ -242,7 +241,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_ShowBlockPlayer(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_ShowBlockPlayer",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->show_block_player(Options, ClientData, CompletionDelegate);
     }
@@ -254,7 +253,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_ShowReportPlayer(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_ShowReportPlayer",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->show_report_player(Options, ClientData, CompletionDelegate);
     }
@@ -265,7 +264,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_PauseSocialOverlay(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_PauseSocialOverlay",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->pause_social_overlay(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -277,7 +276,7 @@ EOS_DECLARE_FUNC(EOS_Bool) EOS_UI_IsSocialOverlayPaused(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_IsSocialOverlayPaused",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     return eosr::traced_bool(
         eosr_trace, (ui != 0) ? ui->social_overlay_paused(Options) : EOS_FALSE);
 }
@@ -288,7 +287,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_UI_AddNotifyMemoryMonitor(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_AddNotifyMemoryMonitor",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_NotificationId result =
         (ui != 0) ? ui->add_notify_memory_monitor(Options, ClientData, NotificationFn)
                   : EOS_INVALID_NOTIFICATIONID;
@@ -299,7 +298,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_RemoveNotifyMemoryMonitor(EOS_HUI Handle, EOS_Noti
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_UI_RemoveNotifyMemoryMonitor", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->remove_notify(Id);
     }
@@ -311,7 +310,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_ShowNativeProfile(
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_UI_ShowNativeProfile",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->show_native_profile(Options, ClientData, CompletionDelegate);
     }
@@ -323,7 +322,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_UI_ConfigureOnScreenKeyboard(
                                  "EOS_UI_ConfigureOnScreenKeyboard",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_EResult result =
         (ui != 0) ? ui->configure_on_screen_keyboard(Options)
                   : EOS_EResult::EOS_InvalidParameters;
@@ -336,7 +335,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_UI_AddNotifyOnScreenKeyboardRequested(
     eosr::trace_scope eosr_trace(
         eosr::global_tracer(), "EOS_UI_AddNotifyOnScreenKeyboardRequested",
         Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     const EOS_NotificationId result =
         (ui != 0)
             ? ui->add_notify_on_screen_keyboard_requested(Options, ClientData, NotificationFn)
@@ -349,7 +348,7 @@ EOS_DECLARE_FUNC(void) EOS_UI_RemoveNotifyOnScreenKeyboardRequested(EOS_HUI Hand
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_UI_RemoveNotifyOnScreenKeyboardRequested", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_ui* ui = checked_ui(Handle);
+    locked_ui ui = checked_ui(Handle);
     if (ui != 0) {
         ui->remove_notify(Id);
     }

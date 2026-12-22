@@ -126,6 +126,8 @@ TEST_CASE("manual mode creates the run directory and its owned files") {
     const std::string runtime = slurp(dir + "/runtime.json");
     CHECK(runtime.find("\"schema_version\":1") != std::string::npos);
     CHECK(runtime.find("\"run_id\":\"" + t.run_id() + "\"") != std::string::npos);
+    CHECK(runtime.find("\"build_configuration\":") != std::string::npos);
+    CHECK(runtime.find("\"compiler\":") != std::string::npos);
     CHECK(runtime.find("\"trace_level\":\"lifecycle\"") != std::string::npos);
     CHECK(runtime.find("\"instance_label\":\"alice\"") != std::string::npos);
     CHECK(runtime.find("\"discovery_ports\":[55789,55798]") != std::string::npos);

@@ -32,7 +32,13 @@ extern std::string g_library_path;
 namespace {
 
 int g_log_count = 0;
-void EOS_CALL on_log(const EOS_LogMessage*) { g_log_count++; }
+std::vector<std::string> g_log_messages;
+void EOS_CALL on_log(const EOS_LogMessage* message) {
+    g_log_count++;
+    if (message != 0 && message->Message != 0) {
+        g_log_messages.push_back(message->Message);
+    }
+}
 
 // Connect login/status captures for the real-library exercise.
 bool g_conn_login_fired = false;
@@ -288,6 +294,7 @@ TEST_CASE("the built SDK library drives the whole bootstrap sequence") {
           == EOS_EResult::EOS_Success);
     CHECK(fn_set_callback(on_log) == EOS_EResult::EOS_Success);
     g_log_count = 0;
+    g_log_messages.clear();
 
     // A null options pointer yields a null platform.
     CHECK((fn_create(0) == nullptr));
@@ -303,6 +310,23 @@ TEST_CASE("the built SDK library drives the whole bootstrap sequence") {
     EOS_HPlatform platform = fn_create(&popts);
     REQUIRE((platform != nullptr));
     CHECK(g_log_count > 0); // create emitted at least one log message
+
+    std::string startup_banner;
+    for (std::size_t i = 0; i < g_log_messages.size(); i++) {
+        if (g_log_messages[i].find("EOS-Reimagined startup:") != std::string::npos) {
+            startup_banner = g_log_messages[i];
+            break;
+        }
+    }
+    REQUIRE_FALSE(startup_banner.empty());
+    CHECK(startup_banner.find("build=eosr ") != std::string::npos);
+    CHECK(startup_banner.find(" configuration=") != std::string::npos);
+    CHECK(startup_banner.find(" compiler=") != std::string::npos);
+    CHECK(startup_banner.find(" pid=") != std::string::npos);
+    CHECK(startup_banner.find(" product_id=prod-abc") != std::string::npos);
+    CHECK(startup_banner.find(" product_user_id=") != std::string::npos);
+    CHECK(startup_banner.find(" discovery_port=") != std::string::npos);
+    CHECK(startup_banner.find(" tcp_mesh_port=") != std::string::npos);
 
     // Every interface getter is exported, returns non-null, and is distinct.
     std::vector<void*> handles;
@@ -743,6 +767,9 @@ TEST_CASE("the built SDK library exposes the common id and result helpers") {
     RESOLVE(fn_puid_from_string, EOS_ProductUserId_FromString);
     RESOLVE(fn_puid_to_string, EOS_ProductUserId_ToString);
     RESOLVE(fn_puid_is_valid, EOS_ProductUserId_IsValid);
+    RESOLVE(fn_eaid_from_string, EOS_EpicAccountId_FromString);
+    RESOLVE(fn_eaid_to_string, EOS_EpicAccountId_ToString);
+    RESOLVE(fn_eaid_is_valid, EOS_EpicAccountId_IsValid);
 
     CHECK(std::string(fn_result_to_string(EOS_EResult::EOS_Success)) == "EOS_Success");
     CHECK(std::string(fn_result_to_string(EOS_EResult::EOS_NotConfigured)) == "EOS_NotConfigured");
@@ -761,6 +788,27 @@ TEST_CASE("the built SDK library exposes the common id and result helpers") {
     // Interning is stable: the same string resolves to the same handle.
     CHECK((fn_puid_from_string(id) == puid));
 
+    // The genuine SDK canonicalizes a null input to the same valid empty-id handle as "".  This
+    // is observable in shipped games: RoR2 uses that sentinel for its empty lobby-list slot.
+    EOS_ProductUserId null_puid = fn_puid_from_string(0);
+    REQUIRE((null_puid != nullptr));
+    CHECK((null_puid == fn_puid_from_string("")));
+    CHECK(fn_puid_is_valid(null_puid) == EOS_TRUE);
+    length = static_cast<int32_t>(sizeof(buffer));
+    CHECK(fn_puid_to_string(null_puid, buffer, &length) == EOS_EResult::EOS_Success);
+    CHECK(std::string(buffer).empty());
+    CHECK(length == 1);
+
+    // The genuine SDK applies the same sentinel contract to Epic account IDs.
+    EOS_EpicAccountId null_eaid = fn_eaid_from_string(0);
+    REQUIRE((null_eaid != nullptr));
+    CHECK((null_eaid == fn_eaid_from_string("")));
+    CHECK(fn_eaid_is_valid(null_eaid) == EOS_TRUE);
+    length = static_cast<int32_t>(sizeof(buffer));
+    CHECK(fn_eaid_to_string(null_eaid, buffer, &length) == EOS_EResult::EOS_Success);
+    CHECK(std::string(buffer).empty());
+    CHECK(length == 1);
+
     // FromString performs no format validation, as required by the EOS contract.
     EOS_ProductUserId null_id = fn_puid_from_string("00000000000000000000000000000000");
     CHECK(fn_puid_is_valid(null_id) == EOS_TRUE);
@@ -772,6 +820,12 @@ TEST_CASE("the built SDK library exposes the common id and result helpers") {
     length = static_cast<int32_t>(sizeof(buffer));
     CHECK(fn_puid_to_string(serialized, buffer, &length) == EOS_EResult::EOS_Success);
     CHECK(std::string(buffer) == serialized_id);
+
+    // Format remains permissive, but a caller cannot grow the process-wide registry without bound.
+    const std::string maximum_id(128, 'x');
+    const std::string overlong_id(129, 'x');
+    CHECK((fn_puid_from_string(maximum_id.c_str()) != nullptr));
+    CHECK((fn_puid_from_string(overlong_id.c_str()) == nullptr));
 
     // A too-small buffer is rejected and reports the required size.
     int32_t small = 4;

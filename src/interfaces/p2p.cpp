@@ -37,6 +37,27 @@ const u16 default_additional_ports = 99;
 // wire channel outside this range is malformed and must not be narrowed into it.
 const i32 max_channel = 255;
 
+// An EOS queue size of zero is intentionally reported back as unlimited, but no process-owned
+// queue may actually retain unbounded memory. Four MiB accommodates thousands of maximum-size EOS
+// packets, while the packet ceiling closes the zero-byte/tiny-packet bypass. Event records are
+// independently bounded because dropped traffic must not merely move the growth into overflows_.
+const u64 hard_queue_bytes = 4u * 1024u * 1024u;
+const std::size_t hard_queue_packets = 4096;
+const std::size_t hard_pending_connection_events = 4096;
+const std::size_t hard_pending_overflow_events = 4096;
+const std::size_t hard_notification_attempts_per_frame = 4096;
+
+u64 effective_queue_bytes(u64 configured) {
+    if (configured == EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED || configured > hard_queue_bytes) {
+        return hard_queue_bytes;
+    }
+    return configured;
+}
+
+bool exceeds_byte_limit(u64 held, u64 arriving, u64 limit) {
+    return held > limit || arriving > limit - held;
+}
+
 // Bounded string length, since the socket name is a fixed-size buffer that a hostile peer or a
 // careless caller may leave unterminated. We avoid strnlen, which is not standard C++11.
 std::size_t bounded_length(const char* text, std::size_t max_length) {
@@ -133,6 +154,7 @@ sdk_p2p::sdk_p2p(sdk_settings& settings, callback_manager& callbacks, message_ro
       additional_ports_(default_additional_ports),
       incoming_queue_max_bytes_(EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED),
       outgoing_queue_max_bytes_(EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED),
+      last_notification_attempts_(0),
       registered_(false) {
 }
 
@@ -177,7 +199,50 @@ void sdk_p2p::emu_deinit() {
 }
 
 bool sdk_p2p::is_local_user(EOS_ProductUserId user) const {
-    return user != 0 && user->id_str == settings_.product_user_id();
+    return id_registry::instance().owns_product_user_id(user) &&
+           user->id_str == settings_.product_user_id();
+}
+
+u64 sdk_p2p::internal_queue_byte_capacity() {
+    return hard_queue_bytes;
+}
+
+std::size_t sdk_p2p::internal_queue_packet_capacity() {
+    return hard_queue_packets;
+}
+
+std::size_t sdk_p2p::pending_connection_event_capacity() {
+    return hard_pending_connection_events;
+}
+
+std::size_t sdk_p2p::pending_overflow_event_capacity() {
+    return hard_pending_overflow_events;
+}
+
+std::size_t sdk_p2p::notification_attempt_capacity_per_frame() {
+    return hard_notification_attempts_per_frame;
+}
+
+std::size_t sdk_p2p::last_notification_attempt_count() const {
+    return last_notification_attempts_;
+}
+
+bool sdk_p2p::can_create_connection(const std::string& peer) const {
+    // The router authenticates/stamps source ids and admits at most peer_capacity() live peers.
+    // Keep a second aggregate guard here so this class stays bounded even when exercised directly.
+    const std::size_t per_peer = static_cast<std::size_t>(EOS_P2P_MAX_CONNECTIONS);
+    if (connections_.size() >= message_router::peer_capacity() * per_peer) {
+        return false;
+    }
+
+    std::size_t peer_connections = 0;
+    std::map<connection_key, connection>::const_iterator it = connections_.begin();
+    for (; it != connections_.end(); ++it) {
+        if (it->first.peer == peer && ++peer_connections >= per_peer) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void sdk_p2p::remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* socket_filter) {
@@ -191,6 +256,11 @@ void sdk_p2p::remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* soc
 
 void sdk_p2p::queue_event(pending_event::kind type, const std::string& peer,
                           const std::string& socket, EOS_EConnectionClosedReason reason) {
+    // Drop newest deterministically. Retaining a notification about every hostile connect/close
+    // cycle would otherwise leave the connection map bounded while moving the leak here.
+    if (pending_events_.size() >= hard_pending_connection_events) {
+        return;
+    }
     pending_event event;
     event.type = type;
     event.peer = peer;
@@ -258,7 +328,8 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
         (options->DataLengthBytes > 0 && options->Data == 0)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!is_local_user(options->LocalUserId) || options->RemoteUserId == 0) {
+    if (!is_local_user(options->LocalUserId) ||
+        !id_registry::instance().owns_product_user_id(options->RemoteUserId)) {
         return EOS_EResult::EOS_InvalidUser;
     }
     if (options->DataLengthBytes > EOS_P2P_MAX_PACKET_SIZE) {
@@ -274,10 +345,35 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
         (options->ApiVersion >= sendpacket_with_disable_auto_accept) &&
         (options->bDisableAutoAcceptConnection == EOS_TRUE);
 
+    // This result is defined by connection state, not queue pressure. Keep it ahead of delayed
+    // admission so a full queue cannot turn an explicit no-auto-accept request into LimitExceeded.
+    if (it == connections_.end() && disable_auto_accept) {
+        return EOS_EResult::EOS_NoConnection;
+    }
+
+    std::vector<u8> data;
+    if (options->DataLengthBytes != 0) {
+        const u8* begin = static_cast<const u8*>(options->Data);
+        data.assign(begin, begin + options->DataLengthBytes);
+    }
+    const bool reliable = packet_must_arrive(options);
+    const bool will_wait = it == connections_.end() || it->second.state != connection_open;
+
+    // Admission is transactional: a rejected delayed packet must not create a connection or send
+    // its request first. The configured value remains EOS-visible, while the effective value is
+    // always finite and the packet count handles empty payloads.
+    if (will_wait && options->bAllowDelayedDelivery == EOS_TRUE) {
+        const u64 held = outgoing_queued_bytes();
+        const u64 limit = effective_queue_bytes(outgoing_queue_max_bytes_);
+        if (exceeds_byte_limit(held, static_cast<u64>(data.size()), limit) ||
+            outgoing_queued_packets() >= hard_queue_packets) {
+            return EOS_EResult::EOS_LimitExceeded;
+        }
+    }
+
     if (it == connections_.end()) {
-        if (disable_auto_accept) {
-            // The caller declined auto-accept and there is no connection, so the data is dropped.
-            return EOS_EResult::EOS_NoConnection;
+        if (!can_create_connection(key.peer)) {
+            return EOS_EResult::EOS_LimitExceeded;
         }
         // Auto-accept opens the connection from our side and asks the peer to agree.
         connection entry;
@@ -287,27 +383,13 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
                  true);
     }
 
-    std::vector<u8> data(static_cast<const u8*>(options->Data),
-                         static_cast<const u8*>(options->Data) + options->DataLengthBytes);
-    const bool reliable = packet_must_arrive(options);
-
     if (it->second.state != connection_open) {
         // The peer has not agreed yet. Delayed delivery means holding the packet until it does;
         // without it the packet is dropped, which is what the API promises.
         if (options->bAllowDelayedDelivery != EOS_TRUE) {
             return EOS_EResult::EOS_Success;
         }
-        // What we hold for a peer that has not agreed is the outgoing queue, and the game's limit
-        // applies to it. A packet we have no room for is not sent -- and saying otherwise would be
-        // worse than dropping it, because EOS_Success means we accepted the packet for sending, so
-        // a game may throw away its own copy of one we never had room for.
-        const u64 held = outgoing_queued_bytes();
-        if (
-            outgoing_queue_max_bytes_ != EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED &&
-            held + static_cast<u64>(data.size()) > outgoing_queue_max_bytes_
-        ) {
-            return EOS_EResult::EOS_LimitExceeded;
-        }
+        // Capacity was admitted above before any connection or network side effect.
         delayed_packet waiting;
         waiting.data = data;
         waiting.channel = options->Channel;
@@ -420,7 +502,8 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
         !socket_id_is_valid(options->SocketId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!is_local_user(options->LocalUserId) || options->RemoteUserId == 0) {
+    if (!is_local_user(options->LocalUserId) ||
+        !id_registry::instance().owns_product_user_id(options->RemoteUserId)) {
         return EOS_EResult::EOS_InvalidUser;
     }
 
@@ -447,6 +530,9 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
 
     // Nobody has asked us, so this is us opening the connection. We wait for the peer to agree.
     if (it == connections_.end()) {
+        if (!can_create_connection(key.peer)) {
+            return EOS_EResult::EOS_LimitExceeded;
+        }
         connection entry;
         entry.state = connection_pending;
         connections_.insert(std::make_pair(key, entry));
@@ -465,7 +551,8 @@ EOS_EResult sdk_p2p::close_connection(const EOS_P2P_CloseConnectionOptions* opti
     if (options->SocketId != 0 && !socket_id_is_valid(options->SocketId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!is_local_user(options->LocalUserId) || options->RemoteUserId == 0) {
+    if (!is_local_user(options->LocalUserId) ||
+        !id_registry::instance().owns_product_user_id(options->RemoteUserId)) {
         return EOS_EResult::EOS_InvalidUser;
     }
 
@@ -612,9 +699,6 @@ void sdk_p2p::query_nat_type(const EOS_P2P_QueryNATTypeOptions* options, void* c
     }
     const bool valid = options != 0 &&
                        version_is_supported(options->ApiVersion, EOS_P2P_QUERYNATTYPE_API_LATEST);
-    if (valid) {
-        nat_queried_ = true;
-    }
 
     std::unique_ptr<frame_result> result(new frame_result());
     EOS_P2P_OnQueryNATTypeCompleteInfo* info = static_cast<EOS_P2P_OnQueryNATTypeCompleteInfo*>(
@@ -625,7 +709,13 @@ void sdk_p2p::query_nat_type(const EOS_P2P_QueryNATTypeOptions* options, void* c
     // A LAN peer is always directly reachable, so the query always resolves to an open NAT.
     info->NATType = valid ? EOS_ENATType::EOS_NAT_Open : EOS_ENATType::EOS_NAT_Unknown;
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
+    if (valid) {
+        // A rejected completion cannot establish a cached query result the game never received.
+        nat_queried_ = true;
+    }
 }
 
 EOS_EResult sdk_p2p::get_nat_type(EOS_ENATType* out_nat_type) const {
@@ -740,6 +830,16 @@ EOS_EResult sdk_p2p::clear_packet_queue(const EOS_P2P_ClearPacketQueueOptions* o
     if (!is_local_user(options->LocalUserId)) {
         return EOS_EResult::EOS_InvalidUser;
     }
+    if (options->RemoteUserId != 0 &&
+        !id_registry::instance().owns_product_user_id(options->RemoteUserId)) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    // Null means every socket by contract. A non-null malformed id must not be normalized to an
+    // empty string, because empty is our internal wildcard and would clear substantially more than
+    // the caller named.
+    if (options->SocketId != 0 && !socket_id_is_valid(options->SocketId)) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
     // Both queues go. The packets we are holding for the game to receive, and the ones we are
     // holding to send once a peer agrees -- a game that clears its queues and then watches an
     // obsolete packet go out anyway has not cleared the thing it was worried about.
@@ -758,51 +858,65 @@ void sdk_p2p::clear_packet_queue() {
     receive_queue_.clear();
 }
 
-void sdk_p2p::fire_connection_notifications() {
+void sdk_p2p::fire_connection_notifications(const notification_batch& batch,
+                                             std::size_t& attempts) {
     std::vector<pending_event> events;
     events.swap(pending_events_);
     for (std::size_t i = 0; i < events.size(); i++) {
         const pending_event& event = events[i];
+        const std::vector<EOS_NotificationId>* ids = &batch.requests;
+        if (event.type == pending_event::established) {
+            ids = &batch.established;
+        } else if (event.type == pending_event::interrupted) {
+            ids = &batch.interrupted;
+        } else if (event.type == pending_event::closed) {
+            ids = &batch.closed;
+        }
+        if (ids->empty()) {
+            continue;
+        }
+        if (attempts >= hard_notification_attempts_per_frame) {
+            break; // this event and every newer one are dropped deterministically
+        }
+
         EOS_ProductUserId local =
             id_registry::instance().get_product_user_id(settings_.product_user_id());
         EOS_ProductUserId remote = id_registry::instance().get_product_user_id(event.peer);
         EOS_P2P_SocketId socket;
         write_socket_id(&socket, event.socket);
 
-        callback_type_id type = cb_connection_request;
-        if (event.type == pending_event::established) {
-            type = cb_connection_established;
-        } else if (event.type == pending_event::interrupted) {
-            type = cb_connection_interrupted;
-        } else if (event.type == pending_event::closed) {
-            type = cb_connection_closed;
-        }
-
-        // Re-look-up each notification by id before firing: a fired callback may remove another.
-        std::vector<EOS_NotificationId> ids = callbacks_.notification_ids(this, type);
-        for (std::size_t n = 0; n < ids.size(); n++) {
-            frame_result* note = callbacks_.find_notification(this, ids[n]);
-            if (note == 0) {
-                continue;
-            }
-            std::map<EOS_NotificationId, notify_filter>::iterator filter = notify_filters_.find(ids[n]);
+        // Each event owns a clone of the persistent registration and a copy of its SocketId, so
+        // delivery can occur after this frame returns and RemoveNotify can be quiescent. Counting
+        // happens before filtering/cloning so mismatched filters and retiring registrations cannot
+        // turn into unbounded work.
+        for (std::size_t n = 0;
+             n < ids->size() && attempts < hard_notification_attempts_per_frame; n++) {
+            ++attempts;
+            std::map<EOS_NotificationId, notify_filter>::iterator filter =
+                notify_filters_.find((*ids)[n]);
             if (filter != notify_filters_.end() && !filter->second.socket.empty() &&
                 filter->second.socket != event.socket) {
                 continue; // this listener only wants a different socket
             }
+            std::unique_ptr<frame_result> note =
+                callbacks_.clone_notification(this, (*ids)[n]);
+            if (!note) {
+                continue;
+            }
+            EOS_P2P_SocketId* event_socket = new EOS_P2P_SocketId(socket);
 
             if (event.type == pending_event::request) {
                 EOS_P2P_OnIncomingConnectionRequestInfo* info =
                     note->get_callback<EOS_P2P_OnIncomingConnectionRequestInfo>();
                 info->LocalUserId = local;
                 info->RemoteUserId = remote;
-                info->SocketId = &socket;
+                info->SocketId = event_socket;
             } else if (event.type == pending_event::established) {
                 EOS_P2P_OnPeerConnectionEstablishedInfo* info =
                     note->get_callback<EOS_P2P_OnPeerConnectionEstablishedInfo>();
                 info->LocalUserId = local;
                 info->RemoteUserId = remote;
-                info->SocketId = &socket;
+                info->SocketId = event_socket;
                 info->ConnectionType = EOS_EConnectionEstablishedType::EOS_CET_NewConnection;
                 info->NetworkType = EOS_ENetworkConnectionType::EOS_NCT_DirectConnection;
             } else if (event.type == pending_event::interrupted) {
@@ -810,35 +924,40 @@ void sdk_p2p::fire_connection_notifications() {
                     note->get_callback<EOS_P2P_OnPeerConnectionInterruptedInfo>();
                 info->LocalUserId = local;
                 info->RemoteUserId = remote;
-                info->SocketId = &socket;
+                info->SocketId = event_socket;
             } else {
                 EOS_P2P_OnRemoteConnectionClosedInfo* info =
                     note->get_callback<EOS_P2P_OnRemoteConnectionClosedInfo>();
                 info->LocalUserId = local;
                 info->RemoteUserId = remote;
-                info->SocketId = &socket;
+                info->SocketId = event_socket;
                 info->Reason = event.reason;
             }
-            note->fire();
+            callbacks_.queue_notification(this, (*ids)[n], std::move(note));
         }
     }
 }
 
 // The queue-full notification is not filtered by socket -- it is about the queue, not a connection --
 // so it does not go through fire_connection_notifications.
-void sdk_p2p::fire_queue_full_notifications() {
+void sdk_p2p::fire_queue_full_notifications(const std::vector<EOS_NotificationId>& ids,
+                                            std::size_t& attempts) {
     std::vector<overflow_packet> dropped;
     dropped.swap(overflows_);
+    if (ids.empty()) {
+        return;
+    }
     const EOS_ProductUserId local =
         id_registry::instance().get_product_user_id(settings_.product_user_id());
 
-    for (std::size_t i = 0; i < dropped.size(); i++) {
-        // Re-look-up each notification by id before firing: a fired callback may remove another.
-        const std::vector<EOS_NotificationId> ids =
-            callbacks_.notification_ids(this, cb_packet_queue_full);
-        for (std::size_t n = 0; n < ids.size(); n++) {
-            frame_result* note = callbacks_.find_notification(this, ids[n]);
-            if (note == 0) {
+    for (std::size_t i = 0;
+         i < dropped.size() && attempts < hard_notification_attempts_per_frame; i++) {
+        // Queue a clone so it follows the same owner/notification lease rules as every other event.
+        for (std::size_t n = 0;
+             n < ids.size() && attempts < hard_notification_attempts_per_frame; n++) {
+            ++attempts;
+            std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
+            if (!note) {
                 continue;
             }
             EOS_P2P_OnIncomingPacketQueueFullInfo* info =
@@ -851,18 +970,35 @@ void sdk_p2p::fire_queue_full_notifications() {
             info->OverflowPacketLocalUserId = local;
             info->OverflowPacketChannel = dropped[i].channel;
             info->OverflowPacketSizeBytes = dropped[i].size_bytes;
-            note->fire();
+            callbacks_.queue_notification(this, ids[n], std::move(note));
         }
     }
 }
 
 bool sdk_p2p::cb_run_frame() {
+    notification_batch batch;
+    // At most five registration-table scans occur in a frame, regardless of event count. Skip
+    // whole families that have no retained events.
     if (!pending_events_.empty()) {
-        fire_connection_notifications();
+        batch.requests = callbacks_.notification_ids(this, cb_connection_request);
+        batch.established = callbacks_.notification_ids(this, cb_connection_established);
+        batch.interrupted = callbacks_.notification_ids(this, cb_connection_interrupted);
+        batch.closed = callbacks_.notification_ids(this, cb_connection_closed);
     }
     if (!overflows_.empty()) {
-        fire_queue_full_notifications();
+        batch.queue_full = callbacks_.notification_ids(this, cb_packet_queue_full);
     }
+
+    std::size_t attempts = 0;
+    if (!pending_events_.empty()) {
+        fire_connection_notifications(batch, attempts);
+    }
+    if (!overflows_.empty()) {
+        // Call even after the shared budget is exhausted so the already-retained records are
+        // dropped this frame instead of becoming an attacker-controlled permanent backlog.
+        fire_queue_full_notifications(batch.queue_full, attempts);
+    }
+    last_notification_attempts_ = attempts;
     return false;
 }
 
@@ -870,7 +1006,45 @@ bool sdk_p2p::run_callbacks(frame_result&) {
     return false;
 }
 
-void sdk_p2p::free_callback(frame_result&) {
+void sdk_p2p::free_callback(frame_result& result) {
+    // Persistent registrations keep SocketId null. Each cloned connection event owns its copy and
+    // reaches this hook whether it fires, is removed before delivery, or is rejected while retiring.
+    if (result.type_id() == cb_connection_request) {
+        EOS_P2P_OnIncomingConnectionRequestInfo* info =
+            result.get_callback<EOS_P2P_OnIncomingConnectionRequestInfo>();
+        delete info->SocketId;
+        info->SocketId = 0;
+    } else if (result.type_id() == cb_connection_established) {
+        EOS_P2P_OnPeerConnectionEstablishedInfo* info =
+            result.get_callback<EOS_P2P_OnPeerConnectionEstablishedInfo>();
+        delete info->SocketId;
+        info->SocketId = 0;
+    } else if (result.type_id() == cb_connection_interrupted) {
+        EOS_P2P_OnPeerConnectionInterruptedInfo* info =
+            result.get_callback<EOS_P2P_OnPeerConnectionInterruptedInfo>();
+        delete info->SocketId;
+        info->SocketId = 0;
+    } else if (result.type_id() == cb_connection_closed) {
+        EOS_P2P_OnRemoteConnectionClosedInfo* info =
+            result.get_callback<EOS_P2P_OnRemoteConnectionClosedInfo>();
+        delete info->SocketId;
+        info->SocketId = 0;
+    }
+}
+
+void sdk_p2p::remember_overflow(u8 channel, u32 packet_size, u64 queue_size,
+                                u64 queue_max) {
+    // The packet itself is already dropped. Once the finite event budget is full, later records
+    // are dropped too; otherwise a queue cap could be bypassed by flooding its notification list.
+    if (overflows_.size() >= hard_pending_overflow_events) {
+        return;
+    }
+    overflow_packet dropped;
+    dropped.channel = channel;
+    dropped.size_bytes = packet_size;
+    dropped.queue_size_bytes = queue_size;
+    dropped.queue_max_bytes = queue_max;
+    overflows_.push_back(dropped);
 }
 
 bool sdk_p2p::on_network_message(const net_envelope& message) {
@@ -908,7 +1082,7 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
 
     p2p_data payload;
     byte_reader reader(message.payload.data(), message.payload.size());
-    if (!deserialize(reader, payload)) {
+    if (!deserialize(reader, payload) || !reader.at_end()) {
         return true;
     }
     if (!socket_name_is_valid(payload.socket_name)) {
@@ -932,6 +1106,9 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
         // Data only reaches the game on a connection it agreed to. A peer that sends before we
         // accept is asking to connect, so we surface that instead of handing over its bytes.
         if (it == connections_.end()) {
+            if (!can_create_connection(key.peer)) {
+                return true;
+            }
             connection entry;
             entry.state = connection_requested;
             connections_.insert(std::make_pair(key, entry));
@@ -948,16 +1125,11 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
         // we turn the packet away and tell it which one it lost.
         const u64 held = incoming_queued_bytes();
         const u64 arriving = static_cast<u64>(payload.data.size());
-        if (
-            incoming_queue_max_bytes_ != EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED &&
-            held + arriving > incoming_queue_max_bytes_
-        ) {
-            overflow_packet dropped;
-            dropped.channel = static_cast<u8>(payload.channel);
-            dropped.size_bytes = static_cast<u32>(payload.data.size());
-            dropped.queue_size_bytes = held;
-            dropped.queue_max_bytes = incoming_queue_max_bytes_;
-            overflows_.push_back(dropped);
+        const u64 limit = effective_queue_bytes(incoming_queue_max_bytes_);
+        if (exceeds_byte_limit(held, arriving, limit) ||
+            receive_queue_.size() >= hard_queue_packets) {
+            remember_overflow(static_cast<u8>(payload.channel),
+                              static_cast<u32>(payload.data.size()), held, limit);
             return true;
         }
 
@@ -972,6 +1144,9 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::p2p_connect_request)) {
         if (it == connections_.end()) {
+            if (!can_create_connection(key.peer)) {
+                return true;
+            }
             connection entry;
             entry.state = connection_requested;
             connections_.insert(std::make_pair(key, entry));

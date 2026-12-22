@@ -1546,14 +1546,13 @@ TEST_CASE("an awaited lobby search peer cannot return a lobby owned by somebody 
     planted.search_id = "1";
     lobby_infos result;
     result.lobby_id = std::string(32, '4');
+    result.revision = 1;
     result.owner_id = unrelated_owner;
     result.bucket_id = "Coop";
     result.permission_level =
         static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
     result.max_members = 4;
-    lobby_member claimed_owner;
-    claimed_owner.user_id = unrelated_owner;
-    result.members.push_back(claimed_owner);
+    result.available_slots = 3;
     planted.lobbies.push_back(result);
     byte_writer writer;
     serialize(writer, planted);
@@ -1562,6 +1561,15 @@ TEST_CASE("an awaited lobby search peer cannot return a lobby owned by somebody 
     envelope.source_id = responder_id;
     envelope.game_id = search_settings.product_id();
     envelope.payload = writer.data();
+    lobby.on_network_message(envelope);
+
+    // A malformed response is ignored and retried rather than satisfying the awaited peer. Its
+    // later well-formed empty answer completes the search without surfacing the forged owner.
+    lobby_search_response empty;
+    empty.search_id = "1";
+    byte_writer empty_writer;
+    serialize(empty_writer, empty);
+    envelope.payload = empty_writer.data();
     lobby.on_network_message(envelope);
     callbacks.tick();
 

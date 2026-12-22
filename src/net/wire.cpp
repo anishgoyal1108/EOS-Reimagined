@@ -409,37 +409,49 @@ bool read_attributes(byte_reader& reader, std::vector<session_attribute>& attrs)
     if (!read_list_count(reader, count, max_attributes_in_list)) {
         return false;
     }
-    attrs.clear();
-    attrs.reserve(static_cast<std::size_t>(count));
+    std::vector<session_attribute> decoded;
+    decoded.reserve(static_cast<std::size_t>(count));
     for (u64 i = 0; i < count; i++) {
         session_attribute attribute;
         if (!deserialize(reader, attribute)) {
             return false;
         }
-        attrs.push_back(attribute);
+        decoded.push_back(attribute);
     }
+    attrs.swap(decoded);
     return true;
 }
 
 void write_member(byte_writer& writer, const lobby_member& member) {
     writer.put_string(member.user_id);
+    writer.put_u64(member.revision);
     writer.put_svar(member.platform);
     write_attributes(writer, member.attributes);
 }
 
 bool read_member(byte_reader& reader, lobby_member& member) {
+    lobby_member decoded;
     i64 platform = 0;
-    if (!reader.get_string(member.user_id) || !reader.get_svar(platform)) {
+    if (!reader.get_string(decoded.user_id) || !reader.get_u64(decoded.revision) ||
+        !reader.get_svar(platform) ||
+        platform < std::numeric_limits<i32>::min() ||
+        platform > std::numeric_limits<i32>::max()) {
         return false;
     }
-    member.platform = static_cast<i32>(platform);
-    return read_attributes(reader, member.attributes);
+    decoded.platform = static_cast<i32>(platform);
+    if (!read_attributes(reader, decoded.attributes)) {
+        return false;
+    }
+    member = decoded;
+    return true;
 }
 
 } // namespace
 
 void serialize(byte_writer& writer, const lobby_infos& msg) {
     writer.put_string(msg.lobby_id);
+    writer.put_u64(msg.incarnation);
+    writer.put_u64(msg.revision);
     writer.put_string(msg.owner_id);
     writer.put_string(msg.bucket_id);
     writer.put_svar(msg.permission_level);
@@ -449,6 +461,7 @@ void serialize(byte_writer& writer, const lobby_infos& msg) {
     writer.put_bool(msg.allow_host_migration);
     writer.put_bool(msg.allow_join_by_id);
     writer.put_bool(msg.rtc_enabled);
+    writer.put_bool(msg.presence_enabled);
     write_attributes(writer, msg.attributes);
     writer.put_var(static_cast<u64>(msg.members.size()));
     for (std::size_t i = 0; i < msg.members.size(); i++) {
@@ -457,31 +470,37 @@ void serialize(byte_writer& writer, const lobby_infos& msg) {
 }
 
 bool deserialize(byte_reader& reader, lobby_infos& msg) {
+    lobby_infos decoded;
     i64 permission_level = 0;
-    if (!reader.get_string(msg.lobby_id) || !reader.get_string(msg.owner_id) ||
-        !reader.get_string(msg.bucket_id) || !reader.get_svar(permission_level) ||
-        !reader.get_u32(msg.max_members) || !reader.get_u32(msg.available_slots) ||
-        !reader.get_bool(msg.allow_invites) || !reader.get_bool(msg.allow_host_migration) ||
-        !reader.get_bool(msg.allow_join_by_id) || !reader.get_bool(msg.rtc_enabled)) {
+    if (!reader.get_string(decoded.lobby_id) || !reader.get_u64(decoded.incarnation) ||
+        !reader.get_u64(decoded.revision) ||
+        !reader.get_string(decoded.owner_id) || !reader.get_string(decoded.bucket_id) ||
+        !reader.get_svar(permission_level) || !reader.get_u32(decoded.max_members) ||
+        !reader.get_u32(decoded.available_slots) || !reader.get_bool(decoded.allow_invites) ||
+        !reader.get_bool(decoded.allow_host_migration) ||
+        !reader.get_bool(decoded.allow_join_by_id) || !reader.get_bool(decoded.rtc_enabled) ||
+        !reader.get_bool(decoded.presence_enabled) ||
+        permission_level < std::numeric_limits<i32>::min() ||
+        permission_level > std::numeric_limits<i32>::max()) {
         return false;
     }
-    msg.permission_level = static_cast<i32>(permission_level);
-    if (!read_attributes(reader, msg.attributes)) {
+    decoded.permission_level = static_cast<i32>(permission_level);
+    if (!read_attributes(reader, decoded.attributes)) {
         return false;
     }
     u64 count = 0;
     if (!read_list_count(reader, count, max_lobby_members)) {
         return false;
     }
-    msg.members.clear();
-    msg.members.reserve(static_cast<std::size_t>(count));
+    decoded.members.reserve(static_cast<std::size_t>(count));
     for (u64 i = 0; i < count; i++) {
         lobby_member member;
         if (!read_member(reader, member)) {
             return false;
         }
-        msg.members.push_back(member);
+        decoded.members.push_back(member);
     }
+    msg = decoded;
     return true;
 }
 
@@ -498,25 +517,28 @@ void serialize(byte_writer& writer, const lobby_search& msg) {
 }
 
 bool deserialize(byte_reader& reader, lobby_search& msg) {
-    if (!reader.get_string(msg.search_id) || !reader.get_string(msg.lobby_id) ||
-        !reader.get_string(msg.target_user_id) || !reader.get_u32(msg.max_results)) {
+    lobby_search decoded;
+    if (!reader.get_string(decoded.search_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_string(decoded.target_user_id) || !reader.get_u32(decoded.max_results)) {
         return false;
     }
     u64 count = 0;
     if (!read_list_count(reader, count, max_search_parameters)) {
         return false;
     }
-    msg.parameters.clear();
-    msg.parameters.reserve(static_cast<std::size_t>(count));
+    decoded.parameters.reserve(static_cast<std::size_t>(count));
     for (u64 i = 0; i < count; i++) {
         search_parameter parameter;
         i64 comparison_op = 0;
-        if (!deserialize(reader, parameter.attribute) || !reader.get_svar(comparison_op)) {
+        if (!deserialize(reader, parameter.attribute) || !reader.get_svar(comparison_op) ||
+            comparison_op < std::numeric_limits<i32>::min() ||
+            comparison_op > std::numeric_limits<i32>::max()) {
             return false;
         }
         parameter.comparison_op = static_cast<i32>(comparison_op);
-        msg.parameters.push_back(parameter);
+        decoded.parameters.push_back(parameter);
     }
+    msg = decoded;
     return true;
 }
 
@@ -529,72 +551,210 @@ void serialize(byte_writer& writer, const lobby_search_response& msg) {
 }
 
 bool deserialize(byte_reader& reader, lobby_search_response& msg) {
-    if (!reader.get_string(msg.search_id)) {
+    lobby_search_response decoded;
+    if (!reader.get_string(decoded.search_id)) {
         return false;
     }
     u64 count = 0;
     if (!read_list_count(reader, count, max_search_results)) {
         return false;
     }
-    msg.lobbies.clear();
-    msg.lobbies.reserve(static_cast<std::size_t>(count));
+    decoded.lobbies.reserve(static_cast<std::size_t>(count));
     for (u64 i = 0; i < count; i++) {
         lobby_infos lobby;
         if (!deserialize(reader, lobby)) {
             return false;
         }
-        msg.lobbies.push_back(lobby);
+        decoded.lobbies.push_back(lobby);
     }
+    msg = decoded;
     return true;
 }
 
 void serialize(byte_writer& writer, const lobby_join_request& msg) {
+    writer.put_u64(msg.request_id);
     writer.put_string(msg.lobby_id);
+    writer.put_u64(msg.incarnation);
     writer.put_bool(msg.by_id);
     write_member(writer, msg.member);
 }
 
 bool deserialize(byte_reader& reader, lobby_join_request& msg) {
-    return reader.get_string(msg.lobby_id) && reader.get_bool(msg.by_id) &&
-           read_member(reader, msg.member);
-}
-
-void serialize(byte_writer& writer, const lobby_join_response& msg) {
-    writer.put_string(msg.lobby_id);
-    writer.put_string(msg.player_id);
-    writer.put_svar(msg.reason);
-}
-
-bool deserialize(byte_reader& reader, lobby_join_response& msg) {
-    i64 reason = 0;
-    if (!reader.get_string(msg.lobby_id) || !reader.get_string(msg.player_id) ||
-        !reader.get_svar(reason)) {
+    lobby_join_request decoded;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_u64(decoded.incarnation) ||
+        !reader.get_bool(decoded.by_id) || !read_member(reader, decoded.member)) {
         return false;
     }
-    msg.reason = static_cast<i32>(reason);
+    msg = decoded;
     return true;
 }
 
-void serialize(byte_writer& writer, const lobby_member_update& msg) {
+void serialize(byte_writer& writer, const lobby_join_response& msg) {
+    writer.put_u64(msg.request_id);
+    writer.put_string(msg.lobby_id);
+    writer.put_string(msg.player_id);
+    writer.put_svar(msg.reason);
+    writer.put_bool(msg.has_infos);
+    if (msg.has_infos) {
+        serialize(writer, msg.infos);
+    }
+}
+
+bool deserialize(byte_reader& reader, lobby_join_response& msg) {
+    lobby_join_response decoded;
+    i64 reason = 0;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_string(decoded.player_id) || !reader.get_svar(reason) ||
+        !reader.get_bool(decoded.has_infos) || reason < std::numeric_limits<i32>::min() ||
+        reason > std::numeric_limits<i32>::max()) {
+        return false;
+    }
+    decoded.reason = static_cast<i32>(reason);
+    if (decoded.has_infos && !deserialize(reader, decoded.infos)) {
+        return false;
+    }
+    msg = decoded;
+    return true;
+}
+
+void serialize(byte_writer& writer, const lobby_join_probe_request& msg) {
+    writer.put_u64(msg.request_id);
     writer.put_string(msg.lobby_id);
     write_member(writer, msg.member);
 }
 
+bool deserialize(byte_reader& reader, lobby_join_probe_request& msg) {
+    lobby_join_probe_request decoded;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !read_member(reader, decoded.member)) {
+        return false;
+    }
+    msg = decoded;
+    return true;
+}
+
+void serialize(byte_writer& writer, const lobby_join_probe_response& msg) {
+    writer.put_u64(msg.request_id);
+    writer.put_u64(msg.incarnation);
+    writer.put_svar(msg.reason);
+}
+
+bool deserialize(byte_reader& reader, lobby_join_probe_response& msg) {
+    lobby_join_probe_response decoded;
+    i64 reason = 0;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_u64(decoded.incarnation) ||
+        !reader.get_svar(reason) ||
+        reason < std::numeric_limits<i32>::min() ||
+        reason > std::numeric_limits<i32>::max()) {
+        return false;
+    }
+    decoded.reason = static_cast<i32>(reason);
+    msg = decoded;
+    return true;
+}
+
+void serialize(byte_writer& writer, const lobby_join_ack& msg) {
+    writer.put_u64(msg.request_id);
+    writer.put_string(msg.lobby_id);
+    writer.put_u64(msg.incarnation);
+}
+
+bool deserialize(byte_reader& reader, lobby_join_ack& msg) {
+    lobby_join_ack decoded;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_u64(decoded.incarnation)) {
+        return false;
+    }
+    msg = decoded;
+    return true;
+}
+
+void serialize(byte_writer& writer, const lobby_member_update& msg) {
+    writer.put_u64(msg.request_id);
+    writer.put_string(msg.lobby_id);
+    writer.put_u64(msg.incarnation);
+    writer.put_u64(msg.expected_lobby_revision);
+    write_member(writer, msg.member);
+}
+
 bool deserialize(byte_reader& reader, lobby_member_update& msg) {
-    return reader.get_string(msg.lobby_id) && read_member(reader, msg.member);
+    lobby_member_update decoded;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_u64(decoded.incarnation) ||
+        !reader.get_u64(decoded.expected_lobby_revision) || !read_member(reader, decoded.member)) {
+        return false;
+    }
+    msg = decoded;
+    return true;
+}
+
+void serialize(byte_writer& writer, const lobby_leave_request& msg) {
+    writer.put_u64(msg.request_id);
+    writer.put_string(msg.lobby_id);
+    writer.put_u64(msg.incarnation);
+    writer.put_u64(msg.expected_lobby_revision);
+    writer.put_u64(msg.expected_member_revision);
+}
+
+bool deserialize(byte_reader& reader, lobby_leave_request& msg) {
+    lobby_leave_request decoded;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_u64(decoded.incarnation) ||
+        !reader.get_u64(decoded.expected_lobby_revision) ||
+        !reader.get_u64(decoded.expected_member_revision)) {
+        return false;
+    }
+    msg = decoded;
+    return true;
+}
+
+void serialize(byte_writer& writer, const lobby_mutation_response& msg) {
+    writer.put_u64(msg.request_id);
+    writer.put_string(msg.lobby_id);
+    writer.put_string(msg.player_id);
+    writer.put_svar(msg.reason);
+    writer.put_bool(msg.has_infos);
+    if (msg.has_infos) {
+        serialize(writer, msg.infos);
+    }
+}
+
+bool deserialize(byte_reader& reader, lobby_mutation_response& msg) {
+    lobby_mutation_response decoded;
+    i64 reason = 0;
+    if (!reader.get_u64(decoded.request_id) || !reader.get_string(decoded.lobby_id) ||
+        !reader.get_string(decoded.player_id) || !reader.get_svar(reason) ||
+        !reader.get_bool(decoded.has_infos) || reason < std::numeric_limits<i32>::min() ||
+        reason > std::numeric_limits<i32>::max()) {
+        return false;
+    }
+    decoded.reason = static_cast<i32>(reason);
+    if (decoded.has_infos && !deserialize(reader, decoded.infos)) {
+        return false;
+    }
+    msg = decoded;
+    return true;
 }
 
 void serialize(byte_writer& writer, const lobby_destroy& msg) {
     writer.put_string(msg.lobby_id);
+    writer.put_u64(msg.incarnation);
+    writer.put_u64(msg.revision);
     writer.put_svar(msg.reason);
 }
 
 bool deserialize(byte_reader& reader, lobby_destroy& msg) {
+    lobby_destroy decoded;
     i64 reason = 0;
-    if (!reader.get_string(msg.lobby_id) || !reader.get_svar(reason)) {
+    if (!reader.get_string(decoded.lobby_id) || !reader.get_u64(decoded.incarnation) ||
+        !reader.get_u64(decoded.revision) ||
+        !reader.get_svar(reason) || reason < std::numeric_limits<i32>::min() ||
+        reason > std::numeric_limits<i32>::max()) {
         return false;
     }
-    msg.reason = static_cast<i32>(reason);
+    decoded.reason = static_cast<i32>(reason);
+    msg = decoded;
     return true;
 }
 

@@ -60,9 +60,9 @@ struct stub_interface {
     interface_id id;
 };
 
-// One SDK platform instance: the object EOS_HPlatform points at. It owns the async engine
-// (callback_manager), the peer network (message_router), the resolved settings, and one object
-// per interface. Tick is the sole driver of async delivery and network dispatch. Kept a plain
+// One SDK platform implementation. EOS_HPlatform is a monotonic opaque generation token that
+// runtime leases resolve to this object; it is never this object's address. It owns the async
+// engine, peer network, resolved settings, and every interface implementation. Kept a plain
 // class — the flat layer holds the single process instance — so tests can create it in isolation.
 // Spec: EOSSDK_Platform (wiki/developers/internals/client.qmd), EOS_Platform_Create/Tick/Release (wiki/developers/internals/architecture.qmd)
 class sdk_platform {
@@ -84,13 +84,14 @@ public:
     bool create(const EOS_Platform_Options* options);
     void release();
     bool is_created() const { return created_; }
+    bool is_ticking() const { return tick_depth_ != 0; }
 
     // Run one frame: drain the network, run per-interface housekeeping, deliver matured
     // game callbacks. A no-op until the platform is created.
     void tick();
 
-    // The stored interface object for `id`, or null before creation. The handle a game holds
-    // is this pointer reinterpret_cast to the matching EOS_H<X> type.
+    // The stored implementation object for `id`, or null before creation. Runtime uses this to
+    // confirm availability while the public ABI receives a distinct generation token.
     void* interface_handle(interface_id id);
 
     // The application and network state a game tells us it is in. Nothing here reaches a service --
@@ -139,6 +140,7 @@ private:
     EOS_EApplicationStatus application_status_;
     EOS_ENetworkStatus network_status_;
     bool created_;
+    unsigned int tick_depth_;
 };
 
 } // namespace eosr

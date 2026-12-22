@@ -227,7 +227,8 @@ void sdk_presence::query_presence(const EOS_Presence_QueryPresenceOptions* optio
         return;
     }
     if (options == 0 || !version_ok(options->ApiVersion, EOS_PRESENCE_QUERYPRESENCE_API_LATEST) ||
-        options->LocalUserId == 0 || options->TargetUserId == 0 ||
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
+        !id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
         !options->LocalUserId->valid || !options->TargetUserId->valid) {
         deliver_query(client_data, delegate, std::string(), std::string(),
                       EOS_EResult::EOS_InvalidParameters);
@@ -266,8 +267,13 @@ void sdk_presence::query_presence(const EOS_Presence_QueryPresenceOptions* optio
     pending.deadline = std::chrono::steady_clock::now() + query_timeout;
     frame_result* handle = result.get();
     pending_queries_[handle] = pending;
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result)) ||
+        pending_queries_.find(handle) == pending_queries_.end()) {
+        return;
+    }
 
+    // Do not put a request on the wire unless its completion is retained. Drop-newest callback
+    // backpressure releases the pending entry synchronously and terminates the whole query above.
     presence_request request;
     request.target_epic_id = target;
     byte_writer writer;
@@ -307,7 +313,8 @@ void sdk_presence::deliver_query(void* client_data,
 
 EOS_Bool sdk_presence::has_presence(const EOS_Presence_HasPresenceOptions* options) const {
     if (options == 0 || !version_ok(options->ApiVersion, EOS_PRESENCE_HASPRESENCE_API_LATEST) ||
-        options->LocalUserId == 0 || options->TargetUserId == 0) {
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
+        !id_registry::instance().owns_epic_account_id(options->TargetUserId)) {
         return EOS_FALSE;
     }
     return (find_presence(options->TargetUserId->id_str) != 0) ? EOS_TRUE : EOS_FALSE;
@@ -320,7 +327,8 @@ EOS_EResult sdk_presence::copy_presence(const EOS_Presence_CopyPresenceOptions* 
     }
     *out = 0;
     if (options == 0 || !version_ok(options->ApiVersion, EOS_PRESENCE_COPYPRESENCE_API_LATEST) ||
-        options->LocalUserId == 0 || options->TargetUserId == 0) {
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
+        !id_registry::instance().owns_epic_account_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     const presence_info* found = find_presence(options->TargetUserId->id_str);
@@ -339,7 +347,7 @@ EOS_EResult sdk_presence::create_presence_modification(
     *out = 0;
     if (options == 0 ||
         !version_ok(options->ApiVersion, EOS_PRESENCE_CREATEPRESENCEMODIFICATION_API_LATEST) ||
-        options->LocalUserId == 0) {
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     if (options->LocalUserId->id_str != settings_.epic_account_id()) {
@@ -361,8 +369,10 @@ void sdk_presence::set_presence(const EOS_Presence_SetPresenceOptions* options, 
     }
     EOS_EResult code = EOS_EResult::EOS_Success;
     std::string local;
+    presence_info candidate;
+    bool commit_candidate = false;
     if (options == 0 || !version_ok(options->ApiVersion, EOS_PRESENCE_SETPRESENCE_API_LATEST) ||
-        options->LocalUserId == 0) {
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId)) {
         code = EOS_EResult::EOS_InvalidParameters;
     } else {
         local = options->LocalUserId->id_str;
@@ -372,11 +382,7 @@ void sdk_presence::set_presence(const EOS_Presence_SetPresenceOptions* options, 
         } else if (staged == 0) {
             code = EOS_EResult::EOS_InvalidParameters;
         } else {
-            presence_info* self = find_presence(local);
-            if (self == 0) {
-                seed_myself();
-                self = find_presence(local);
-            }
+            const presence_info* self = find_presence(local);
             if (self != 0) {
                 // Merge the staged changes into a copy first. The records have to stay within the
                 // ABI cap as a whole, not just per SetData call -- a presence with more than
@@ -409,19 +415,21 @@ void sdk_presence::set_presence(const EOS_Presence_SetPresenceOptions* options, 
                 if (records.size() > max_data_keys) {
                     code = EOS_EResult::EOS_LimitExceeded;
                 } else {
+                    candidate = *self;
                     if (staged->set_status) {
-                        self->status = staged->status;
+                        candidate.status = staged->status;
                     }
                     if (staged->set_rich_text) {
-                        self->rich_text = staged->rich_text;
+                        candidate.rich_text = staged->rich_text;
                     }
                     if (staged->set_join_info) {
-                        self->join_info = staged->join_info;
+                        candidate.join_info = staged->join_info;
                     }
-                    self->records = records;
-                    // Everyone we know should see the change; a fresh peer gets it on connect.
-                    broadcast_my_presence(std::string());
+                    candidate.records = records;
+                    commit_candidate = true;
                 }
+            } else {
+                code = EOS_EResult::EOS_UnexpectedError;
             }
         }
     }
@@ -436,7 +444,14 @@ void sdk_presence::set_presence(const EOS_Presence_SetPresenceOptions* options, 
     info->LocalUserId = local.empty() ? 0 : id_registry::instance().get_epic_account_id(local);
     info->RichPresenceResultCode = code;
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
+    if (commit_candidate) {
+        presences_[local] = candidate;
+        // Everyone we know should see the accepted change; a fresh peer gets it on connect.
+        broadcast_my_presence(std::string());
+    }
 }
 
 EOS_EResult sdk_presence::get_join_info(const EOS_Presence_GetJoinInfoOptions* options,
@@ -445,7 +460,8 @@ EOS_EResult sdk_presence::get_join_info(const EOS_Presence_GetJoinInfoOptions* o
         return EOS_EResult::EOS_InvalidParameters;
     }
     if (options == 0 || !version_ok(options->ApiVersion, EOS_PRESENCE_GETJOININFO_API_LATEST) ||
-        options->LocalUserId == 0 || options->TargetUserId == 0) {
+        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
+        !id_registry::instance().owns_epic_account_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     const presence_info* found = find_presence(options->TargetUserId->id_str);
@@ -666,18 +682,19 @@ void sdk_presence::fire_presence_changed(const std::string& changed_epic_id) {
     EOS_EpicAccountId local = id_registry::instance().get_epic_account_id(settings_.epic_account_id());
     EOS_EpicAccountId changed = id_registry::instance().get_epic_account_id(changed_epic_id);
 
-    // Re-look-up each notification by id before firing: a fired callback may remove another.
+    // Clone the registration so removal can wait for an already leased event without exposing
+    // the persistent payload or firing while the manager lock is held.
     std::vector<EOS_NotificationId> ids = callbacks_.notification_ids(this, cb_presence_changed);
     for (std::size_t n = 0; n < ids.size(); n++) {
-        frame_result* note = callbacks_.find_notification(this, ids[n]);
-        if (note == 0) {
+        std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
+        if (!note) {
             continue;
         }
         EOS_Presence_PresenceChangedCallbackInfo* info =
             note->get_callback<EOS_Presence_PresenceChangedCallbackInfo>();
         info->LocalUserId = local;
         info->PresenceUserId = changed;
-        note->fire();
+        callbacks_.queue_notification(this, ids[n], std::move(note));
     }
 }
 
@@ -726,7 +743,7 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::presence_request)) {
         presence_request request;
-        if (!deserialize(reader, request)) {
+        if (!deserialize(reader, request) || !reader.at_end()) {
             return true;
         }
         // Only the owner of the account answers for it.
@@ -738,7 +755,7 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::presence_info)) {
         presence_info incoming;
-        if (!deserialize(reader, incoming)) {
+        if (!deserialize(reader, incoming) || !reader.at_end()) {
             return true;
         }
         // We speak for our own account, so a peer claiming to be us is ignored.
@@ -816,6 +833,10 @@ bool sdk_presence::run_callbacks(frame_result& result) {
 
 void sdk_presence::free_callback(frame_result& result) {
     pending_queries_.erase(&result);
+}
+
+std::size_t sdk_presence::pending_query_count() const {
+    return pending_queries_.size();
 }
 
 // --- the struct the game frees ---

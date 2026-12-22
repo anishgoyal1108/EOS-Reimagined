@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -31,6 +32,9 @@ u64 g_queue_full_max;
 u64 g_queue_full_current;
 u8 g_queue_full_channel;
 u32 g_queue_full_packet_size;
+int g_nat_count;
+EOS_EResult g_nat_result;
+EOS_ENATType g_nat_type;
 
 void reset_captures() {
     g_request_count = 0;
@@ -43,6 +47,9 @@ void reset_captures() {
     g_queue_full_current = 0;
     g_queue_full_channel = 0;
     g_queue_full_packet_size = 0;
+    g_nat_count = 0;
+    g_nat_result = EOS_EResult::EOS_UnexpectedError;
+    g_nat_type = EOS_ENATType::EOS_NAT_Unknown;
 }
 
 void EOS_CALL on_request(const EOS_P2P_OnIncomingConnectionRequestInfo* info) {
@@ -62,6 +69,11 @@ void EOS_CALL on_queue_full(const EOS_P2P_OnIncomingPacketQueueFullInfo* info) {
     g_queue_full_current = info->PacketQueueCurrentSizeBytes;
     g_queue_full_channel = info->OverflowPacketChannel;
     g_queue_full_packet_size = info->OverflowPacketSizeBytes;
+}
+void EOS_CALL on_nat(const EOS_P2P_OnQueryNATTypeCompleteInfo* info) {
+    g_nat_count++;
+    g_nat_result = info->ResultCode;
+    g_nat_type = info->NATType;
 }
 
 EOS_P2P_SocketId make_socket(const char* name) {
@@ -127,7 +139,48 @@ struct p2p_fixture {
     }
 };
 
+EOS_ProductUserId fabricated_product_user_id() {
+    return reinterpret_cast<EOS_ProductUserId>(static_cast<std::uintptr_t>(1));
+}
+
 } // namespace
+
+TEST_CASE("P2P APIs reject fabricated product-user handles without dereferencing them") {
+    p2p_fixture fx;
+    EOS_P2P_SocketId socket = make_socket("game");
+
+    EOS_P2P_SendPacketOptions send = {};
+    send.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+    send.LocalUserId = fabricated_product_user_id();
+    send.RemoteUserId = fx.remote();
+    send.SocketId = &socket;
+    CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_InvalidUser);
+
+    send.LocalUserId = fx.local();
+    send.RemoteUserId = fabricated_product_user_id();
+    CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_InvalidUser);
+
+    EOS_P2P_GetNextReceivedPacketSizeOptions next = {};
+    next.ApiVersion = EOS_P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST;
+    next.LocalUserId = fabricated_product_user_id();
+    u32 packet_size = 41;
+    CHECK(fx.p2p.get_next_received_packet_size(&next, &packet_size) ==
+          EOS_EResult::EOS_InvalidUser);
+    CHECK(packet_size == 41);
+
+    EOS_P2P_AcceptConnectionOptions accept = {};
+    accept.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST;
+    accept.LocalUserId = fx.local();
+    accept.RemoteUserId = fabricated_product_user_id();
+    accept.SocketId = &socket;
+    CHECK(fx.p2p.accept_connection(&accept) == EOS_EResult::EOS_InvalidUser);
+
+    EOS_P2P_ClearPacketQueueOptions clear = {};
+    clear.ApiVersion = EOS_P2P_CLEARPACKETQUEUE_API_LATEST;
+    clear.LocalUserId = fx.local();
+    clear.RemoteUserId = fabricated_product_user_id();
+    CHECK(fx.p2p.clear_packet_queue(&clear) == EOS_EResult::EOS_InvalidParameters);
+}
 
 TEST_CASE("send packet validates its options") {
     p2p_fixture fx;
@@ -274,6 +327,21 @@ TEST_CASE("an inbound packet is queued and received") {
     CHECK(fx.p2p.get_next_received_packet_size(&size_options, &size) == EOS_EResult::EOS_NotFound);
 }
 
+TEST_CASE("an inbound packet with trailing bytes is rejected") {
+    p2p_fixture fx;
+    fx.open_connection("game");
+    net_envelope envelope =
+        make_p2p_envelope(message_type::p2p_data, peer_id, "game", 2, {0xde, 0xad});
+    envelope.payload.push_back(0xa5);
+    CHECK(fx.p2p.on_network_message(envelope));
+
+    EOS_P2P_GetNextReceivedPacketSizeOptions options = {};
+    options.ApiVersion = EOS_P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST;
+    options.LocalUserId = fx.local();
+    u32 size = 0;
+    CHECK(fx.p2p.get_next_received_packet_size(&options, &size) == EOS_EResult::EOS_NotFound);
+}
+
 TEST_CASE("receive filters by requested channel") {
     p2p_fixture fx;
     fx.open_connection("s");
@@ -406,6 +474,143 @@ TEST_CASE("an inbound connection request fires the request notification on the t
     fx.callbacks.tick();
     CHECK(g_request_count == 1);
     CHECK(g_request_socket == "lobby");
+}
+
+TEST_CASE("one remote peer cannot rotate through more than the EOS socket connection cap") {
+    p2p_fixture fx;
+    REQUIRE(fx.p2p.add_notify_connection_request(0, 0, on_request) !=
+            EOS_INVALID_NOTIFICATIONID);
+
+    for (std::size_t i = 0; i < static_cast<std::size_t>(EOS_P2P_MAX_CONNECTIONS) + 8; ++i) {
+        const std::string socket = std::string("s") + std::to_string(i);
+        fx.p2p.on_network_message(make_p2p_envelope(
+            message_type::p2p_connect_request, peer_id, socket, 0, std::vector<u8>()));
+    }
+    fx.callbacks.tick();
+    CHECK(g_request_count == EOS_P2P_MAX_CONNECTIONS);
+
+    EOS_P2P_SocketId overflow = make_socket("s32");
+    EOS_P2P_AcceptConnectionOptions accept = {};
+    accept.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST;
+    accept.LocalUserId = fx.local();
+    accept.RemoteUserId = fx.remote();
+    accept.SocketId = &overflow;
+    CHECK(fx.p2p.accept_connection(&accept) == EOS_EResult::EOS_LimitExceeded);
+
+    const u8 byte = 1;
+    EOS_P2P_SendPacketOptions send = {};
+    send.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+    send.LocalUserId = fx.local();
+    send.RemoteUserId = fx.remote();
+    send.SocketId = &overflow;
+    send.DataLengthBytes = 1;
+    send.Data = &byte;
+    CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_LimitExceeded);
+
+    // Closing one retained socket immediately frees one slot for a deterministic retry.
+    EOS_P2P_SocketId first = make_socket("s0");
+    EOS_P2P_CloseConnectionOptions close = {};
+    close.ApiVersion = EOS_P2P_CLOSECONNECTION_API_LATEST;
+    close.LocalUserId = fx.local();
+    close.RemoteUserId = fx.remote();
+    close.SocketId = &first;
+    REQUIRE(fx.p2p.close_connection(&close) == EOS_EResult::EOS_Success);
+    CHECK(fx.p2p.accept_connection(&accept) == EOS_EResult::EOS_Success);
+}
+
+TEST_CASE("the aggregate connection map stays bounded when the interface is driven directly") {
+    p2p_fixture fx;
+    for (std::size_t p = 0; p < message_router::peer_capacity(); ++p) {
+        const std::string peer = std::string("peer-") + std::to_string(p);
+        for (std::size_t s = 0; s < static_cast<std::size_t>(EOS_P2P_MAX_CONNECTIONS); ++s) {
+            const std::string socket = std::string("s") + std::to_string(s);
+            fx.p2p.on_network_message(make_p2p_envelope(
+                message_type::p2p_connect_request, peer, socket, 0, std::vector<u8>()));
+        }
+    }
+
+    const std::string extra_peer = "one-peer-too-many";
+    fx.p2p.on_network_message(make_p2p_envelope(
+        message_type::p2p_connect_request, extra_peer, "extra", 0, std::vector<u8>()));
+    EOS_ProductUserId extra = id_registry::instance().get_product_user_id(extra_peer);
+    EOS_P2P_SocketId socket = make_socket("extra");
+    EOS_P2P_AcceptConnectionOptions accept = {};
+    accept.ApiVersion = EOS_P2P_ACCEPTCONNECTION_API_LATEST;
+    accept.LocalUserId = fx.local();
+    accept.RemoteUserId = extra;
+    accept.SocketId = &socket;
+    CHECK(fx.p2p.accept_connection(&accept) == EOS_EResult::EOS_LimitExceeded);
+}
+
+TEST_CASE("pre-tick connection events drop newest at their finite retention ceiling") {
+    p2p_fixture fx;
+    REQUIRE(fx.p2p.pending_connection_event_capacity() % 2 == 0);
+    REQUIRE(fx.p2p.add_notify_connection_request(0, 0, on_request) !=
+            EOS_INVALID_NOTIFICATIONID);
+    REQUIRE(fx.p2p.add_notify_connection_closed(0, on_closed) !=
+            EOS_INVALID_NOTIFICATIONID);
+
+    const std::size_t cycles = fx.p2p.pending_connection_event_capacity() / 2 + 32;
+    for (std::size_t i = 0; i < cycles; ++i) {
+        fx.p2p.on_network_message(make_p2p_envelope(
+            message_type::p2p_connect_request, peer_id, "cycle", 0, std::vector<u8>()));
+        fx.p2p.on_network_message(make_p2p_envelope(
+            message_type::p2p_connection_close, peer_id, "cycle", 0, std::vector<u8>()));
+    }
+    fx.callbacks.tick();
+    CHECK(static_cast<std::size_t>(g_request_count + g_closed_count) ==
+          fx.p2p.pending_connection_event_capacity());
+    CHECK(g_request_count == g_closed_count);
+}
+
+TEST_CASE("one frame shares a finite notification fan-out budget across event families") {
+    p2p_fixture fx;
+    fx.open_connection("game");
+    // Discard the setup request/established records before listeners exist so the saturated frame
+    // below contains exactly one connection event plus the full queue-overflow record capacity.
+    fx.p2p.cb_run_frame();
+
+    EOS_P2P_SetPacketQueueSizeOptions limit = {};
+    limit.ApiVersion = EOS_P2P_SETPACKETQUEUESIZE_API_LATEST;
+    limit.IncomingPacketQueueMaxSizeBytes = 1;
+    REQUIRE(fx.p2p.set_packet_queue_size(&limit) == EOS_EResult::EOS_Success);
+
+    const std::size_t per_family = fx.p2p.notification_attempt_capacity_per_frame() / 2;
+    REQUIRE(per_family * 2 == fx.p2p.notification_attempt_capacity_per_frame());
+    bool all_registered = true;
+    for (std::size_t i = 0; i < per_family; ++i) {
+        all_registered = all_registered &&
+            fx.p2p.add_notify_connection_request(0, 0, on_request) !=
+                EOS_INVALID_NOTIFICATIONID;
+    }
+    for (std::size_t i = 0; i < per_family; ++i) {
+        all_registered = all_registered &&
+            fx.p2p.add_notify_incoming_packet_queue_full(0, on_queue_full) !=
+                EOS_INVALID_NOTIFICATIONID;
+    }
+    REQUIRE(all_registered);
+
+    fx.p2p.on_network_message(make_p2p_envelope(
+        message_type::p2p_connect_request, "fedcba9876543210fedcba9876543210", "fanout", 0,
+        std::vector<u8>()));
+    for (std::size_t i = 0; i < fx.p2p.pending_overflow_event_capacity(); ++i) {
+        fx.p2p.on_network_message(
+            make_p2p_envelope(message_type::p2p_data, peer_id, "game", 7, {1, 2}));
+    }
+
+    // Run the P2P frame directly so queued work is observable before callback_manager delivers it.
+    fx.p2p.cb_run_frame();
+    CHECK(fx.p2p.last_notification_attempt_count() ==
+          fx.p2p.notification_attempt_capacity_per_frame());
+    CHECK(fx.callbacks.retained_notification_count() ==
+          fx.p2p.notification_attempt_capacity_per_frame());
+
+    // Tick completion proves the capped batch is tractable. Every overflow after the first is
+    // newer than the shared budget and is dropped, so only one overflow fans out.
+    fx.callbacks.tick();
+    CHECK(static_cast<std::size_t>(g_request_count) == per_family);
+    CHECK(static_cast<std::size_t>(g_queue_full_count) == per_family);
+    CHECK(fx.callbacks.retained_notification_count() == 0);
 }
 
 TEST_CASE("connection APIs validate versions and the configured local user") {
@@ -706,6 +911,117 @@ TEST_CASE("a full outgoing packet queue returns LimitExceeded") {
     CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_LimitExceeded);
 }
 
+TEST_CASE("unlimited incoming queues still have finite byte and overflow-record ceilings") {
+    p2p_fixture fx;
+    fx.open_connection("game");
+    REQUIRE(fx.p2p.add_notify_incoming_packet_queue_full(0, on_queue_full) !=
+            EOS_INVALID_NOTIFICATIONID);
+
+    const std::vector<u8> packet(EOS_P2P_MAX_PACKET_SIZE, static_cast<u8>(0x5a));
+    const std::size_t accepted = static_cast<std::size_t>(
+        fx.p2p.internal_queue_byte_capacity() / packet.size());
+    for (std::size_t i = 0; i < accepted; ++i) {
+        fx.p2p.on_network_message(
+            make_p2p_envelope(message_type::p2p_data, peer_id, "game", 3, packet));
+    }
+    for (std::size_t i = 0; i < fx.p2p.pending_overflow_event_capacity() + 32; ++i) {
+        fx.p2p.on_network_message(
+            make_p2p_envelope(message_type::p2p_data, peer_id, "game", 7, packet));
+    }
+
+    EOS_P2P_PacketQueueInfo queue = {};
+    REQUIRE(fx.p2p.get_packet_queue_info(&queue) == EOS_EResult::EOS_Success);
+    CHECK(queue.IncomingPacketQueueMaxSizeBytes == EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED);
+    CHECK(queue.IncomingPacketQueueCurrentPacketCount == accepted);
+    CHECK(queue.IncomingPacketQueueCurrentSizeBytes == accepted * packet.size());
+    CHECK(queue.IncomingPacketQueueCurrentSizeBytes <= fx.p2p.internal_queue_byte_capacity());
+
+    fx.callbacks.tick();
+    CHECK(static_cast<std::size_t>(g_queue_full_count) ==
+          fx.p2p.pending_overflow_event_capacity());
+    CHECK(g_queue_full_max == fx.p2p.internal_queue_byte_capacity());
+    CHECK(g_queue_full_current == accepted * packet.size());
+}
+
+TEST_CASE("zero-byte incoming packets cannot bypass the unlimited queue safety ceiling") {
+    p2p_fixture fx;
+    fx.open_connection("game");
+    const std::vector<u8> empty;
+    for (std::size_t i = 0; i < fx.p2p.internal_queue_packet_capacity() + 32; ++i) {
+        fx.p2p.on_network_message(
+            make_p2p_envelope(message_type::p2p_data, peer_id, "game", 0, empty));
+    }
+
+    EOS_P2P_PacketQueueInfo queue = {};
+    REQUIRE(fx.p2p.get_packet_queue_info(&queue) == EOS_EResult::EOS_Success);
+    CHECK(queue.IncomingPacketQueueMaxSizeBytes == EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED);
+    CHECK(queue.IncomingPacketQueueCurrentSizeBytes == 0);
+    CHECK(queue.IncomingPacketQueueCurrentPacketCount == fx.p2p.internal_queue_packet_capacity());
+}
+
+TEST_CASE("unlimited delayed queues keep finite byte and packet retention") {
+    p2p_fixture fx;
+    EOS_P2P_SocketId socket = make_socket("game");
+    const std::vector<u8> packet(EOS_P2P_MAX_PACKET_SIZE, static_cast<u8>(0xa5));
+    EOS_P2P_SendPacketOptions send = {};
+    send.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+    send.LocalUserId = fx.local();
+    send.RemoteUserId = fx.remote();
+    send.SocketId = &socket;
+    send.DataLengthBytes = static_cast<u32>(packet.size());
+    send.Data = packet.data();
+    send.bAllowDelayedDelivery = EOS_TRUE;
+    send.Reliability = EOS_EPacketReliability::EOS_PR_ReliableOrdered;
+
+    const std::size_t accepted = static_cast<std::size_t>(
+        fx.p2p.internal_queue_byte_capacity() / packet.size());
+    bool all_accepted = true;
+    for (std::size_t i = 0; i < accepted; ++i) {
+        all_accepted = all_accepted && fx.p2p.send_packet(&send) == EOS_EResult::EOS_Success;
+    }
+    CHECK(all_accepted);
+    CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_LimitExceeded);
+
+    EOS_P2P_PacketQueueInfo queue = {};
+    REQUIRE(fx.p2p.get_packet_queue_info(&queue) == EOS_EResult::EOS_Success);
+    CHECK(queue.OutgoingPacketQueueMaxSizeBytes == EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED);
+    CHECK(queue.OutgoingPacketQueueCurrentPacketCount == accepted);
+    CHECK(queue.OutgoingPacketQueueCurrentSizeBytes == accepted * packet.size());
+    CHECK(queue.OutgoingPacketQueueCurrentSizeBytes <= fx.p2p.internal_queue_byte_capacity());
+
+    // Disable-auto-accept remains a connection-state result even under queue pressure.
+    EOS_P2P_SocketId absent = make_socket("absent");
+    send.SocketId = &absent;
+    send.bDisableAutoAcceptConnection = EOS_TRUE;
+    CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_NoConnection);
+}
+
+TEST_CASE("zero-byte delayed packets cannot bypass the unlimited queue safety ceiling") {
+    p2p_fixture fx;
+    EOS_P2P_SocketId socket = make_socket("empty");
+    EOS_P2P_SendPacketOptions send = {};
+    send.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+    send.LocalUserId = fx.local();
+    send.RemoteUserId = fx.remote();
+    send.SocketId = &socket;
+    send.DataLengthBytes = 0;
+    send.Data = 0;
+    send.bAllowDelayedDelivery = EOS_TRUE;
+    send.Reliability = EOS_EPacketReliability::EOS_PR_ReliableOrdered;
+
+    bool all_accepted = true;
+    for (std::size_t i = 0; i < fx.p2p.internal_queue_packet_capacity(); ++i) {
+        all_accepted = all_accepted && fx.p2p.send_packet(&send) == EOS_EResult::EOS_Success;
+    }
+    CHECK(all_accepted);
+    CHECK(fx.p2p.send_packet(&send) == EOS_EResult::EOS_LimitExceeded);
+
+    EOS_P2P_PacketQueueInfo queue = {};
+    REQUIRE(fx.p2p.get_packet_queue_info(&queue) == EOS_EResult::EOS_Success);
+    CHECK(queue.OutgoingPacketQueueCurrentSizeBytes == 0);
+    CHECK(queue.OutgoingPacketQueueCurrentPacketCount == fx.p2p.internal_queue_packet_capacity());
+}
+
 // ClearPacketQueue covers incoming and outgoing packets. Delayed delivery is the outgoing queue
 // this implementation owns, so a matching clear must remove it from the reported queue state.
 TEST_CASE("clearing a peer packet queue removes its delayed outgoing packets") {
@@ -737,6 +1053,48 @@ TEST_CASE("clearing a peer packet queue removes its delayed outgoing packets") {
     REQUIRE(fx.p2p.get_packet_queue_info(&queue) == EOS_EResult::EOS_Success);
     CHECK(queue.OutgoingPacketQueueCurrentSizeBytes == 0);
     CHECK(queue.OutgoingPacketQueueCurrentPacketCount == 0);
+}
+
+TEST_CASE("clearing packet queues rejects malformed socket ids without wildcard side effects") {
+    p2p_fixture fx;
+    fx.open_connection("incoming");
+    fx.p2p.on_network_message(
+        make_p2p_envelope(message_type::p2p_data, peer_id, "incoming", 0, {9}));
+
+    EOS_P2P_SocketId outgoing = make_socket("outgoing");
+    const u8 payload[] = {1, 2, 3};
+    EOS_P2P_SendPacketOptions send = {};
+    send.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
+    send.LocalUserId = fx.local();
+    send.RemoteUserId = fx.remote();
+    send.SocketId = &outgoing;
+    send.DataLengthBytes = sizeof(payload);
+    send.Data = payload;
+    send.bAllowDelayedDelivery = EOS_TRUE;
+    send.Reliability = EOS_EPacketReliability::EOS_PR_ReliableOrdered;
+    REQUIRE(fx.p2p.send_packet(&send) == EOS_EResult::EOS_Success);
+
+    EOS_P2P_SocketId invalid[4] = {};
+    invalid[0] = make_socket("");
+    invalid[1] = make_socket("bad/socket");
+    invalid[2] = make_socket("outgoing");
+    invalid[2].ApiVersion = EOS_P2P_SOCKETID_API_LATEST + 1;
+    invalid[3].ApiVersion = EOS_P2P_SOCKETID_API_LATEST;
+    std::memset(invalid[3].SocketName, 'a', sizeof(invalid[3].SocketName));
+
+    EOS_P2P_ClearPacketQueueOptions clear = {};
+    clear.ApiVersion = EOS_P2P_CLEARPACKETQUEUE_API_LATEST;
+    clear.LocalUserId = fx.local();
+    clear.RemoteUserId = fx.remote();
+    for (std::size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
+        clear.SocketId = &invalid[i];
+        CHECK(fx.p2p.clear_packet_queue(&clear) == EOS_EResult::EOS_InvalidParameters);
+    }
+
+    EOS_P2P_PacketQueueInfo queue = {};
+    REQUIRE(fx.p2p.get_packet_queue_info(&queue) == EOS_EResult::EOS_Success);
+    CHECK(queue.IncomingPacketQueueCurrentPacketCount == 1);
+    CHECK(queue.OutgoingPacketQueueCurrentPacketCount == 1);
 }
 
 TEST_CASE("clearing packet queues rejects a non-local user") {
@@ -876,4 +1234,36 @@ TEST_CASE("an older ReceivePacket struct has no channel filter, so we must not r
         CHECK(fx.p2p.receive_packet(&options, &from, &socket, &channel, buffer, &written) ==
               EOS_EResult::EOS_NotFound);
     }
+}
+
+TEST_CASE("callback backpressure does not cache a rejected NAT query") {
+    p2p_fixture fx;
+    fx.callbacks.set_retention_limits(
+        1, callback_manager::default_notification_retention_limit());
+
+    // The invalid completion occupies the sole slot without establishing a NAT cache entry.
+    fx.p2p.query_nat_type(0, 0, on_nat);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+
+    EOS_P2P_QueryNATTypeOptions query = {};
+    query.ApiVersion = EOS_P2P_QUERYNATTYPE_API_LATEST;
+    fx.p2p.query_nat_type(&query, 0, on_nat); // rejected newest
+    EOS_ENATType type = EOS_ENATType::EOS_NAT_Unknown;
+    CHECK(fx.p2p.get_nat_type(&type) == EOS_EResult::EOS_NotFound);
+    CHECK(g_nat_count == 0);
+
+    fx.callbacks.tick();
+    CHECK(g_nat_count == 1);
+    CHECK(g_nat_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fx.p2p.get_nat_type(&type) == EOS_EResult::EOS_NotFound);
+
+    // Capacity recovery lets the same valid query establish the cache and complete normally.
+    fx.p2p.query_nat_type(&query, 0, on_nat);
+    REQUIRE(fx.callbacks.retained_callback_count() == 1);
+    fx.callbacks.tick();
+    CHECK(g_nat_count == 2);
+    CHECK(g_nat_result == EOS_EResult::EOS_Success);
+    CHECK(g_nat_type == EOS_ENATType::EOS_NAT_Open);
+    CHECK(fx.p2p.get_nat_type(&type) == EOS_EResult::EOS_Success);
+    CHECK(type == EOS_ENATType::EOS_NAT_Open);
 }

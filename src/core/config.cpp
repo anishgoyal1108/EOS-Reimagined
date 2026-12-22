@@ -494,7 +494,8 @@ resolved_config resolve_config(const config_source& source, const config_default
         }
     }
 
-    // instance_label: a path-safe slug or unset. An invalid environment value still yields to the file.
+    // instance_label: a path-safe slug or unset. `instance_name` is the Phase-6/RoR2 spelling and
+    // remains a fallback alias; the canonical key wins when both are present.
     {
         bool have = false;
         if (env_value(source, "EOSR_INSTANCE_LABEL", raw)) {
@@ -507,16 +508,35 @@ resolved_config resolve_config(const config_source& source, const config_default
             }
         }
         if (!have) {
-            const lookup found = source.file_string("instance_label", raw);
+            const char* file_key = "instance_label";
+            lookup found = source.file_string(file_key, raw);
+            if (found == lookup::missing) {
+                file_key = "instance_name";
+                found = source.file_string(file_key, raw);
+            }
             if (found == lookup::ok && !raw.empty()) {
                 if (valid_label(raw)) {
                     config.instance_label = raw;
                 } else {
-                    add_diag(diagnostics, "instance_label", "file", "not a path-safe slug", "ignored");
+                    add_diag(diagnostics, file_key, "file", "not a path-safe slug", "ignored");
                 }
             } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "instance_label", "file", "wrong type", "ignored");
+                add_diag(diagnostics, file_key, "file", "wrong type", "ignored");
             }
+        }
+    }
+
+    // This is the only discovery mode implemented: advertisements go to every interface broadcast
+    // and explicitly to loopback. Recognize the Phase-6 spelling so a same-PC config cannot appear
+    // to work while a typo or unsupported mode was silently ignored.
+    {
+        const lookup found = source.file_string("discovery_mode", raw);
+        if (found == lookup::ok) {
+            if (raw != "broadcast_and_loopback") {
+                add_diag(diagnostics, "discovery_mode", "file", "unrecognized value", "ignored");
+            }
+        } else if (found == lookup::wrong_type) {
+            add_diag(diagnostics, "discovery_mode", "file", "wrong type", "ignored");
         }
     }
 
@@ -626,6 +646,11 @@ resolved_config resolve_config(const config_source& source, const config_default
     // id we merely claimed would be rejected by the peers it is meant to reach.
     reject_unsupported(source, "epicid", "identity is derived from the profile key", diagnostics);
     reject_unsupported(source, "productuserid", "identity is derived from the profile key",
+                       diagnostics);
+    reject_unsupported(source, "product_user_id", "identity is derived from the profile key",
+                       diagnostics);
+    reject_unsupported(source, "log_path",
+                       "trace output is run-directory based; use trace_level and trace_dir",
                        diagnostics);
     // Only a layer that actually asked for these can have turned them on -- both default to false --
     // so the diagnostic names that layer rather than assuming the file.

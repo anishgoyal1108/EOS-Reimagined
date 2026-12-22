@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <cstdint>
 #include <cstring>
 #include <string>
 
@@ -49,11 +50,37 @@ void EOS_CALL on_registered(const EOS_Sessions_RegisterPlayersCallbackInfo* info
             : 0;
 }
 
+void EOS_CALL on_unregistered(const EOS_Sessions_UnregisterPlayersCallbackInfo* info) {
+    g_simple_fired = true;
+    g_simple_result = info->ResultCode;
+    g_registered_count = info->UnregisteredPlayersCount;
+    g_registered_player =
+        (info->UnregisteredPlayersCount > 0 && info->UnregisteredPlayers != 0)
+            ? info->UnregisteredPlayers[0]
+            : 0;
+}
+
 EOS_EResult g_find_result;
 bool g_find_fired;
 void EOS_CALL on_find(const EOS_SessionSearch_FindCallbackInfo* info) {
     g_find_fired = true;
     g_find_result = info->ResultCode;
+}
+
+void EOS_CALL on_counted_update(const EOS_Sessions_UpdateSessionCallbackInfo* info) {
+    ++*static_cast<u32*>(info->ClientData);
+}
+
+void EOS_CALL on_counted_simple(const EOS_Sessions_StartSessionCallbackInfo* info) {
+    ++*static_cast<u32*>(info->ClientData);
+}
+
+void EOS_CALL on_counted_registered(const EOS_Sessions_RegisterPlayersCallbackInfo* info) {
+    ++*static_cast<u32*>(info->ClientData);
+}
+
+void EOS_CALL on_counted_unregistered(const EOS_Sessions_UnregisterPlayersCallbackInfo* info) {
+    ++*static_cast<u32*>(info->ClientData);
 }
 
 // Everything a session needs, wired together the way the platform wires it.
@@ -120,7 +147,133 @@ EOS_Sessions_AttributeData int_attribute(const char* key, i64 value) {
     return data;
 }
 
+EOS_HActiveSession copy_active(sessions_fixture& fx, const char* name) {
+    EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
+    copy.SessionName = name;
+    EOS_HActiveSession active = 0;
+    REQUIRE(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_Success);
+    return active;
+}
+
+EOS_EOnlineSessionState active_state(sessions_fixture& fx, EOS_HActiveSession active) {
+    EOS_ActiveSession_Info* info = 0;
+    REQUIRE(fx.sessions.active_copy_info(active, &info) == EOS_EResult::EOS_Success);
+    REQUIRE((info != 0));
+    const EOS_EOnlineSessionState state = info->State;
+    release_active_session_info(info);
+    return state;
+}
+
+u32 active_max_players(sessions_fixture& fx, EOS_HActiveSession active) {
+    EOS_ActiveSession_Info* info = 0;
+    REQUIRE(fx.sessions.active_copy_info(active, &info) == EOS_EResult::EOS_Success);
+    REQUIRE((info != 0));
+    REQUIRE((info->SessionDetails != 0));
+    REQUIRE((info->SessionDetails->Settings != 0));
+    const u32 max_players = info->SessionDetails->Settings->NumPublicConnections;
+    release_active_session_info(info);
+    return max_players;
+}
+
+void register_now(sessions_fixture& fx, const char* name, EOS_ProductUserId* players, u32 count) {
+    EOS_Sessions_RegisterPlayersOptions add = {};
+    add.ApiVersion = EOS_SESSIONS_REGISTERPLAYERS_API_LATEST;
+    add.SessionName = name;
+    add.PlayersToRegister = players;
+    add.PlayersToRegisterCount = count;
+    g_simple_fired = false;
+    fx.sessions.register_players(&add, 0, on_registered);
+    fx.callbacks.tick();
+    REQUIRE(g_simple_fired);
+    REQUIRE(g_simple_result == EOS_EResult::EOS_Success);
+}
+
+EOS_ProductUserId fabricated_product_user_id() {
+    return reinterpret_cast<EOS_ProductUserId>(static_cast<std::uintptr_t>(1));
+}
+
 } // namespace
+
+TEST_CASE("Session APIs reject fabricated product-user handles without dereferencing them") {
+    sessions_fixture fx;
+
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = "bad-owner";
+    create.BucketId = "Region:Coop";
+    create.MaxPlayers = 4;
+    create.LocalUserId = fabricated_product_user_id();
+    EOS_HSessionModification modification =
+        reinterpret_cast<EOS_HSessionModification>(static_cast<std::uintptr_t>(1));
+    CHECK(fx.sessions.create_session_modification(&create, &modification) ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK((modification == 0));
+
+    fx.host("safe-session", "Region:Coop", 4);
+    EOS_ProductUserId players[] = {fabricated_product_user_id()};
+    EOS_Sessions_RegisterPlayersOptions add = {};
+    add.ApiVersion = EOS_SESSIONS_REGISTERPLAYERS_API_LATEST;
+    add.SessionName = "safe-session";
+    add.PlayersToRegister = players;
+    add.PlayersToRegisterCount = 1;
+    g_simple_fired = false;
+    fx.sessions.register_players(&add, 0, on_registered);
+    CHECK_FALSE(g_simple_fired);
+    fx.callbacks.tick();
+    CHECK(g_simple_fired);
+    CHECK(g_simple_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(g_registered_count == 0);
+    CHECK((g_registered_player == 0));
+
+    EOS_Sessions_UnregisterPlayersOptions remove = {};
+    remove.ApiVersion = EOS_SESSIONS_UNREGISTERPLAYERS_API_LATEST;
+    remove.SessionName = "safe-session";
+    remove.PlayersToUnregister = players;
+    remove.PlayersToUnregisterCount = 1;
+    g_simple_fired = false;
+    g_simple_result = EOS_EResult::EOS_UnexpectedError;
+    fx.sessions.unregister_players(&remove, 0, on_unregistered);
+    CHECK_FALSE(g_simple_fired);
+    fx.callbacks.tick();
+    CHECK(g_simple_fired);
+    CHECK(g_simple_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(g_registered_count == 0);
+    CHECK((g_registered_player == 0));
+
+    EOS_Sessions_CreateSessionSearchOptions create_search = {};
+    create_search.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create_search.MaxSearchResults = 4;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create_search, &search) == EOS_EResult::EOS_Success);
+
+    EOS_SessionSearch_SetTargetUserIdOptions target = {};
+    target.ApiVersion = EOS_SESSIONSEARCH_SETTARGETUSERID_API_LATEST;
+    target.TargetUserId = fabricated_product_user_id();
+    CHECK(fx.sessions.search_set_target_user(search, &target) ==
+          EOS_EResult::EOS_InvalidParameters);
+
+    EOS_SessionSearch_SetSessionIdOptions session_id = {};
+    session_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+    session_id.SessionId = "safe-session-id";
+    REQUIRE(fx.sessions.search_set_session_id(search, &session_id) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fabricated_product_user_id();
+    g_find_fired = false;
+    fx.sessions.search_find(search, &find, 0, on_find);
+    CHECK_FALSE(g_find_fired);
+    fx.callbacks.tick();
+    CHECK(g_find_fired);
+    CHECK(g_find_result == EOS_EResult::EOS_InvalidParameters);
+    fx.sessions.search_release(search);
+
+    EOS_Sessions_IsUserInSessionOptions membership = {};
+    membership.ApiVersion = EOS_SESSIONS_ISUSERINSESSION_API_LATEST;
+    membership.SessionName = "safe-session";
+    membership.TargetUserId = fabricated_product_user_id();
+    CHECK(fx.sessions.is_user_in_session(&membership) == EOS_EResult::EOS_InvalidParameters);
+}
 
 TEST_CASE("creating a session gives it an id and seats the host") {
     sessions_fixture fx;
@@ -640,6 +793,45 @@ TEST_CASE("a forged verdict from a non-host cannot stuff the roster with ghosts"
     fx.sessions.active_release(active);
 }
 
+TEST_CASE("a session join request with trailing bytes cannot consume a seat") {
+    sessions_fixture fx;
+    const std::string session_id = fx.host("my-game", "b", 4);
+    const std::string peer_id(32, 'a');
+
+    // The host accepts join requests only from a peer Connect has authenticated.
+    connect_infos peer;
+    peer.product_user_id = peer_id;
+    peer.display_name = "RemotePlayer";
+    byte_writer connect_writer;
+    serialize(connect_writer, peer);
+    net_envelope connect_envelope;
+    connect_envelope.type_tag = static_cast<u16>(message_type::connect_response);
+    connect_envelope.source_id = peer_id;
+    connect_envelope.payload = connect_writer.data();
+    REQUIRE(fx.connect.on_network_message(connect_envelope));
+    REQUIRE(fx.connect.is_known_peer(peer_id));
+
+    session_join_request request;
+    request.session_id = session_id;
+    byte_writer writer;
+    serialize(writer, request);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::session_join_request);
+    envelope.source_id = peer_id;
+    envelope.game_id = fx.settings.product_id();
+    envelope.payload = writer.data();
+    envelope.payload.push_back(0xa5);
+    CHECK(fx.sessions.on_network_message(envelope));
+
+    EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
+    copy.SessionName = "my-game";
+    EOS_HActiveSession active = 0;
+    REQUIRE(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_Success);
+    CHECK(fx.sessions.active_registered_count(active) == 1);
+    fx.sessions.active_release(active);
+}
+
 // Review regression: joined participants must not be able to remove the session owner.
 TEST_CASE("a participant cannot remove the session owner from the roster") {
     sessions_fixture fx;
@@ -844,4 +1036,255 @@ TEST_CASE("an older SessionSearch_Find struct has no local user, so we must not 
     REQUIRE(g_find_fired);
     CHECK(g_find_result == EOS_EResult::EOS_Success);
     fx.sessions.search_release(search);
+}
+
+TEST_CASE("the callback cap drops a Session join before pending state or optimistic insertion") {
+    sessions_fixture fx;
+    const std::string hosted_id = fx.host("source", "cap", 4);
+
+    // Obtain a real details handle for the hosted session, then join it under a distinct local
+    // name. This drives the same sdk_sessions pending-state path used by a remote result.
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 10;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_SetSessionIdOptions by_id = {};
+    by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+    by_id.SessionId = hosted_id.c_str();
+    REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    REQUIRE(fx.sessions.search_result_count(search) == 1);
+    EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+    pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    pick.SessionIndex = 0;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(fx.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+    fx.sessions.search_release(search);
+
+    const std::size_t limit = callback_manager::default_callback_retention_limit();
+    EOS_Sessions_StartSessionOptions missing = {};
+    missing.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    missing.SessionName = "missing";
+    for (std::size_t i = 0; i < limit; ++i) {
+        fx.sessions.start_session(&missing, 0, on_simple);
+    }
+    REQUIRE(fx.callbacks.retained_callback_count() == limit);
+
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionName = "joined-copy";
+    join.SessionHandle = details;
+    join.LocalUserId = fx.me();
+    fx.sessions.join_session(
+        &join, 0, reinterpret_cast<EOS_Sessions_OnJoinSessionCallback>(on_simple));
+    CHECK(fx.callbacks.retained_callback_count() == limit);
+    CHECK(fx.sessions.pending_operation_count() == 0);
+
+    EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
+    copy.SessionName = join.SessionName;
+    EOS_HActiveSession active = 0;
+    CHECK(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_NotFound);
+    CHECK(active == 0);
+
+    fx.callbacks.tick();
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+    fx.sessions.join_session(
+        &join, 0, reinterpret_cast<EOS_Sessions_OnJoinSessionCallback>(on_simple));
+    CHECK(fx.callbacks.retained_callback_count() == 1);
+    CHECK(fx.sessions.pending_operation_count() == 1);
+    REQUIRE(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_Success);
+    fx.sessions.active_release(active);
+    fx.sessions.details_release(details);
+}
+
+TEST_CASE("the callback cap preserves completed Session search results and sends nothing") {
+    sessions_fixture fx;
+    const std::string known_id = fx.host("cap-known", "cap", 4);
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 10;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_SetSessionIdOptions by_id = {};
+    by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+    by_id.SessionId = known_id.c_str();
+    REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    REQUIRE(g_find_fired);
+    REQUIRE(g_find_result == EOS_EResult::EOS_Success);
+    REQUIRE(fx.sessions.search_result_count(search) == 1);
+
+    // Change the query, but keep the last completed answer visible until this new Find is admitted.
+    by_id.SessionId = "cap-search-missing";
+    REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+    g_find_fired = false;
+    g_find_result = EOS_EResult::EOS_UnexpectedError;
+
+    const std::size_t limit = callback_manager::default_callback_retention_limit();
+    EOS_Sessions_StartSessionOptions missing = {};
+    missing.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    missing.SessionName = "missing";
+    for (std::size_t i = 0; i < limit; ++i) {
+        fx.sessions.start_session(&missing, 0, on_simple);
+    }
+
+    const std::size_t outbound_before = fx.sessions.outbound_message_count();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    CHECK(fx.callbacks.retained_callback_count() == limit);
+    CHECK(fx.sessions.pending_operation_count() == 0);
+    CHECK(fx.sessions.search_result_count(search) == 1);
+    CHECK_FALSE(g_find_fired);
+    CHECK(g_find_result == EOS_EResult::EOS_UnexpectedError);
+    CHECK(fx.sessions.outbound_message_count() == outbound_before);
+
+    EOS_SessionSearch_CopySearchResultByIndexOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    copy.SessionIndex = 0;
+    EOS_HSessionDetails old_result = 0;
+    REQUIRE(fx.sessions.search_copy_result(search, &copy, &old_result) == EOS_EResult::EOS_Success);
+    EOS_SessionDetails_Info* old_info = 0;
+    REQUIRE(fx.sessions.details_copy_info(old_result, &old_info) == EOS_EResult::EOS_Success);
+    REQUIRE(old_info != 0);
+    CHECK(std::string(old_info->SessionId) == known_id);
+    release_session_details_info(old_info);
+    fx.sessions.details_release(old_result);
+
+    fx.callbacks.tick();
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+    g_find_fired = false;
+    g_find_result = EOS_EResult::EOS_UnexpectedError;
+    fx.sessions.search_find(search, &find, 0, on_find);
+    CHECK(fx.sessions.pending_operation_count() == 1);
+    fx.callbacks.tick();
+    CHECK(g_find_fired);
+    CHECK(g_find_result == EOS_EResult::EOS_Success);
+    CHECK(fx.sessions.pending_operation_count() == 0);
+    CHECK(fx.sessions.search_result_count(search) == 0);
+    fx.sessions.search_release(search);
+}
+
+TEST_CASE("the full callback cap rejects stateful Session mutations before state or traffic") {
+    sessions_fixture fx;
+    fx.host("my-game", "cap", 4);
+
+    EOS_ProductUserId observer =
+        id_registry::instance().get_product_user_id(std::string(32, 'a'));
+    register_now(fx, "my-game", &observer, 1);
+    EOS_HActiveSession active = copy_active(fx, "my-game");
+    REQUIRE(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_Pending);
+    REQUIRE(fx.sessions.active_registered_count(active) == 2);
+    const std::size_t outbound_before = fx.sessions.outbound_message_count();
+
+    const std::size_t limit = callback_manager::default_callback_retention_limit();
+    REQUIRE(limit == 4096);
+    EOS_Sessions_StartSessionOptions missing = {};
+    missing.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    missing.SessionName = "missing";
+    for (std::size_t i = 0; i < limit; ++i) {
+        fx.sessions.start_session(&missing, 0, on_simple);
+    }
+    REQUIRE(fx.callbacks.retained_callback_count() == limit);
+
+    // start_session uses the generic completion path. A rejected completion must leave both the
+    // live state and the member broadcast counter untouched.
+    u32 start_callbacks = 0;
+    EOS_Sessions_StartSessionOptions start = {};
+    start.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    start.SessionName = "my-game";
+    fx.sessions.start_session(&start, &start_callbacks, on_counted_simple);
+    CHECK(start_callbacks == 0);
+    CHECK(fx.callbacks.retained_callback_count() == limit);
+    CHECK(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_Pending);
+    CHECK(fx.sessions.active_registered_count(active) == 2);
+    CHECK(fx.sessions.outbound_message_count() == outbound_before);
+
+    // register_players carries a separately allocated player array in its completion. Rejection
+    // must free that payload without committing its candidate roster or sending any notice.
+    EOS_ProductUserId newcomer =
+        id_registry::instance().get_product_user_id(std::string(32, 'b'));
+    EOS_Sessions_RegisterPlayersOptions add = {};
+    add.ApiVersion = EOS_SESSIONS_REGISTERPLAYERS_API_LATEST;
+    add.SessionName = "my-game";
+    add.PlayersToRegister = &newcomer;
+    add.PlayersToRegisterCount = 1;
+    u32 register_callbacks = 0;
+    fx.sessions.register_players(&add, &register_callbacks, on_counted_registered);
+    CHECK(register_callbacks == 0);
+    CHECK(fx.callbacks.retained_callback_count() == limit);
+    CHECK(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_Pending);
+    CHECK(fx.sessions.active_registered_count(active) == 2);
+    CHECK(fx.sessions.outbound_message_count() == outbound_before);
+
+    fx.callbacks.tick();
+    REQUIRE(fx.callbacks.retained_callback_count() == 0);
+
+    // Once capacity is available, both calls are retained for a later Tick while their state
+    // changes commit atomically with admission. The observer sees the start, then the observer and
+    // newcomer see the roster update.
+    fx.sessions.start_session(&start, &start_callbacks, on_counted_simple);
+    CHECK(start_callbacks == 0);
+    CHECK(fx.callbacks.retained_callback_count() == 1);
+    CHECK(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_InProgress);
+    CHECK(fx.sessions.active_registered_count(active) == 2);
+    CHECK(fx.sessions.outbound_message_count() == outbound_before + 1);
+
+    fx.sessions.register_players(&add, &register_callbacks, on_counted_registered);
+    CHECK(register_callbacks == 0);
+    CHECK(fx.callbacks.retained_callback_count() == 2);
+    CHECK(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_InProgress);
+    CHECK(fx.sessions.active_registered_count(active) == 3);
+    CHECK(fx.sessions.outbound_message_count() == outbound_before + 3);
+
+    fx.callbacks.tick();
+    CHECK(start_callbacks == 1);
+    CHECK(register_callbacks == 1);
+    CHECK(fx.callbacks.retained_callback_count() == 0);
+    fx.sessions.active_release(active);
+}
+
+TEST_CASE("releasing an in-flight Session search cancels and frees it on the next Tick") {
+    sessions_fixture fx;
+    const std::size_t cycles = 64;
+
+    for (std::size_t i = 0; i < cycles; ++i) {
+        CAPTURE(i);
+        EOS_Sessions_CreateSessionSearchOptions create = {};
+        create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+        create.MaxSearchResults = 10;
+        EOS_HSessionSearch search = 0;
+        REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+
+        EOS_SessionSearch_SetSessionIdOptions by_id = {};
+        by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+        by_id.SessionId = "cancel-before-tick";
+        REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+
+        EOS_SessionSearch_FindOptions find = {};
+        find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+        find.LocalUserId = fx.me();
+        g_find_fired = false;
+        fx.sessions.search_find(search, &find, 0, on_find);
+        REQUIRE(fx.callbacks.retained_callback_count() == 1);
+        REQUIRE(fx.sessions.pending_operation_count() == 1);
+
+        fx.sessions.search_release(search);
+        CHECK(fx.callbacks.retained_callback_count() == 1);
+        CHECK(fx.sessions.pending_operation_count() == 1);
+
+        fx.callbacks.tick();
+        CHECK_FALSE(g_find_fired);
+        CHECK(fx.callbacks.retained_callback_count() == 0);
+        CHECK(fx.sessions.pending_operation_count() == 0);
+    }
 }

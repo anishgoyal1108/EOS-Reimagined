@@ -13,16 +13,15 @@
 
 namespace {
 
-eosr::sdk_integrated_platform* checked_integrated(EOS_HIntegratedPlatform handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HIntegratedPlatform>(
-                      platform->interface_handle(eosr::if_integratedplatform))) {
-        return 0;
-    }
-    return &platform->integrated_platform();
+eosr::sdk_integrated_platform* resolve_integrated(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created())
+        ? &platform->integrated_platform() : 0;
+}
+
+typedef eosr::interface_lease<eosr::sdk_integrated_platform> locked_integrated;
+
+locked_integrated checked_integrated(EOS_HIntegratedPlatform handle) {
+    return locked_integrated(handle, eosr::if_integratedplatform, resolve_integrated);
 }
 
 } // namespace
@@ -74,7 +73,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_SetUserLoginStatus(
                                  "EOS_IntegratedPlatform_SetUserLoginStatus",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_integrated_platform* integrated = checked_integrated(Handle);
+    locked_integrated integrated = checked_integrated(Handle);
     const EOS_EResult result =
         (integrated != 0) ? integrated->set_user_login_status(Options)
                           : EOS_EResult::EOS_InvalidParameters;
@@ -88,7 +87,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_FinalizeDeferredUserLogout(
                                  "EOS_IntegratedPlatform_FinalizeDeferredUserLogout",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_integrated_platform* integrated = checked_integrated(Handle);
+    locked_integrated integrated = checked_integrated(Handle);
     const EOS_EResult result =
         (integrated != 0) ? integrated->finalize_deferred_user_logout(Options)
                           : EOS_EResult::EOS_InvalidParameters;
@@ -102,7 +101,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_IntegratedPlatform_AddNotifyUserLoginSt
     eosr::trace_scope eosr_trace(
         eosr::global_tracer(), "EOS_IntegratedPlatform_AddNotifyUserLoginStatusChanged",
         Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
-    eosr::sdk_integrated_platform* integrated = checked_integrated(Handle);
+    locked_integrated integrated = checked_integrated(Handle);
     const EOS_NotificationId result =
         (integrated != 0)
             ? integrated->add_notify_user_login_status_changed(
@@ -116,7 +115,7 @@ EOS_DECLARE_FUNC(void) EOS_IntegratedPlatform_RemoveNotifyUserLoginStatusChanged
     eosr::trace_scope eosr_trace(
         eosr::global_tracer(), "EOS_IntegratedPlatform_RemoveNotifyUserLoginStatusChanged", 0,
         eosr::call_mode::sync);
-    eosr::sdk_integrated_platform* integrated = checked_integrated(Handle);
+    locked_integrated integrated = checked_integrated(Handle);
     if (integrated != 0) {
         integrated->remove_notify_user_login_status_changed(NotificationId);
     }
@@ -129,7 +128,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_SetUserPreLogoutCallback(
     eosr::trace_scope eosr_trace(
         eosr::global_tracer(), "EOS_IntegratedPlatform_SetUserPreLogoutCallback",
         Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
-    eosr::sdk_integrated_platform* integrated = checked_integrated(Handle);
+    locked_integrated integrated = checked_integrated(Handle);
     const EOS_EResult result =
         (integrated != 0)
             ? integrated->set_user_pre_logout_callback(Options, ClientData, CallbackFunction)
@@ -143,7 +142,7 @@ EOS_DECLARE_FUNC(void) EOS_IntegratedPlatform_ClearUserPreLogoutCallback(
     eosr::trace_scope eosr_trace(
         eosr::global_tracer(), "EOS_IntegratedPlatform_ClearUserPreLogoutCallback",
         Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
-    eosr::sdk_integrated_platform* integrated = checked_integrated(Handle);
+    locked_integrated integrated = checked_integrated(Handle);
     if (integrated != 0) {
         integrated->clear_user_pre_logout_callback(Options);
     }

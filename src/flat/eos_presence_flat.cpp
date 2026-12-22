@@ -14,24 +14,18 @@
 
 namespace {
 
-eosr::sdk_presence* live_presence() {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    return &platform->presence();
+eosr::sdk_presence* resolve_presence(eosr::sdk_platform* platform) {
+    return (platform != 0 && platform->is_created()) ? &platform->presence() : 0;
 }
 
-// The Presence handle itself is the platform's slot, so it can be checked exactly.
-eosr::sdk_presence* checked_presence(EOS_HPresence handle) {
-    eosr::sdk_platform* platform = eosr::platform_current();
-    if (platform == 0 || !platform->is_created()) {
-        return 0;
-    }
-    if (handle != reinterpret_cast<EOS_HPresence>(platform->interface_handle(eosr::if_presence))) {
-        return 0;
-    }
-    return &platform->presence();
+typedef eosr::interface_lease<eosr::sdk_presence> locked_presence;
+
+locked_presence live_presence() {
+    return locked_presence(eosr::if_presence, resolve_presence);
+}
+
+locked_presence checked_presence(EOS_HPresence handle) {
+    return locked_presence(handle, eosr::if_presence, resolve_presence);
 }
 
 } // namespace
@@ -43,7 +37,7 @@ EOS_DECLARE_FUNC(void) EOS_Presence_QueryPresence(EOS_HPresence Handle, const EO
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Presence_QueryPresence",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     if (presence != 0) {
         presence->query_presence(Options, ClientData, CompletionDelegate);
     }
@@ -53,7 +47,7 @@ EOS_DECLARE_FUNC(EOS_Bool) EOS_Presence_HasPresence(EOS_HPresence Handle, const 
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Presence_HasPresence",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     const EOS_Bool result = (presence != 0) ? presence->has_presence(Options) : EOS_FALSE;
     return eosr::traced_bool(eosr_trace, result);
 }
@@ -63,7 +57,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Presence_CopyPresence(EOS_HPresence Handle, co
     eosr::trace_scope eosr_trace(trace, "EOS_Presence_CopyPresence",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     if (presence == 0) {
         // The header promises OutPresence is NULL on any non-success return.
         if (OutPresence != 0) {
@@ -88,7 +82,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Presence_CreatePresenceModification(EOS_HPrese
     eosr::trace_scope eosr_trace(trace, "EOS_Presence_CreatePresenceModification",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     if (presence == 0) {
         if (OutPresenceModificationHandle != 0) {
             *OutPresenceModificationHandle = 0;
@@ -115,7 +109,7 @@ EOS_DECLARE_FUNC(void) EOS_Presence_SetPresence(EOS_HPresence Handle, const EOS_
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Presence_SetPresence",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::async);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     if (presence != 0) {
         presence->set_presence(Options, ClientData, CompletionDelegate);
     }
@@ -125,7 +119,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Presence_GetJoinInfo(EOS_HPresence Handle, con
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Presence_GetJoinInfo",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     const EOS_EResult result =
         (presence != 0) ? presence->get_join_info(Options, OutBuffer, InOutBufferLength)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -147,7 +141,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Presence_AddNotifyOnPresenceChanged(EOS
                                  "EOS_Presence_AddNotifyOnPresenceChanged",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     const EOS_NotificationId result =
         (presence != 0)
             ? presence->add_notify_on_presence_changed(ClientData, NotificationHandler)
@@ -159,8 +153,7 @@ EOS_DECLARE_FUNC(void) EOS_Presence_RemoveNotifyOnPresenceChanged(EOS_HPresence 
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Presence_RemoveNotifyOnPresenceChanged", 0,
                                  eosr::call_mode::sync);
-    (void)Handle;
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = checked_presence(Handle);
     if (presence != 0) {
         presence->remove_notify_on_presence_changed(NotificationId);
     }
@@ -172,7 +165,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Presence_AddNotifyJoinGameAccepted(EOS_
                                  "EOS_Presence_AddNotifyJoinGameAccepted",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = checked_presence(Handle);
+    locked_presence presence = checked_presence(Handle);
     const EOS_NotificationId result =
         (presence != 0)
             ? presence->add_notify_join_game_accepted(ClientData, NotificationFn)
@@ -184,8 +177,7 @@ EOS_DECLARE_FUNC(void) EOS_Presence_RemoveNotifyJoinGameAccepted(EOS_HPresence H
     eosr::trace_scope eosr_trace(eosr::global_tracer(),
                                  "EOS_Presence_RemoveNotifyJoinGameAccepted", 0,
                                  eosr::call_mode::sync);
-    (void)Handle;
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = checked_presence(Handle);
     if (presence != 0) {
         presence->remove_notify_join_game_accepted(InId);
     }
@@ -204,7 +196,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetStatus(EOS_HPresenceMo
                                  "EOS_PresenceModification_SetStatus",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_set_status(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -216,7 +208,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetRawRichText(EOS_HPrese
                                  "EOS_PresenceModification_SetRawRichText",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_set_raw_rich_text(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -227,7 +219,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetData(EOS_HPresenceModi
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_PresenceModification_SetData",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_set_data(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -239,7 +231,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_DeleteData(EOS_HPresenceM
                                  "EOS_PresenceModification_DeleteData",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_delete_data(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -251,7 +243,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetJoinInfo(EOS_HPresence
                                  "EOS_PresenceModification_SetJoinInfo",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_set_join_info(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -263,7 +255,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetTemplateId(EOS_HPresen
                                  "EOS_PresenceModification_SetTemplateId",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_set_template_id(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -275,7 +267,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetTemplateData(EOS_HPres
                                  "EOS_PresenceModification_SetTemplateData",
                                  Options != 0 ? Options->ApiVersion : 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     const EOS_EResult result =
         (presence != 0) ? presence->modification_set_template_data(Handle, Options)
                         : EOS_EResult::EOS_InvalidParameters;
@@ -285,7 +277,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetTemplateData(EOS_HPres
 EOS_DECLARE_FUNC(void) EOS_PresenceModification_Release(EOS_HPresenceModification PresenceModificationHandle) {
     eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_PresenceModification_Release", 0,
                                  eosr::call_mode::sync);
-    eosr::sdk_presence* presence = live_presence();
+    locked_presence presence = live_presence();
     if (presence != 0) {
         presence->modification_release(PresenceModificationHandle);
     }

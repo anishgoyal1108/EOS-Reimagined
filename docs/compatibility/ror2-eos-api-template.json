@@ -1,0 +1,1343 @@
+{
+  "schema_version": 2,
+  "document_purpose": "Immutable static and provenance template for Risk of Rain 2 EOS capture summaries",
+  "emulator_source": {
+    "repository": "https://github.com/anishgoyal1108/EOS-Reimagined",
+    "ref": "main",
+    "commit": "46e4b4fcc4ea9aab8f91e3a27333fffb5f904f97",
+    "checked_date": "2026-07-17"
+  },
+  "capture": {
+    "status": "not_run",
+    "launcher_verified_legitimate_install": false,
+    "manual_launch_authorized": false,
+    "event_sequence_embedded": false
+  },
+  "game": {
+    "title": "Risk of Rain 2",
+    "build_id": "21587608",
+    "executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878"
+  },
+  "sdk": {
+    "genuine_dll_sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+    "proxy_dll_sha256": "EABE752DE4110B827C325101A82831607C5190F42A01808AB0A3E736131EAD64",
+    "sdk_version": "1.16.1-27379709",
+    "exact_export_parity_verified": true
+  },
+  "static_analysis": {
+    "status": "completed_read_only_official_install",
+    "generated_utc": "2026-07-18T02:46:20Z",
+    "generated_utc_scope": "Fresh metadata/PE census of the launcher-verified official Steam build.",
+    "runtime_evidence": false,
+    "source_install_runtime_eligible": true,
+    "source_install_reason": "Official Steam app 632360 build 21587608, verified by its installed app manifest; this subsection records static inspection only.",
+    "official_launcher_manifest_found": true,
+    "registered_steam_libraries_checked": 2,
+    "unity_version": "2021.3.33f1",
+    "game_executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878",
+    "ror2_managed_sha256": "0497A902A7AAF3C97FA2F1251A5364723B0C1B422839F7002A4B5F9C02563E4F",
+    "eos_managed_sha256": "A103097BFD6929DA7B6DFB4156D9B96742E8FD86939951BE31B4AA8E59291F67",
+    "native_sdk": {
+      "source_install_kind": "official_steam",
+      "sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+      "authenticode": "valid Epic Games Inc. signature",
+      "embedded_version": "1.16.1-27379709",
+      "named_export_count": 672,
+      "ordinal_base": 1,
+      "highest_ordinal": 672,
+      "exact_name_ordinal_inventory_verified": true,
+      "proxy_parity_verified": true,
+      "proxy_sha256": "EABE752DE4110B827C325101A82831607C5190F42A01808AB0A3E736131EAD64",
+      "call_traced_named_export_count": 672,
+      "detailed_wrapper_count": 106,
+      "argument_opaque_generic_wrapper_count": 566,
+      "untraced_export_count": 0,
+      "verification_scope": "Static PE name/ordinal and routing-manifest parity for the genuine DLL from the official Steam build and the exact proxy used by the authorized captures."
+    },
+    "static_module_import_census": {
+      "status": "completed_read_only_official_install",
+      "generated_utc": "2026-07-18T02:46:20Z",
+      "runtime_evidence": false,
+      "source_install_kind": "official_steam",
+      "module_candidates": 161,
+      "modules_scanned": 161,
+      "module_error_count": 0,
+      "complete": true,
+      "modules_touching_eos": 4,
+      "native_pe_static_import_count": 0,
+      "native_pe_delay_import_count": 0,
+      "managed_pinvoke_row_count": 615,
+      "managed_pinvoke_unique_symbol_count": 613,
+      "managed_pinvoke_metadata_source": "Exact ECMA-335 ImplMap rows resolved through ModuleRef and #Strings; raw #Strings membership is not treated as an import.",
+      "dynamic_resolver_linked_symbol_count": 0,
+      "raw_eos_string_candidate_unique_count": 614,
+      "raw_string_candidates_are_imports": false,
+      "exact_inventory_file": "ror2-eos-import-census.json",
+      "exact_inventory_sha256": "2BD0E318CCDC07021F7B6BAECA162BBBE3F95018749CD087466948168F49C042",
+      "emulator_release_named_export_count": 638,
+      "emulator_release_sha256": "595D9B877936D34517D3BB88AF26604EDA7A956E95E26653DB3937D37A792ABF",
+      "reference_sdk_named_export_count": 672,
+      "loader_fatal_missing_count": 0,
+      "optional_delayed_missing_count": 0,
+      "pinvoke_required_missing_count": 0,
+      "dynamic_required_missing_count": 0,
+      "verification_scope": "Static scan of all 161 suffix-selected modules in the official Steam tree. Exact managed ImplMap and native PE import/export evidence only; no module was loaded."
+    },
+    "managed_metadata": {
+      "total_eos_call_sites": 589,
+      "referenced_interface_families": [
+        "Achievements",
+        "Auth",
+        "Connect",
+        "Ecom",
+        "Friends",
+        "Leaderboards",
+        "Lobby",
+        "Logging",
+        "P2P",
+        "Platform",
+        "Stats",
+        "UI",
+        "UserInfo"
+      ],
+      "non_lobby_action_surface": {
+        "Achievements": [
+          "CopyAchievementDefinitionV2ByAchievementId",
+          "QueryPlayerAchievements",
+          "UnlockAchievements"
+        ],
+        "Auth": [
+          "CopyUserAuthToken",
+          "LinkAccount",
+          "Login"
+        ],
+        "Connect": [
+          "AddNotifyAuthExpiration",
+          "CopyProductUserExternalAccountByIndex",
+          "CreateUser",
+          "GetExternalAccountMapping",
+          "Login",
+          "QueryExternalAccountMappings",
+          "QueryProductUserIdMappings"
+        ],
+        "Ecom": [
+          "QueryOwnership"
+        ],
+        "Friends": [
+          "AddNotifyFriendsUpdate",
+          "GetFriendAtIndex",
+          "GetFriendsCount",
+          "QueryFriends"
+        ],
+        "Leaderboards": [
+          "CopyLeaderboardRecordByIndex",
+          "CopyLeaderboardUserScoreByIndex",
+          "GetLeaderboardRecordCount",
+          "GetLeaderboardUserScoreCount",
+          "QueryLeaderboardDefinitions",
+          "QueryLeaderboardRanks",
+          "QueryLeaderboardUserScores"
+        ],
+        "P2P": [
+          "AcceptConnection",
+          "AddNotifyPeerConnectionClosed",
+          "AddNotifyPeerConnectionRequest",
+          "CloseConnection",
+          "ReceivePacket",
+          "SendPacket"
+        ],
+        "Stats": [
+          "CopyStatByName",
+          "GetStatsCount",
+          "IngestStat",
+          "QueryStats"
+        ],
+        "UI": [
+          "ShowFriends"
+        ],
+        "UserInfo": [
+          "CopyUserInfo",
+          "QueryUserInfo"
+        ]
+      },
+      "referenced_lobby_operations": [
+        "EOS_Platform_GetLobbyInterface",
+        "EOS_Lobby_AddNotifyJoinLobbyAccepted",
+        "EOS_Lobby_AddNotifyLobbyInviteAccepted",
+        "EOS_Lobby_AddNotifyLobbyInviteReceived",
+        "EOS_Lobby_AddNotifyLobbyUpdateReceived",
+        "EOS_Lobby_CopyLobbyDetailsHandle",
+        "EOS_Lobby_CopyLobbyDetailsHandleByInviteId",
+        "EOS_Lobby_CopyLobbyDetailsHandleByUiEventId",
+        "EOS_Lobby_CreateLobby",
+        "EOS_Lobby_CreateLobbySearch",
+        "EOS_Lobby_JoinLobby",
+        "EOS_Lobby_LeaveLobby",
+        "EOS_Lobby_SendInvite",
+        "EOS_Lobby_UpdateLobby",
+        "EOS_Lobby_UpdateLobbyModification",
+        "EOS_LobbyDetails_CopyAttributeByIndex",
+        "EOS_LobbyDetails_CopyAttributeByKey",
+        "EOS_LobbyDetails_CopyInfo",
+        "EOS_LobbyDetails_CopyMemberAttributeByKey",
+        "EOS_LobbyDetails_GetAttributeCount",
+        "EOS_LobbyDetails_GetLobbyOwner",
+        "EOS_LobbyDetails_GetMemberByIndex",
+        "EOS_LobbyDetails_GetMemberCount",
+        "EOS_LobbyDetails_Release",
+        "EOS_LobbyModification_AddAttribute",
+        "EOS_LobbyModification_AddMemberAttribute",
+        "EOS_LobbyModification_RemoveAttribute",
+        "EOS_LobbyModification_RemoveMemberAttribute",
+        "EOS_LobbyModification_SetPermissionLevel",
+        "EOS_LobbyModification_Release",
+        "EOS_LobbySearch_CopySearchResultByIndex",
+        "EOS_LobbySearch_Find",
+        "EOS_LobbySearch_GetSearchResultCount",
+        "EOS_LobbySearch_SetLobbyId",
+        "EOS_LobbySearch_SetParameter",
+        "EOS_LobbySearch_Release"
+      ],
+      "not_referenced_in_ror2_managed_code": [
+        "EOS_Lobby_DestroyLobby",
+        "EOS_Lobby_JoinLobbyById",
+        "EOS_Lobby_AddNotifyLobbyMemberUpdateReceived",
+        "EOS_Lobby_AddNotifyLobbyMemberStatusReceived"
+      ],
+      "managed_sdk_api_latest": {
+        "EOS_Lobby_CreateLobby": 9,
+        "EOS_Lobby_JoinLobby": 4,
+        "EOS_Lobby_JoinLobbyById": 2,
+        "EOS_LobbyDetails_Info": 3,
+        "EOS_LobbyModification_AddAttribute": 2,
+        "EOS_LobbyModification_AddMemberAttribute": 2,
+        "other_referenced_lobby_option_structs": 1
+      },
+      "create_defaults": {
+        "bucket_id": "gbx_internal",
+        "permission_level": 0,
+        "presence_enabled": true,
+        "invites_allowed": true,
+        "host_migration_enabled": true,
+        "rtc_enabled": false,
+        "join_by_id_enabled": false,
+        "explicit_lobby_id": false
+      },
+      "search": {
+        "regular_max_results": 50,
+        "clipboard_max_results": 1,
+        "comparison_operators": [
+          0
+        ],
+        "statically_identified_filter_keys": [
+          "_mh",
+          "build_id"
+        ]
+      },
+      "statically_identified_attribute_keys": [
+        "_ds",
+        "_map",
+        "_mh",
+        "_pw",
+        "_svgm",
+        "_svmpl",
+        "_svnm",
+        "_svplc",
+        "_svtags",
+        "appid",
+        "build_id",
+        "joinable",
+        "lobbytype",
+        "name",
+        "player_count",
+        "qp",
+        "qp_cutoff_time",
+        "rulebook",
+        "server_address",
+        "server_id",
+        "starting",
+        "total_max_players",
+        "v"
+      ],
+      "p2p_socket_name": "RoR2EOS",
+      "source_install_kind": "historical_disqualified_repack",
+      "runtime_evidence": false,
+      "current_official_build_applicability": "not_established",
+      "official_high_level_rescan_retained": false,
+      "evidence_boundary": "The retained official scan proves the ImplMap/PE census, not these high-level call-site/create/search inferences. Consult runtime_evidence for fields independently corroborated by the authorized official captures.",
+      "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+      "source_eos_wrapper_sha256": "1DEFF4B78C0FF2A4C8B094DF897A1638E54069D351A65BEC4E44242B11170508"
+    },
+    "limitations": [
+      "Metadata references prove compiled call paths, not that a path ran in a particular workflow.",
+      "Managed SDK ApiLatest constants are static wrapper behavior, not callback traces.",
+      "The 613-unique-symbol exact ImplMap/PE census is static evidence and does not show which functions a runtime workflow loads or invokes."
+    ],
+    "source_install_kind": "official_steam",
+    "game_build_id": "21587608",
+    "historical_disqualified_source": {
+      "status": "completed_read_only",
+      "runtime_evidence": false,
+      "superseded_for_current_compatibility_claims": true,
+      "source_install_runtime_eligible": false,
+      "source_install_reason": "FitGirl/RUNE repack with a substituted Steam API; no official-launcher manifest was present. No game or shipped library was executed.",
+      "official_launcher_manifest_found": false,
+      "game_executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878",
+      "ror2_managed_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+      "eos_managed_sha256": "1DEFF4B78C0FF2A4C8B094DF897A1638E54069D351A65BEC4E44242B11170508",
+      "native_sdk": {
+        "sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+        "authenticode": "valid Epic Games Inc. signature",
+        "embedded_version": "1.16.1-27379709",
+        "named_export_count": 672,
+        "ordinal_base": 1,
+        "highest_ordinal": 672,
+        "exact_name_ordinal_inventory_verified": true,
+        "proxy_parity_verified": true,
+        "proxy_sha256": "8CCD5CBCB19DBFA0F8C63C0B39848B06BB02D0896F98695C171020CBC0D0D806",
+        "call_traced_named_export_count": 672,
+        "detailed_wrapper_count": 106,
+        "argument_opaque_generic_wrapper_count": 566,
+        "untraced_export_count": 0,
+        "verification_scope": "Static PE name/ordinal and routing-manifest parity; the signed original was not loaded or executed."
+      },
+      "static_module_import_census": {
+        "status": "completed_read_only",
+        "generated_utc": "2026-07-17T20:54:50Z",
+        "runtime_evidence": false,
+        "module_candidates": 165,
+        "modules_scanned": 165,
+        "module_error_count": 0,
+        "complete": true,
+        "modules_touching_eos": 5,
+        "native_pe_static_import_count": 0,
+        "native_pe_delay_import_count": 0,
+        "managed_pinvoke_row_count": 615,
+        "managed_pinvoke_unique_symbol_count": 613,
+        "managed_pinvoke_metadata_source": "Exact ECMA-335 ImplMap rows resolved through ModuleRef and #Strings; raw #Strings membership is not treated as an import.",
+        "dynamic_resolver_linked_symbol_count": 0,
+        "raw_eos_string_candidate_unique_count": 614,
+        "raw_string_candidates_are_imports": false,
+        "exact_inventory_file": null,
+        "exact_inventory_sha256": "F80F548AEBFF54EAE45501FF707A5741BAB0565BE2EA9E429C6D2DEDFDC02B14",
+        "emulator_release_named_export_count": 638,
+        "emulator_release_sha256": "F4844AC8FC391E9813FA941EA98B6C10A57D03001319EA4BA1D33331A7E4F752",
+        "reference_sdk_named_export_count": 672,
+        "loader_fatal_missing_count": 0,
+        "optional_delayed_missing_count": 0,
+        "pinvoke_required_missing_count": 0,
+        "dynamic_required_missing_count": 0,
+        "verification_scope": "Static scan of exact managed ImplMap metadata and native PE import/export tables only. All 613 unique EOS P/Invoke requirements are present in the Release emulator. No dynamic-only requirement was proved: 614 raw EOS-looking strings are retained only as candidates. No module or library was loaded or executed.",
+        "artifact_retained": false,
+        "artifact_note": "The current ror2-eos-import-census.json is the fresh official-install census; this nested object preserves only the superseded historical aggregate and digest."
+      },
+      "limitation": "This earlier repack-derived snapshot remains historical static evidence only and is not a source for the official runtime or current compatibility claims.",
+      "source_install_kind": "historical_disqualified_repack",
+      "managed_metadata_location": "static_analysis.managed_metadata"
+    }
+  },
+  "trace_coverage": {
+    "scope": "no exact proxy export inventory supplied",
+    "export_inventory_file": null,
+    "export_inventory_source": null,
+    "export_count": null,
+    "call_traced_export_count": null,
+    "detailed_wrapper_count": null,
+    "argument_opaque_generic_call_wrapper_count": null,
+    "untraced_original_only_or_ordinal_export_count": null,
+    "instrumentation_complete_for_inventory": false,
+    "limitation": "Capture summaries must attach the exact-original proxy export inventory."
+  },
+  "privacy": {
+    "tokens_or_credentials_logged": false,
+    "attribute_values_logged": false,
+    "generic_wrapper_arguments_logged": false,
+    "identity_key_logged": false,
+    "user_ids": "run/key-namespace-scoped HMAC-SHA-256 pseudonyms; never comparable across captures with different identity namespaces",
+    "lobby_ids": "run/key-namespace-scoped HMAC-SHA-256 pseudonyms; never comparable across captures with different identity namespaces"
+  },
+  "apis": {
+    "EOS_Auth_Login": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_ByteArray_ToString": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Connect_AddNotifyAuthExpiration": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Connect_CopyProductUserExternalAccountByIndex": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Connect_CreateUser": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Connect_ExternalAccountInfo_Release": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Connect_Login": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Connect_QueryProductUserIdMappings": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_EResult_IsOperationComplete": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Initialize": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_CopyAttributeByIndex": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_CopyAttributeByKey": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_CopyInfo": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_CopyMemberAttributeByKey": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_GetAttributeCount": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_GetLobbyOwner": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_GetMemberByIndex": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_GetMemberCount": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_Info_Release": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyDetails_Release": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_AddAttribute": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_AddMemberAttribute": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_Release": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_RemoveAttribute": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_RemoveMemberAttribute": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_SetPermissionLevel": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_CopySearchResultByIndex": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_Find": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_GetSearchResultCount": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_Release": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_SetLobbyId": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_SetParameter": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyJoinLobbyAccepted": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyInviteAccepted": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyInviteReceived": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyMemberStatusReceived": {
+      "imported": null,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyMemberUpdateReceived": {
+      "imported": null,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyUpdateReceived": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_Attribute_Release": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CopyLobbyDetailsHandle": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CopyLobbyDetailsHandleByInviteId": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CopyLobbyDetailsHandleByUiEventId": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CreateLobby": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CreateLobbySearch": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_DestroyLobby": {
+      "imported": null,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_JoinLobby": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_JoinLobbyById": {
+      "imported": null,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_LeaveLobby": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_SendInvite": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_UpdateLobby": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_UpdateLobbyModification": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Logging_SetCallback": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Logging_SetLogLevel": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_P2P_AddNotifyPeerConnectionClosed": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_P2P_AddNotifyPeerConnectionRequest": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_P2P_ReceivePacket": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_Create": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_GetAuthInterface": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_GetConnectInterface": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_GetLobbyInterface": {
+      "imported": null,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_GetP2PInterface": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_Release": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Platform_Tick": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_ProductUserId_FromString": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_ProductUserId_IsValid": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_ProductUserId_ToString": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Shutdown": {
+      "imported": null,
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    }
+  },
+  "paired_trace_evidence": {
+    "status": "not_run",
+    "authoritative_pairing_ready": false
+  },
+  "event_sequence": [],
+  "observed_attributes": [],
+  "observed_operators": [],
+  "comparison_operator_legend": {
+    "0": "equal",
+    "1": "not_equal",
+    "2": "greater_than",
+    "3": "greater_than_or_equal",
+    "4": "less_than",
+    "5": "less_than_or_equal",
+    "6": "distance",
+    "7": "any_of",
+    "8": "not_any_of",
+    "9": "one_of",
+    "10": "not_one_of",
+    "11": "contains",
+    "12": "regex_match",
+    "13": "size"
+  },
+  "notes": [
+    "Per-API imported and delay_imported fields describe only an attached native PE import inventory. Official managed ImplMap requirements are recorded separately in static_analysis.static_module_import_census and ror2-eos-import-census.json.",
+    "historical_managed_reference and its adjacent provenance describe only the disqualified historical repack scan; applicability to the official build is not established.",
+    "Attribute keys and types may be recorded, but attribute values are always redacted."
+  ],
+  "artifact_kind": "compatibility_template",
+  "observed_operator_observations": [],
+  "observed_search_parameters": [],
+  "observed_safe_facts": []
+}

@@ -105,7 +105,7 @@ public:
     void record_search(const char* reason, const std::string& peer, std::size_t count,
                        bool failure = false);
     void record_net(const std::string& event, const std::vector<trace_field>& fields,
-                    bool failure = false);
+                    bool failure = false, const std::string& corr = std::string());
 
     // trace_meta_source: the envelope for the sink's own run_start / rotate / shutdown records, sharing
     // this run's sequence counter and clock with everything else.

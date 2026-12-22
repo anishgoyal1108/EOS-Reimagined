@@ -271,6 +271,7 @@ sdk_sessions::sdk_sessions(sdk_settings& settings, callback_manager& callbacks,
       network_(network),
       connect_(connect),
       next_search_id_(1),
+      outbound_messages_(0),
       registered_(false) {
 }
 
@@ -354,6 +355,7 @@ const sdk_sessions::session* sdk_sessions::find_by_id(const std::string& session
 }
 
 void sdk_sessions::send_to(const std::string& peer, message_type type, const byte_writer& payload) {
+    ++outbound_messages_;
     net_envelope envelope;
     envelope.type_tag = static_cast<u16>(type);
     envelope.source_id = settings_.product_user_id();
@@ -380,10 +382,10 @@ void sdk_sessions::broadcast_session(const session& entry) {
     send_to_members(entry, message_type::session_infos, writer, std::string());
 }
 
-void sdk_sessions::deliver(callback_type_id type, std::size_t info_size,
+bool sdk_sessions::deliver(callback_type_id type, std::size_t info_size,
                            completion_delegate delegate, void* client_data, EOS_EResult code) {
     if (delegate == 0) {
-        return;
+        return false;
     }
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(type, info_size, delegate);
@@ -391,7 +393,7 @@ void sdk_sessions::deliver(callback_type_id type, std::size_t info_size,
     prefix->result_code = code;
     prefix->client_data = client_data;
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    return callbacks_.add_callback(this, std::move(result));
 }
 
 void sdk_sessions::queue_stub_result(void* client_data, completion_delegate delegate,
@@ -429,7 +431,7 @@ EOS_EResult sdk_sessions::create_session_modification(
     if (options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST) ||
         options->SessionName == 0 || options->SessionName[0] == '\0' || options->BucketId == 0 ||
-        options->LocalUserId == 0) {
+        !id_registry::instance().owns_product_user_id(options->LocalUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // A game may pin the session id, but only within the length the SDK allows -- and only if its
@@ -632,6 +634,9 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
 
     EOS_EResult code = EOS_EResult::EOS_Success;
     session* entry = find_by_name(object->session_name);
+    session candidate;
+    bool commit = false;
+    bool broadcast = false;
 
     if (object->creating) {
         const std::string new_id =
@@ -643,34 +648,37 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
             // empty id that would alias every other id-less lookup.
             code = EOS_EResult::EOS_UnexpectedError;
         } else {
-            session created;
-            created.infos = object->infos;
-            created.local_user = object->local_user;
-            created.local_state = session::hosting;
-            created.infos.session_id = new_id;
-            created.infos.owner_id = object->local_user;
-            created.infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+            candidate.infos = object->infos;
+            candidate.local_user = object->local_user;
+            candidate.local_state = session::hosting;
+            candidate.infos.session_id = new_id;
+            candidate.infos.owner_id = object->local_user;
+            candidate.infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
             // The host is in its own session, and registered, which is what lets it later answer
             // a join and register others.
-            created.infos.registered_players.push_back(object->local_user);
-            created.infos.open_slots = open_slots_of(created.infos);
-            sessions_[object->session_name] = created;
+            candidate.infos.registered_players.push_back(object->local_user);
+            candidate.infos.open_slots = open_slots_of(candidate.infos);
+            commit = true;
         }
     } else if (entry == 0) {
         code = EOS_EResult::EOS_NotFound;
     } else {
-        // The id and the state belong to the session, not to a modification, so a game cannot
-        // rewrite either by staging one.
+        // Build the replacement off to the side. The id, state, and roster belong to the live
+        // session and cannot be rewritten by staging a modification.
+        candidate = *entry;
         const std::string keep_id = entry->infos.session_id;
         const i32 keep_state = entry->infos.state;
         const std::vector<std::string> keep_registered = entry->infos.registered_players;
-        entry->infos = object->infos;
-        entry->infos.session_id = keep_id;
-        entry->infos.state = keep_state;
-        entry->infos.owner_id = entry->infos.owner_id.empty() ? entry->local_user : entry->infos.owner_id;
-        entry->infos.registered_players = keep_registered;
-        entry->infos.open_slots = open_slots_of(entry->infos);
-        broadcast_session(*entry);
+        candidate.infos = object->infos;
+        candidate.infos.session_id = keep_id;
+        candidate.infos.state = keep_state;
+        candidate.infos.owner_id = candidate.infos.owner_id.empty()
+                                       ? candidate.local_user
+                                       : candidate.infos.owner_id;
+        candidate.infos.registered_players = keep_registered;
+        candidate.infos.open_slots = open_slots_of(candidate.infos);
+        commit = true;
+        broadcast = true;
     }
 
     // The callback carries the name and the id, so both have to outlive the call.
@@ -681,11 +689,22 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
                                     reinterpret_cast<completion_delegate>(delegate)));
     info->ResultCode = code;
     info->ClientData = client_data;
-    const session* settled = find_by_name(object->session_name);
+    const std::string settled_id =
+        commit ? candidate.infos.session_id
+               : (entry != 0 ? entry->infos.session_id : std::string());
     info->SessionName = duplicate(object->session_name);
-    info->SessionId = duplicate(settled != 0 ? settled->infos.session_id : std::string());
+    info->SessionId = duplicate(settled_id);
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
+
+    if (commit) {
+        sessions_[object->session_name] = candidate;
+        if (broadcast) {
+            broadcast_session(sessions_[object->session_name]);
+        }
+    }
 }
 
 void sdk_sessions::destroy_session(const EOS_Sessions_DestroySessionOptions* options,
@@ -708,6 +727,11 @@ void sdk_sessions::destroy_session(const EOS_Sessions_DestroySessionOptions* opt
                 EOS_EResult::EOS_NotFound);
         return;
     }
+    if (!deliver(cb_destroy, sizeof(EOS_Sessions_DestroySessionCallbackInfo),
+                 reinterpret_cast<completion_delegate>(delegate), client_data,
+                 EOS_EResult::EOS_Success)) {
+        return;
+    }
 
     // Destroying a session we host ends it for everyone. Destroying one we merely joined is us
     // leaving, so we give the seat back instead — otherwise the host holds it for a player who
@@ -726,9 +750,6 @@ void sdk_sessions::destroy_session(const EOS_Sessions_DestroySessionOptions* opt
         send_to_members(*entry, message_type::session_unregister, writer, std::string());
     }
     sessions_.erase(options->SessionName);
-
-    deliver(cb_destroy, sizeof(EOS_Sessions_DestroySessionCallbackInfo),
-            reinterpret_cast<completion_delegate>(delegate), client_data, EOS_EResult::EOS_Success);
 }
 
 void sdk_sessions::start_session(const EOS_Sessions_StartSessionOptions* options, void* client_data,
@@ -759,10 +780,13 @@ void sdk_sessions::start_session(const EOS_Sessions_StartSessionOptions* options
                 EOS_EResult::EOS_InvalidParameters);
         return;
     }
+    if (!deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
+                 reinterpret_cast<completion_delegate>(delegate), client_data,
+                 EOS_EResult::EOS_Success)) {
+        return;
+    }
     entry->infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_InProgress);
     broadcast_session(*entry);
-    deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
-            reinterpret_cast<completion_delegate>(delegate), client_data, EOS_EResult::EOS_Success);
 }
 
 void sdk_sessions::end_session(const EOS_Sessions_EndSessionOptions* options, void* client_data,
@@ -790,11 +814,14 @@ void sdk_sessions::end_session(const EOS_Sessions_EndSessionOptions* options, vo
                 EOS_EResult::EOS_InvalidParameters);
         return;
     }
+    if (!deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
+                 reinterpret_cast<completion_delegate>(delegate), client_data,
+                 EOS_EResult::EOS_Success)) {
+        return;
+    }
     entry->infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Ended);
     // Members have to learn a match ended, just as they learn it started.
     broadcast_session(*entry);
-    deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
-            reinterpret_cast<completion_delegate>(delegate), client_data, EOS_EResult::EOS_Success);
 }
 
 void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* options,
@@ -811,6 +838,15 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
                 EOS_EResult::EOS_InvalidParameters);
         return;
     }
+    for (u32 i = 0; i < options->PlayersToRegisterCount; ++i) {
+        const EOS_ProductUserId player = options->PlayersToRegister[i];
+        if (player != 0 && !id_registry::instance().owns_product_user_id(player)) {
+            deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
+                    reinterpret_cast<completion_delegate>(delegate), client_data,
+                    EOS_EResult::EOS_InvalidParameters);
+            return;
+        }
+    }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
         deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
@@ -826,6 +862,7 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
         return;
     }
 
+    session candidate = *entry;
     std::vector<std::string> changed;
     for (u32 i = 0; i < options->PlayersToRegisterCount; i++) {
         EOS_ProductUserId player = options->PlayersToRegister[i];
@@ -833,22 +870,13 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
             continue;
         }
         const std::string id = player->id_str;
-        if (contains(entry->infos.registered_players, id)) {
+        if (contains(candidate.infos.registered_players, id)) {
             continue;
         }
-        entry->infos.registered_players.push_back(id);
+        candidate.infos.registered_players.push_back(id);
         changed.push_back(id);
     }
-    entry->infos.open_slots = open_slots_of(entry->infos);
-
-    if (!changed.empty()) {
-        session_members notice;
-        notice.session_id = entry->infos.session_id;
-        notice.player_ids = changed;
-        byte_writer writer;
-        serialize(writer, notice);
-        send_to_members(*entry, message_type::session_register, writer, std::string());
-    }
+    candidate.infos.open_slots = open_slots_of(candidate.infos);
 
     std::unique_ptr<frame_result> result(new frame_result());
     EOS_Sessions_RegisterPlayersCallbackInfo* info =
@@ -860,7 +888,19 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
     info->RegisteredPlayers = alloc_player_array(changed);
     info->RegisteredPlayersCount = static_cast<u32>(changed.size());
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
+
+    if (!changed.empty()) {
+        *entry = candidate;
+        session_members notice;
+        notice.session_id = entry->infos.session_id;
+        notice.player_ids = changed;
+        byte_writer writer;
+        serialize(writer, notice);
+        send_to_members(*entry, message_type::session_register, writer, std::string());
+    }
 }
 
 void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOptions* options,
@@ -878,6 +918,15 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
                 EOS_EResult::EOS_InvalidParameters);
         return;
     }
+    for (u32 i = 0; i < options->PlayersToUnregisterCount; ++i) {
+        const EOS_ProductUserId player = options->PlayersToUnregister[i];
+        if (player != 0 && !id_registry::instance().owns_product_user_id(player)) {
+            deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
+                    reinterpret_cast<completion_delegate>(delegate), client_data,
+                    EOS_EResult::EOS_InvalidParameters);
+            return;
+        }
+    }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
         deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
@@ -892,6 +941,7 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
         return;
     }
 
+    session candidate = *entry;
     std::vector<std::string> changed;
     for (u32 i = 0; i < options->PlayersToUnregisterCount; i++) {
         EOS_ProductUserId player = options->PlayersToUnregister[i];
@@ -899,22 +949,13 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
             continue;
         }
         const std::string id = player->id_str;
-        if (!contains(entry->infos.registered_players, id)) {
+        if (!contains(candidate.infos.registered_players, id)) {
             continue;
         }
-        remove_from(entry->infos.registered_players, id);
+        remove_from(candidate.infos.registered_players, id);
         changed.push_back(id);
     }
-    entry->infos.open_slots = open_slots_of(entry->infos);
-
-    if (!changed.empty()) {
-        session_members notice;
-        notice.session_id = entry->infos.session_id;
-        notice.player_ids = changed;
-        byte_writer writer;
-        serialize(writer, notice);
-        send_to_members(*entry, message_type::session_unregister, writer, std::string());
-    }
+    candidate.infos.open_slots = open_slots_of(candidate.infos);
 
     std::unique_ptr<frame_result> result(new frame_result());
     EOS_Sessions_UnregisterPlayersCallbackInfo* info =
@@ -927,7 +968,19 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
     info->UnregisteredPlayers = alloc_player_array(changed);
     info->UnregisteredPlayersCount = static_cast<u32>(changed.size());
     result->set_done(true);
-    callbacks_.add_callback(this, std::move(result));
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
+
+    if (!changed.empty()) {
+        *entry = candidate;
+        session_members notice;
+        notice.session_id = entry->infos.session_id;
+        notice.player_ids = changed;
+        byte_writer writer;
+        serialize(writer, notice);
+        send_to_members(*entry, message_type::session_unregister, writer, std::string());
+    }
 }
 
 void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, void* client_data,
@@ -938,7 +991,7 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     details_object* found = (options != 0) ? details_.find(options->SessionHandle) : 0;
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_JOINSESSION_API_LATEST) ||
         options->SessionName == 0 || options->SessionName[0] == '\0' || found == 0 ||
-        options->LocalUserId == 0) {
+        !id_registry::instance().owns_product_user_id(options->LocalUserId)) {
         deliver(cb_join, sizeof(EOS_Sessions_JoinSessionCallbackInfo),
                 reinterpret_cast<completion_delegate>(delegate), client_data,
                 EOS_EResult::EOS_InvalidParameters);
@@ -966,14 +1019,13 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     joining.infos = found->infos;
     joining.local_user = options->LocalUserId->id_str;
     joining.local_state = session::joining;
-    sessions_[options->SessionName] = joining;
-
     // We do not decide whether we are in; the host does. The result stays open until it answers.
+    // Retain that result before recording an optimistic session or sending the request, so callback
+    // backpressure drops the entire newest operation rather than leaving a dangling pending key.
     session_join_request request;
     request.session_id = found->infos.session_id;
     byte_writer writer;
     serialize(writer, request);
-    send_to(found->infos.owner_id, message_type::session_join_request, writer);
 
     std::unique_ptr<frame_result> result(new frame_result());
     EOS_Sessions_JoinSessionCallbackInfo* info = static_cast<EOS_Sessions_JoinSessionCallbackInfo*>(
@@ -982,12 +1034,17 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     info->ResultCode = EOS_EResult::EOS_TimedOut; // stands until the host says otherwise
     info->ClientData = client_data;
     frame_result* raw = result.get();
-    callbacks_.add_callback(this, std::move(result));
-
     pending_join waiting;
     waiting.session_id = found->infos.session_id;
     waiting.deadline = std::chrono::steady_clock::now() + join_timeout;
     pending_joins_[raw] = waiting;
+    if (!callbacks_.add_callback(this, std::move(result)) ||
+        pending_joins_.find(raw) == pending_joins_.end()) {
+        return;
+    }
+
+    sessions_[options->SessionName] = joining;
+    send_to(found->infos.owner_id, message_type::session_join_request, writer);
 }
 
 
@@ -1029,7 +1086,7 @@ EOS_EResult sdk_sessions::search_set_target_user(
     search_object* object = searches_.find(handle);
     if (object == 0 || options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETTARGETUSERID_API_LATEST) ||
-        options->TargetUserId == 0) {
+        !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->query.target_user_id = options->TargetUserId->id_str;
@@ -1108,7 +1165,8 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_FIND_API_LATEST) ||
         // A version-1 struct is ApiVersion and nothing else, so there is no local user in it to
         // require -- and looking for one would read past the end of what the game handed us.
-        (has_local_user && options->LocalUserId == 0)
+        (has_local_user &&
+         !id_registry::instance().owns_product_user_id(options->LocalUserId))
     ) {
         deliver(cb_find, sizeof(EOS_SessionSearch_FindCallbackInfo),
                 reinterpret_cast<completion_delegate>(delegate), client_data,
@@ -1131,42 +1189,41 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
         return;
     }
 
-    object->results.clear();
-    object->searching = true;
+    // Build the prospective search state away from the public handle. If callback admission is
+    // rejected, the caller must retain the last completed result set and a non-pending search.
+    session_search query = object->query;
     char id[32];
-    std::snprintf(id, sizeof(id), "%llu", static_cast<unsigned long long>(next_search_id_++));
-    object->query.search_id = id;
-    object->query.max_results = object->max_results;
+    std::snprintf(id, sizeof(id), "%llu", static_cast<unsigned long long>(next_search_id_));
+    query.search_id = id;
+    query.max_results = object->max_results;
+    std::vector<session_infos> results;
 
     // A host finds what it is hosting, but never a session it merely joined: those are the host's
     // to surface, and a searcher should not turn up games it is already in. This is the local twin
     // of the rule that only a host advertises over the network.
     std::map<std::string, session>::const_iterator local = sessions_.begin();
     for (; local != sessions_.end(); ++local) {
-        if (object->results.size() >= object->max_results) {
+        if (results.size() >= object->max_results) {
             break;
         }
         if (local->second.local_state == session::hosting &&
-            session_matches(local->second.infos, object->query)) {
-            object->results.push_back(local->second.infos);
+            session_matches(local->second.infos, query)) {
+            results.push_back(local->second.infos);
         }
     }
 
     // Ask every peer. Each one answers, even with nothing, so the search finishes as soon as they
     // all have rather than waiting out the deadline.
     byte_writer writer;
-    serialize(writer, object->query);
+    serialize(writer, query);
     const std::vector<std::string> peers = network_.peer_ids();
-    object->awaiting.clear();
+    std::set<std::string> awaiting;
     for (std::size_t i = 0; i < peers.size(); i++) {
-        if (by_user && peers[i] != object->query.target_user_id) {
+        if (by_user && peers[i] != query.target_user_id) {
             continue; // only that player can answer a search aimed at them
         }
-        send_to(peers[i], message_type::session_search, writer);
-        object->awaiting.insert(peers[i]);
+        awaiting.insert(peers[i]);
     }
-    object->deadline = std::chrono::steady_clock::now() + search_timeout;
-    global_tracer().record_search("sessions_started", std::string(), object->awaiting.size());
 
     std::unique_ptr<frame_result> result(new frame_result());
     EOS_SessionSearch_FindCallbackInfo* info = static_cast<EOS_SessionSearch_FindCallbackInfo*>(
@@ -1176,8 +1233,24 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
     info->ResultCode = EOS_EResult::EOS_Success;
     info->ClientData = client_data;
     frame_result* raw = result.get();
-    callbacks_.add_callback(this, std::move(result));
     pending_finds_[raw] = handle;
+    if (!callbacks_.add_callback(this, std::move(result)) ||
+        pending_finds_.find(raw) == pending_finds_.end()) {
+        return;
+    }
+
+    ++next_search_id_;
+    object->query = query;
+    object->results.swap(results);
+    object->awaiting.swap(awaiting);
+    object->searching = true;
+    object->deadline = std::chrono::steady_clock::now() + search_timeout;
+    for (std::size_t i = 0; i < peers.size(); ++i) {
+        if (object->awaiting.count(peers[i]) != 0) {
+            send_to(peers[i], message_type::session_search, writer);
+        }
+    }
+    global_tracer().record_search("sessions_started", std::string(), object->awaiting.size());
 }
 
 u32 sdk_sessions::search_result_count(void* handle) const {
@@ -1212,15 +1285,9 @@ EOS_EResult sdk_sessions::search_copy_result(
 }
 
 void sdk_sessions::search_release(void* handle) {
-    // A search still in flight has a result waiting on it, so forget the link before the data goes.
-    std::map<frame_result*, void*>::iterator it = pending_finds_.begin();
-    while (it != pending_finds_.end()) {
-        if (it->second == handle) {
-            pending_finds_.erase(it++);
-        } else {
-            ++it;
-        }
-    }
+    // Keep an in-flight result linked after releasing its search. The next tick recognizes the
+    // missing handle, turns the result into a no-op completion, and releases its retained slot.
+    // Erasing the link here would make run_callbacks return false forever for an unowned result.
     searches_.release(handle);
 }
 
@@ -1466,7 +1533,8 @@ void sdk_sessions::active_release(void* handle) {
 EOS_EResult sdk_sessions::is_user_in_session(
     const EOS_Sessions_IsUserInSessionOptions* options) const {
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_ISUSERINSESSION_API_LATEST) ||
-        options->SessionName == 0 || options->TargetUserId == 0) {
+        options->SessionName == 0 ||
+        !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     std::map<std::string, session>::const_iterator it = sessions_.find(options->SessionName);
@@ -1502,7 +1570,10 @@ bool sdk_sessions::run_callbacks(frame_result& result) {
         search_object* object = searches_.find(find_it->second);
         if (object == 0) {
             global_tracer().record_search("sessions_cancelled", std::string(), 0);
-            return true; // the game let the search go; nothing left to wait for
+            // Release is cancellation: retire the result without crossing the game's delegate.
+            result.create_callback(cb_find, sizeof(EOS_SessionSearch_FindCallbackInfo), 0);
+            result.set_done(true);
+            return true;
         }
         // Every peer answers, so an empty waiting list means the answer is complete.
         if (object->awaiting.empty() || now > object->deadline) {
@@ -1564,6 +1635,10 @@ void sdk_sessions::free_callback(frame_result& result) {
     }
 }
 
+std::size_t sdk_sessions::pending_operation_count() const {
+    return pending_finds_.size() + pending_joins_.size();
+}
+
 bool sdk_sessions::cb_run_frame() {
     return false;
 }
@@ -1589,7 +1664,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::session_search)) {
         session_search query;
-        if (!deserialize(reader, query)) {
+        if (!deserialize(reader, query) || !reader.at_end()) {
             return true;
         }
         session_search_response answer;
@@ -1622,7 +1697,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
             return true;
         }
         session_search_response answer;
-        if (!deserialize(reader, answer)) {
+        if (!deserialize(reader, answer) || !reader.at_end()) {
             return true;
         }
         std::map<frame_result*, void*>::iterator it = pending_finds_.begin();
@@ -1657,7 +1732,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::session_join_request)) {
         session_join_request request;
-        if (!deserialize(reader, request)) {
+        if (!deserialize(reader, request) || !reader.at_end()) {
             return true;
         }
         session* entry = find_by_id(request.session_id);
@@ -1693,7 +1768,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::session_join_response)) {
         session_join_response answer;
-        if (!deserialize(reader, answer)) {
+        if (!deserialize(reader, answer) || !reader.at_end()) {
             return true;
         }
         session* entry = find_by_id(answer.session_id);
@@ -1758,7 +1833,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::session_infos)) {
         session_infos infos;
-        if (!deserialize(reader, infos)) {
+        if (!deserialize(reader, infos) || !reader.at_end()) {
             return true;
         }
         session* entry = find_by_id(infos.session_id);
@@ -1776,7 +1851,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::session_destroy)) {
         session_destroy notice;
-        if (!deserialize(reader, notice)) {
+        if (!deserialize(reader, notice) || !reader.at_end()) {
             return true;
         }
         std::map<std::string, session>::iterator it = sessions_.begin();
@@ -1794,7 +1869,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
     if (message.type_tag == static_cast<u16>(message_type::session_register) ||
         message.type_tag == static_cast<u16>(message_type::session_unregister)) {
         session_members notice;
-        if (!deserialize(reader, notice)) {
+        if (!deserialize(reader, notice) || !reader.at_end()) {
             return true;
         }
         session* entry = find_by_id(notice.session_id);

@@ -27,6 +27,18 @@ const char* const emulator_build = EOSR_BUILD_ID;
 const char* const emulator_build = "eosr (unknown build)";
 #endif
 
+#if defined(EOSR_BUILD_CONFIG)
+const char* const build_configuration = EOSR_BUILD_CONFIG;
+#else
+const char* const build_configuration = "unknown";
+#endif
+
+#if defined(EOSR_BUILD_COMPILER)
+const char* const build_compiler = EOSR_BUILD_COMPILER;
+#else
+const char* const build_compiler = "unknown";
+#endif
+
 const int max_run_id_attempts = 16; // bump the suffix this many times before giving up on a collision
 
 #if defined(_WIN32)
@@ -199,6 +211,8 @@ bool tracer::write_runtime_json(const std::string& run_dir, const resolved_confi
     writer.begin_object();
     writer.field_uint("schema_version", 1);
     writer.field_string("emulator_build", emulator_build);
+    writer.field_string("build_configuration", build_configuration);
+    writer.field_string("compiler", build_compiler);
     if (created.empty()) {
         writer.field_null("created_utc");
     } else {
@@ -484,12 +498,12 @@ void tracer::record_search(const char* reason, const std::string& peer, std::siz
 }
 
 void tracer::record_net(const std::string& event, const std::vector<trace_field>& fields,
-                        bool failure) {
+                        bool failure, const std::string& corr) {
     if (!enabled()) {
         return;
     }
     const trace_level at = failure ? trace_level::errors : trace_level::lifecycle;
-    sink_.write(at, serialize_net(next_envelope(), event, fields));
+    sink_.write(at, serialize_net(next_envelope(), event, fields, corr));
 }
 
 void tracer::on_profile(const std::string& product_user_id) {
@@ -588,9 +602,9 @@ const char* traced_string(trace_scope& scope, const char* value) {
 }
 
 EOS_NotificationId traced_notification(trace_scope& scope, EOS_NotificationId value) {
-    sdk_platform* platform = platform_current();
-    const std::string token = (platform != 0 && value != EOS_INVALID_NOTIFICATIONID)
-                                  ? platform->callbacks().notification_trace_token(value)
+    platform_lease lease = platform_acquire_current();
+    const std::string token = (lease && value != EOS_INVALID_NOTIFICATIONID)
+                                  ? lease.get()->callbacks().notification_trace_token(value)
                                   : std::string();
     scope.returns_notification(token);
     return value;

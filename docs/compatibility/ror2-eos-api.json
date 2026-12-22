@@ -1,0 +1,5080 @@
+{
+  "schema_version": 2,
+  "document_purpose": "Launcher-verified Risk of Rain 2 EOS compatibility observations from independent captures",
+  "emulator_source": {
+    "repository": "https://github.com/anishgoyal1108/EOS-Reimagined",
+    "ref": "main",
+    "commit": "46e4b4fcc4ea9aab8f91e3a27333fffb5f904f97",
+    "checked_date": "2026-07-17"
+  },
+  "capture": {
+    "status": "observed_independent_captures",
+    "launcher_verified_legitimate_install": true,
+    "manual_launch_authorized": true,
+    "generated_utc": "2026-07-18T03:48:17+00:00",
+    "capture_ids": [
+      "m1-runtime-01",
+      "m1-runtime-02"
+    ],
+    "capture_count": 2,
+    "event_count": 109440,
+    "aggregation": "set_union_of_independent_captures",
+    "ordering_scope": "within_capture_only",
+    "cross_capture_order_established": false,
+    "identity_scope": "run_id_and_identity_namespace",
+    "cross_capture_identity_comparable": false,
+    "run_id": null,
+    "identity_namespace": null,
+    "instance_ids": [],
+    "first_order": null,
+    "last_order": null,
+    "event_sequence_embedded": false
+  },
+  "game": {
+    "title": "Risk of Rain 2",
+    "build_id": "21587608",
+    "executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878"
+  },
+  "sdk": {
+    "genuine_dll_sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+    "proxy_dll_sha256": "EABE752DE4110B827C325101A82831607C5190F42A01808AB0A3E736131EAD64",
+    "sdk_version": "1.16.1-27379709",
+    "exact_export_parity_verified": true
+  },
+  "static_analysis": {
+    "status": "completed_read_only_official_install",
+    "generated_utc": "2026-07-18T02:46:20Z",
+    "generated_utc_scope": "Fresh metadata/PE census of the launcher-verified official Steam build.",
+    "runtime_evidence": false,
+    "source_install_runtime_eligible": true,
+    "source_install_reason": "Official Steam app 632360 build 21587608, verified by its installed app manifest; this subsection records static inspection only.",
+    "official_launcher_manifest_found": true,
+    "registered_steam_libraries_checked": 2,
+    "unity_version": "2021.3.33f1",
+    "game_executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878",
+    "ror2_managed_sha256": "0497A902A7AAF3C97FA2F1251A5364723B0C1B422839F7002A4B5F9C02563E4F",
+    "eos_managed_sha256": "A103097BFD6929DA7B6DFB4156D9B96742E8FD86939951BE31B4AA8E59291F67",
+    "native_sdk": {
+      "source_install_kind": "official_steam",
+      "sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+      "authenticode": "valid Epic Games Inc. signature",
+      "embedded_version": "1.16.1-27379709",
+      "named_export_count": 672,
+      "ordinal_base": 1,
+      "highest_ordinal": 672,
+      "exact_name_ordinal_inventory_verified": true,
+      "proxy_parity_verified": true,
+      "proxy_sha256": "EABE752DE4110B827C325101A82831607C5190F42A01808AB0A3E736131EAD64",
+      "call_traced_named_export_count": 672,
+      "detailed_wrapper_count": 106,
+      "argument_opaque_generic_wrapper_count": 566,
+      "untraced_export_count": 0,
+      "verification_scope": "Static PE name/ordinal and routing-manifest parity for the genuine DLL from the official Steam build and the exact proxy used by the authorized captures."
+    },
+    "static_module_import_census": {
+      "status": "completed_read_only_official_install",
+      "generated_utc": "2026-07-18T02:46:20Z",
+      "runtime_evidence": false,
+      "source_install_kind": "official_steam",
+      "module_candidates": 161,
+      "modules_scanned": 161,
+      "module_error_count": 0,
+      "complete": true,
+      "modules_touching_eos": 4,
+      "native_pe_static_import_count": 0,
+      "native_pe_delay_import_count": 0,
+      "managed_pinvoke_row_count": 615,
+      "managed_pinvoke_unique_symbol_count": 613,
+      "managed_pinvoke_metadata_source": "Exact ECMA-335 ImplMap rows resolved through ModuleRef and #Strings; raw #Strings membership is not treated as an import.",
+      "dynamic_resolver_linked_symbol_count": 0,
+      "raw_eos_string_candidate_unique_count": 614,
+      "raw_string_candidates_are_imports": false,
+      "exact_inventory_file": "ror2-eos-import-census.json",
+      "exact_inventory_sha256": "2BD0E318CCDC07021F7B6BAECA162BBBE3F95018749CD087466948168F49C042",
+      "emulator_release_named_export_count": 638,
+      "emulator_release_sha256": "595D9B877936D34517D3BB88AF26604EDA7A956E95E26653DB3937D37A792ABF",
+      "reference_sdk_named_export_count": 672,
+      "loader_fatal_missing_count": 0,
+      "optional_delayed_missing_count": 0,
+      "pinvoke_required_missing_count": 0,
+      "dynamic_required_missing_count": 0,
+      "verification_scope": "Static scan of all 161 suffix-selected modules in the official Steam tree. Exact managed ImplMap and native PE import/export evidence only; no module was loaded."
+    },
+    "managed_metadata": {
+      "total_eos_call_sites": 589,
+      "referenced_interface_families": [
+        "Achievements",
+        "Auth",
+        "Connect",
+        "Ecom",
+        "Friends",
+        "Leaderboards",
+        "Lobby",
+        "Logging",
+        "P2P",
+        "Platform",
+        "Stats",
+        "UI",
+        "UserInfo"
+      ],
+      "non_lobby_action_surface": {
+        "Achievements": [
+          "CopyAchievementDefinitionV2ByAchievementId",
+          "QueryPlayerAchievements",
+          "UnlockAchievements"
+        ],
+        "Auth": [
+          "CopyUserAuthToken",
+          "LinkAccount",
+          "Login"
+        ],
+        "Connect": [
+          "AddNotifyAuthExpiration",
+          "CopyProductUserExternalAccountByIndex",
+          "CreateUser",
+          "GetExternalAccountMapping",
+          "Login",
+          "QueryExternalAccountMappings",
+          "QueryProductUserIdMappings"
+        ],
+        "Ecom": [
+          "QueryOwnership"
+        ],
+        "Friends": [
+          "AddNotifyFriendsUpdate",
+          "GetFriendAtIndex",
+          "GetFriendsCount",
+          "QueryFriends"
+        ],
+        "Leaderboards": [
+          "CopyLeaderboardRecordByIndex",
+          "CopyLeaderboardUserScoreByIndex",
+          "GetLeaderboardRecordCount",
+          "GetLeaderboardUserScoreCount",
+          "QueryLeaderboardDefinitions",
+          "QueryLeaderboardRanks",
+          "QueryLeaderboardUserScores"
+        ],
+        "P2P": [
+          "AcceptConnection",
+          "AddNotifyPeerConnectionClosed",
+          "AddNotifyPeerConnectionRequest",
+          "CloseConnection",
+          "ReceivePacket",
+          "SendPacket"
+        ],
+        "Stats": [
+          "CopyStatByName",
+          "GetStatsCount",
+          "IngestStat",
+          "QueryStats"
+        ],
+        "UI": [
+          "ShowFriends"
+        ],
+        "UserInfo": [
+          "CopyUserInfo",
+          "QueryUserInfo"
+        ]
+      },
+      "referenced_lobby_operations": [
+        "EOS_Platform_GetLobbyInterface",
+        "EOS_Lobby_AddNotifyJoinLobbyAccepted",
+        "EOS_Lobby_AddNotifyLobbyInviteAccepted",
+        "EOS_Lobby_AddNotifyLobbyInviteReceived",
+        "EOS_Lobby_AddNotifyLobbyUpdateReceived",
+        "EOS_Lobby_CopyLobbyDetailsHandle",
+        "EOS_Lobby_CopyLobbyDetailsHandleByInviteId",
+        "EOS_Lobby_CopyLobbyDetailsHandleByUiEventId",
+        "EOS_Lobby_CreateLobby",
+        "EOS_Lobby_CreateLobbySearch",
+        "EOS_Lobby_JoinLobby",
+        "EOS_Lobby_LeaveLobby",
+        "EOS_Lobby_SendInvite",
+        "EOS_Lobby_UpdateLobby",
+        "EOS_Lobby_UpdateLobbyModification",
+        "EOS_LobbyDetails_CopyAttributeByIndex",
+        "EOS_LobbyDetails_CopyAttributeByKey",
+        "EOS_LobbyDetails_CopyInfo",
+        "EOS_LobbyDetails_CopyMemberAttributeByKey",
+        "EOS_LobbyDetails_GetAttributeCount",
+        "EOS_LobbyDetails_GetLobbyOwner",
+        "EOS_LobbyDetails_GetMemberByIndex",
+        "EOS_LobbyDetails_GetMemberCount",
+        "EOS_LobbyDetails_Release",
+        "EOS_LobbyModification_AddAttribute",
+        "EOS_LobbyModification_AddMemberAttribute",
+        "EOS_LobbyModification_RemoveAttribute",
+        "EOS_LobbyModification_RemoveMemberAttribute",
+        "EOS_LobbyModification_SetPermissionLevel",
+        "EOS_LobbyModification_Release",
+        "EOS_LobbySearch_CopySearchResultByIndex",
+        "EOS_LobbySearch_Find",
+        "EOS_LobbySearch_GetSearchResultCount",
+        "EOS_LobbySearch_SetLobbyId",
+        "EOS_LobbySearch_SetParameter",
+        "EOS_LobbySearch_Release"
+      ],
+      "not_referenced_in_ror2_managed_code": [
+        "EOS_Lobby_DestroyLobby",
+        "EOS_Lobby_JoinLobbyById",
+        "EOS_Lobby_AddNotifyLobbyMemberUpdateReceived",
+        "EOS_Lobby_AddNotifyLobbyMemberStatusReceived"
+      ],
+      "managed_sdk_api_latest": {
+        "EOS_Lobby_CreateLobby": 9,
+        "EOS_Lobby_JoinLobby": 4,
+        "EOS_Lobby_JoinLobbyById": 2,
+        "EOS_LobbyDetails_Info": 3,
+        "EOS_LobbyModification_AddAttribute": 2,
+        "EOS_LobbyModification_AddMemberAttribute": 2,
+        "other_referenced_lobby_option_structs": 1
+      },
+      "create_defaults": {
+        "bucket_id": "gbx_internal",
+        "permission_level": 1,
+        "presence_enabled": true,
+        "invites_allowed": true,
+        "host_migration_enabled": true,
+        "rtc_enabled": false,
+        "join_by_id_enabled": false,
+        "explicit_lobby_id": false,
+        "permission_level_name": "JoinViaPresence",
+        "permission_level_evidence": {
+          "value_source": "authorized_official_runtime_capture",
+          "field_meaning": "CreateLobby v9 initial option value",
+          "runtime_corroborated": true,
+          "observed_in": [
+            "m1-runtime-01",
+            "m1-runtime-02"
+          ],
+          "observed_call_count": 4,
+          "later_public_modification_is_separate": true,
+          "superseded_inherited_historical_value": 0,
+          "fresh_official_high_level_static_derivation_available": false
+        }
+      },
+      "search": {
+        "regular_max_results": 50,
+        "clipboard_max_results": 1,
+        "comparison_operators": [
+          0
+        ],
+        "statically_identified_filter_keys": [
+          "_mh",
+          "build_id"
+        ]
+      },
+      "statically_identified_attribute_keys": [
+        "_ds",
+        "_map",
+        "_mh",
+        "_pw",
+        "_svgm",
+        "_svmpl",
+        "_svnm",
+        "_svplc",
+        "_svtags",
+        "appid",
+        "build_id",
+        "joinable",
+        "lobbytype",
+        "name",
+        "player_count",
+        "qp",
+        "qp_cutoff_time",
+        "rulebook",
+        "server_address",
+        "server_id",
+        "starting",
+        "total_max_players",
+        "v"
+      ],
+      "p2p_socket_name": "RoR2EOS",
+      "source_install_kind": "historical_disqualified_repack",
+      "runtime_evidence": false,
+      "current_official_build_applicability": "not_established",
+      "official_high_level_rescan_retained": false,
+      "evidence_boundary": "The retained official scan proves the ImplMap/PE census, not these high-level call-site/create/search inferences. Consult runtime_evidence for fields independently corroborated by the authorized official captures.",
+      "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+      "source_eos_wrapper_sha256": "1DEFF4B78C0FF2A4C8B094DF897A1638E54069D351A65BEC4E44242B11170508",
+      "official_runtime_corroboration_scope": [
+        "create_defaults.permission_level"
+      ]
+    },
+    "limitations": [
+      "Metadata references prove compiled call paths, not that a path ran in a particular workflow.",
+      "Managed SDK ApiLatest constants are static wrapper behavior, not callback traces.",
+      "The 613-unique-symbol exact ImplMap/PE census is static evidence and does not show which functions a runtime workflow loads or invokes."
+    ],
+    "source_install_kind": "official_steam",
+    "game_build_id": "21587608",
+    "historical_disqualified_source": {
+      "status": "completed_read_only",
+      "runtime_evidence": false,
+      "superseded_for_current_compatibility_claims": true,
+      "source_install_runtime_eligible": false,
+      "source_install_reason": "FitGirl/RUNE repack with a substituted Steam API; no official-launcher manifest was present. No game or shipped library was executed.",
+      "official_launcher_manifest_found": false,
+      "game_executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878",
+      "ror2_managed_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+      "eos_managed_sha256": "1DEFF4B78C0FF2A4C8B094DF897A1638E54069D351A65BEC4E44242B11170508",
+      "native_sdk": {
+        "sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+        "authenticode": "valid Epic Games Inc. signature",
+        "embedded_version": "1.16.1-27379709",
+        "named_export_count": 672,
+        "ordinal_base": 1,
+        "highest_ordinal": 672,
+        "exact_name_ordinal_inventory_verified": true,
+        "proxy_parity_verified": true,
+        "proxy_sha256": "8CCD5CBCB19DBFA0F8C63C0B39848B06BB02D0896F98695C171020CBC0D0D806",
+        "call_traced_named_export_count": 672,
+        "detailed_wrapper_count": 106,
+        "argument_opaque_generic_wrapper_count": 566,
+        "untraced_export_count": 0,
+        "verification_scope": "Static PE name/ordinal and routing-manifest parity; the signed original was not loaded or executed."
+      },
+      "static_module_import_census": {
+        "status": "completed_read_only",
+        "generated_utc": "2026-07-17T20:54:50Z",
+        "runtime_evidence": false,
+        "module_candidates": 165,
+        "modules_scanned": 165,
+        "module_error_count": 0,
+        "complete": true,
+        "modules_touching_eos": 5,
+        "native_pe_static_import_count": 0,
+        "native_pe_delay_import_count": 0,
+        "managed_pinvoke_row_count": 615,
+        "managed_pinvoke_unique_symbol_count": 613,
+        "managed_pinvoke_metadata_source": "Exact ECMA-335 ImplMap rows resolved through ModuleRef and #Strings; raw #Strings membership is not treated as an import.",
+        "dynamic_resolver_linked_symbol_count": 0,
+        "raw_eos_string_candidate_unique_count": 614,
+        "raw_string_candidates_are_imports": false,
+        "exact_inventory_file": null,
+        "exact_inventory_sha256": "F80F548AEBFF54EAE45501FF707A5741BAB0565BE2EA9E429C6D2DEDFDC02B14",
+        "emulator_release_named_export_count": 638,
+        "emulator_release_sha256": "F4844AC8FC391E9813FA941EA98B6C10A57D03001319EA4BA1D33331A7E4F752",
+        "reference_sdk_named_export_count": 672,
+        "loader_fatal_missing_count": 0,
+        "optional_delayed_missing_count": 0,
+        "pinvoke_required_missing_count": 0,
+        "dynamic_required_missing_count": 0,
+        "verification_scope": "Static scan of exact managed ImplMap metadata and native PE import/export tables only. All 613 unique EOS P/Invoke requirements are present in the Release emulator. No dynamic-only requirement was proved: 614 raw EOS-looking strings are retained only as candidates. No module or library was loaded or executed.",
+        "artifact_retained": false,
+        "artifact_note": "The current ror2-eos-import-census.json is the fresh official-install census; this nested object preserves only the superseded historical aggregate and digest."
+      },
+      "limitation": "This earlier repack-derived snapshot remains historical static evidence only and is not a source for the official runtime or current compatibility claims.",
+      "source_install_kind": "historical_disqualified_repack",
+      "managed_metadata_location": "static_analysis.managed_metadata"
+    }
+  },
+  "trace_coverage": {
+    "scope": "all named exports in the exact original DLL name-and-ordinal inventory",
+    "export_inventory_file": "proxy-exports.json",
+    "export_inventory_source": "original_dll",
+    "export_count": 672,
+    "call_traced_export_count": 672,
+    "detailed_wrapper_count": 106,
+    "argument_opaque_generic_call_wrapper_count": 566,
+    "untraced_original_only_or_ordinal_export_count": 0,
+    "instrumentation_complete_for_inventory": true,
+    "limitation": "566 generic routes are argument-opaque and record invocation only; only the 106 detailed wrappers can record structured arguments, ApiVersion values, return data, or callback data.",
+    "aggregation": "common_to_all_captures",
+    "capture_ids": [
+      "m1-runtime-01",
+      "m1-runtime-02"
+    ],
+    "instrumentation_complete_for_all_captures": true
+  },
+  "privacy": {
+    "tokens_or_credentials_logged": false,
+    "attribute_values_logged": false,
+    "generic_wrapper_arguments_logged": false,
+    "identity_key_logged": false,
+    "user_ids": "run/key-namespace-scoped HMAC-SHA-256 pseudonyms; never comparable across captures with different identity namespaces",
+    "lobby_ids": "run/key-namespace-scoped HMAC-SHA-256 pseudonyms; never comparable across captures with different identity namespaces"
+  },
+  "apis": {
+    "EOS_Auth_Login": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_ByteArray_ToString": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Connect_AddNotifyAuthExpiration": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Connect_CopyProductUserExternalAccountByIndex": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 16
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 2
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Connect_CreateUser": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Connect_ExternalAccountInfo_Release": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 8
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Connect_Login": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Connect_QueryProductUserIdMappings": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 40
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 20
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_EResult_IsOperationComplete": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 66
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 31
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Initialize": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_LobbyDetails_CopyAttributeByIndex": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 45,
+            "return": 45
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_CopyAttributeByKey": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0,
+            18
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 78,
+            "return": 78
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0,
+            18
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 94,
+            "return": 94
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0,
+        18
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_CopyInfo": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 6561,
+            "return": 6561
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 789,
+            "return": 789
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_CopyMemberAttributeByKey": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0,
+            18
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 56,
+            "return": 56
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0,
+            18
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 12,
+            "return": 12
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0,
+        18
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_GetAttributeCount": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 7,
+            "return": 7
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_GetLobbyOwner": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 8042,
+            "return": 8042
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 2219,
+            "return": 2219
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_GetMemberByIndex": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 2408,
+            "return": 2408
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 761,
+            "return": 761
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_GetMemberCount": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 2415,
+            "return": 2415
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 762,
+            "return": 762
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_Info_Release": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 6561,
+            "return": 6561
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 789,
+            "return": 789
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyDetails_Release": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 13,
+            "return": 13
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "return": 3
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyModification_AddAttribute": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            2
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 32,
+            "return": 32
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            2
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 5,
+            "return": 5
+          }
+        }
+      },
+      "api_versions": [
+        2
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyModification_AddMemberAttribute": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            2
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "return": 3
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            2
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        2
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyModification_Release": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 13,
+            "return": 13
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "return": 3
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyModification_RemoveAttribute": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbyModification_RemoveMemberAttribute": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "return": 3
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbyModification_SetPermissionLevel": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbySearch_CopySearchResultByIndex": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 6,
+            "return": 6
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbySearch_Find": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "callback": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "callback",
+        "return"
+      ]
+    },
+    "EOS_LobbySearch_GetSearchResultCount": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_LobbySearch_Release": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_SetLobbyId": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_LobbySearch_SetParameter": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 2,
+            "return": 2
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_AddNotifyJoinLobbyAccepted": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_AddNotifyLobbyInviteAccepted": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_AddNotifyLobbyInviteReceived": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_AddNotifyLobbyMemberStatusReceived": {
+      "imported": false,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyMemberUpdateReceived": {
+      "imported": false,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_AddNotifyLobbyUpdateReceived": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "notification",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "notification": 11,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [],
+          "directions": [
+            "call",
+            "notification",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "notification": 2,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [],
+      "directions": [
+        "call",
+        "notification",
+        "return"
+      ]
+    },
+    "EOS_Lobby_Attribute_Release": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 128,
+            "return": 128
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 87,
+            "return": 87
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_CopyLobbyDetailsHandle": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 14,
+            "return": 14
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "return": 3
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_CopyLobbyDetailsHandleByInviteId": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CopyLobbyDetailsHandleByUiEventId": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_CreateLobby": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            9
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "callback": 3,
+            "return": 3
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            9
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "callback": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        9
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "callback",
+        "return"
+      ]
+    },
+    "EOS_Lobby_CreateLobbySearch": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Lobby_DestroyLobby": {
+      "imported": false,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_JoinLobby": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_JoinLobbyById": {
+      "imported": false,
+      "historical_managed_reference": false,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_LeaveLobby": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0,
+            10
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 8,
+            "callback": 8,
+            "return": 8
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0,
+            10
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 4,
+            "callback": 4,
+            "return": 4
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0,
+        10
+      ],
+      "directions": [
+        "call",
+        "callback",
+        "return"
+      ]
+    },
+    "EOS_Lobby_SendInvite": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": false,
+      "observed_in": [],
+      "observations_by_capture": {},
+      "api_versions": [],
+      "results": [],
+      "directions": []
+    },
+    "EOS_Lobby_UpdateLobby": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 11,
+            "callback": 11,
+            "return": 11
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "callback",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 2,
+            "callback": 2,
+            "return": 2
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "callback",
+        "return"
+      ]
+    },
+    "EOS_Lobby_UpdateLobbyModification": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 14,
+            "return": 14
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [
+            1
+          ],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 3,
+            "return": 3
+          }
+        }
+      },
+      "api_versions": [
+        1
+      ],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Logging_SetCallback": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Logging_SetLogLevel": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_P2P_AddNotifyPeerConnectionClosed": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_P2P_AddNotifyPeerConnectionRequest": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_P2P_ReceivePacket": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1215
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Platform_Create": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Platform_GetAuthInterface": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Platform_GetConnectInterface": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 57,
+            "return": 57
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 23,
+            "return": 23
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Platform_GetLobbyInterface": {
+      "imported": false,
+      "historical_managed_reference": true,
+      "historical_managed_reference_provenance": {
+        "source_install_kind": "historical_disqualified_repack",
+        "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
+        "current_official_build_applicability": "not_established",
+        "runtime_evidence": false
+      },
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Platform_GetP2PInterface": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Platform_Release": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call",
+        "return"
+      ]
+    },
+    "EOS_Platform_Tick": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 7942
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 1064
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_ProductUserId_FromString": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 22854
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 3420
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_ProductUserId_IsValid": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 2385
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 756
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_ProductUserId_ToString": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 4586
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [],
+          "directions": [
+            "call"
+          ],
+          "direction_counts": {
+            "call": 844
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [],
+      "directions": [
+        "call"
+      ]
+    },
+    "EOS_Shutdown": {
+      "imported": false,
+      "delay_imported": false,
+      "observed": true,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ],
+      "observations_by_capture": {
+        "m1-runtime-01": {
+          "api_versions": [],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        },
+        "m1-runtime-02": {
+          "api_versions": [],
+          "results": [
+            0
+          ],
+          "directions": [
+            "call",
+            "return"
+          ],
+          "direction_counts": {
+            "call": 1,
+            "return": 1
+          }
+        }
+      },
+      "api_versions": [],
+      "results": [
+        0
+      ],
+      "directions": [
+        "call",
+        "return"
+      ]
+    }
+  },
+  "paired_trace_evidence": {
+    "status": "not_established_across_captures",
+    "authoritative_pairing_ready": false,
+    "authoritative_pairing_ready_capture_ids": [],
+    "capture_groups": [
+      {
+        "capture_id": "m1-runtime-01",
+        "run_id": "ror2-steam-21587608-m1-01",
+        "identity_namespace": "identity#dd3f354bd1a540a860702da285b31c0b",
+        "instance_ids": [
+          "host"
+        ],
+        "status": "single_instance",
+        "authoritative_pairing_ready": false,
+        "trace_count": 1,
+        "async_callback_deferral": {
+          "async_return_count": 22,
+          "callback_count": 22,
+          "callback_after_return_count": 22,
+          "callback_before_return_count": 0,
+          "callback_without_call_count": 0,
+          "callback_without_return_count": 0,
+          "async_return_without_call_count": 0,
+          "return_without_callback_count": 0,
+          "proven_for_all_observed_callbacks": true
+        }
+      },
+      {
+        "capture_id": "m1-runtime-02",
+        "run_id": "ror2-steam-21587608-m1-02",
+        "identity_namespace": "identity#1d5ce6fc97b1b5a762163fcf7fb3f917",
+        "instance_ids": [
+          "host"
+        ],
+        "status": "single_instance",
+        "authoritative_pairing_ready": false,
+        "trace_count": 1,
+        "async_callback_deferral": {
+          "async_return_count": 8,
+          "callback_count": 8,
+          "callback_after_return_count": 8,
+          "callback_before_return_count": 0,
+          "callback_without_call_count": 0,
+          "callback_without_return_count": 0,
+          "async_return_without_call_count": 0,
+          "return_without_callback_count": 0,
+          "proven_for_all_observed_callbacks": true
+        }
+      }
+    ],
+    "cross_capture_identity_comparable": false,
+    "cross_capture_order_established": false,
+    "reason": "Each capture group retains its own run/key namespace. Independent groups are set-unioned without pseudonym intersection or cross-capture event ordering."
+  },
+  "event_sequence": [],
+  "observed_attributes": [
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_ds",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_map",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_mh",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_pw",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_svgm",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_svmpl",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_svnm",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_svplc",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "_svtags",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "build_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "player_count",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "rulebook",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "server_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "total_max_players",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "key": "v",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_map",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_mh",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_pw",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_svgm",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_svmpl",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_svnm",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_svplc",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "_svtags",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "build_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "player_count",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "server_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "key": "total_max_players",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyDetails_CopyMemberAttributeByKey",
+      "key": "player_count",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_ds",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_map",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_mh",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_pw",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_svgm",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_svmpl",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_svnm",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_svplc",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "_svtags",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "build_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "player_count",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "rulebook",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "server_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "total_max_players",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddAttribute",
+      "key": "v",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbyModification_AddMemberAttribute",
+      "key": "player_count",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-01",
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbySearch_SetParameter",
+      "key": "_mh",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "function": "EOS_LobbySearch_SetParameter",
+      "key": "build_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    }
+  ],
+  "observed_operators": [
+    0
+  ],
+  "comparison_operator_legend": {
+    "0": "equal",
+    "1": "not_equal",
+    "2": "greater_than",
+    "3": "greater_than_or_equal",
+    "4": "less_than",
+    "5": "less_than_or_equal",
+    "6": "distance",
+    "7": "any_of",
+    "8": "not_any_of",
+    "9": "one_of",
+    "10": "not_one_of",
+    "11": "contains",
+    "12": "regex_match",
+    "13": "size"
+  },
+  "notes": [
+    "Runtime API/version/result/direction fields are set unions; observed_in and observations_by_capture retain their exact capture provenance.",
+    "No global event sequence is emitted. Local order, correlations, closure evidence, and callback-deferral proofs remain scoped to each runtime_evidence capture.",
+    "PUID and lobby pseudonyms from different run/key namespaces are intentionally never compared.",
+    "A successful SDK search/result enumeration is not evidence that the game browser displayed a lobby or that another process could join it.",
+    "All observed CreateLobby v9 calls used JoinViaPresence (1); run01 later issued the separate SetPermissionLevel(PublicAdvertised=0) modification.",
+    "historical_managed_reference and its adjacent provenance describe only the disqualified historical repack scan; applicability to the official build is not established.",
+    "Per-API imported and delay_imported fields describe only an attached native PE import inventory. Official managed ImplMap requirements are recorded separately in static_analysis.static_module_import_census and ror2-eos-import-census.json.",
+    "Attribute keys and types may be recorded, but attribute values are always redacted."
+  ],
+  "artifact_kind": "independent_capture_union",
+  "observed_operator_observations": [
+    {
+      "comparison_op": 0,
+      "function": "EOS_LobbySearch_SetParameter",
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    }
+  ],
+  "observed_search_parameters": [
+    {
+      "ApiVersion": 1,
+      "comparison_op": 0,
+      "function": "EOS_LobbySearch_SetParameter",
+      "key": "_mh",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    },
+    {
+      "ApiVersion": 1,
+      "comparison_op": 0,
+      "function": "EOS_LobbySearch_SetParameter",
+      "key": "build_id",
+      "value_redacted": true,
+      "value_type": 3,
+      "observed_in": [
+        "m1-runtime-02"
+      ]
+    }
+  ],
+  "observed_safe_facts": [
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 0,
+      "first_order": 83117,
+      "last_order": 87728,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 1,
+      "first_order": 83121,
+      "last_order": 87732,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 10,
+      "first_order": 83631,
+      "last_order": 87768,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 11,
+      "first_order": 83635,
+      "last_order": 87772,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 12,
+      "first_order": 87776,
+      "last_order": 87776,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 13,
+      "first_order": 87780,
+      "last_order": 87780,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 14,
+      "first_order": 87784,
+      "last_order": 87784,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 2,
+      "first_order": 83125,
+      "last_order": 87736,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 3,
+      "first_order": 83129,
+      "last_order": 87740,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 4,
+      "first_order": 83133,
+      "last_order": 87744,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 5,
+      "first_order": 83137,
+      "last_order": 87748,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 6,
+      "first_order": 83615,
+      "last_order": 87752,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 7,
+      "first_order": 83619,
+      "last_order": 87756,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 8,
+      "first_order": 83623,
+      "last_order": 87760,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 9,
+      "first_order": 83627,
+      "last_order": 87764,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 0,
+      "first_order": 83118,
+      "last_order": 87729,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 1,
+      "first_order": 83122,
+      "last_order": 87733,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 10,
+      "first_order": 83632,
+      "last_order": 87769,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 11,
+      "first_order": 83636,
+      "last_order": 87773,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 12,
+      "first_order": 87777,
+      "last_order": 87777,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 13,
+      "first_order": 87781,
+      "last_order": 87781,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 14,
+      "first_order": 87785,
+      "last_order": 87785,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 2,
+      "first_order": 83126,
+      "last_order": 87737,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 3,
+      "first_order": 83130,
+      "last_order": 87741,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 4,
+      "first_order": 83134,
+      "last_order": 87745,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 5,
+      "first_order": 83138,
+      "last_order": 87749,
+      "observation_count": 4,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 6,
+      "first_order": 83616,
+      "last_order": 87753,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 7,
+      "first_order": 83620,
+      "last_order": 87757,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 8,
+      "first_order": 83624,
+      "last_order": 87761,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 9,
+      "first_order": 83628,
+      "last_order": 87765,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByIndex",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 83118,
+      "last_order": 87785,
+      "observation_count": 45,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 3663,
+      "last_order": 87860,
+      "observation_count": 30,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "allow_invites",
+      "value": true,
+      "first_order": 3608,
+      "last_order": 87706,
+      "observation_count": 6561,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "available_slots",
+      "value": 3,
+      "first_order": 3608,
+      "last_order": 87706,
+      "observation_count": 6561,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "info_ApiVersion",
+      "value": 3,
+      "first_order": 3608,
+      "last_order": 87706,
+      "observation_count": 6561,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "max_members",
+      "value": 4,
+      "first_order": 3608,
+      "last_order": 87706,
+      "observation_count": 6561,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "permission",
+      "value": 0,
+      "first_order": 79991,
+      "last_order": 87706,
+      "observation_count": 467,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "permission",
+      "value": 1,
+      "first_order": 3608,
+      "last_order": 79983,
+      "observation_count": 6094,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyMemberAttributeByKey",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 3534,
+      "last_order": 87874,
+      "observation_count": 53,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetAttributeCount",
+      "direction": "return",
+      "field": "count",
+      "value": 0,
+      "first_order": 3503,
+      "last_order": 41987,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetAttributeCount",
+      "direction": "return",
+      "field": "count",
+      "value": 12,
+      "first_order": 83590,
+      "last_order": 83717,
+      "observation_count": 2,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetAttributeCount",
+      "direction": "return",
+      "field": "count",
+      "value": 15,
+      "first_order": 87727,
+      "last_order": 87727,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetAttributeCount",
+      "direction": "return",
+      "field": "count",
+      "value": 6,
+      "first_order": 83116,
+      "last_order": 83116,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetMemberByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 0,
+      "first_order": 3531,
+      "last_order": 87879,
+      "observation_count": 2408,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetMemberByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 0,
+      "first_order": 3532,
+      "last_order": 87880,
+      "observation_count": 2408,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetMemberCount",
+      "direction": "return",
+      "field": "count",
+      "value": 1,
+      "first_order": 3509,
+      "last_order": 87878,
+      "observation_count": 2415,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddAttribute",
+      "direction": "call",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 3506,
+      "last_order": 87796,
+      "observation_count": 32,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddAttribute",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 3507,
+      "last_order": 87797,
+      "observation_count": 32,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddMemberAttribute",
+      "direction": "call",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 3525,
+      "last_order": 42011,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddMemberAttribute",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 3526,
+      "last_order": 42012,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_SetPermissionLevel",
+      "direction": "call",
+      "field": "permission",
+      "value": 0,
+      "first_order": 79986,
+      "last_order": 79986,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_SetPermissionLevel",
+      "direction": "return",
+      "field": "permission",
+      "value": 0,
+      "first_order": 79987,
+      "last_order": 79987,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "allow_invites",
+      "value": true,
+      "first_order": 3462,
+      "last_order": 41949,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "max_members",
+      "value": 4,
+      "first_order": 3462,
+      "last_order": 41949,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "permission",
+      "value": 1,
+      "first_order": 3462,
+      "last_order": 41949,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "presence",
+      "value": true,
+      "first_order": 3462,
+      "last_order": 41949,
+      "observation_count": 3,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetAuthInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 17,
+      "last_order": 17,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetConnectInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 63,
+      "last_order": 87908,
+      "observation_count": 57,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetLobbyInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 6,
+      "last_order": 6,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetP2PInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 83067,
+      "last_order": 83067,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-01"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyAttributeByKey",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 494,
+      "last_order": 3271,
+      "observation_count": 76,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "allow_invites",
+      "value": true,
+      "first_order": 439,
+      "last_order": 17224,
+      "observation_count": 789,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "available_slots",
+      "value": 2,
+      "first_order": 2755,
+      "last_order": 3173,
+      "observation_count": 5,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "available_slots",
+      "value": 3,
+      "first_order": 439,
+      "last_order": 17224,
+      "observation_count": 784,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "info_ApiVersion",
+      "value": 3,
+      "first_order": 439,
+      "last_order": 17224,
+      "observation_count": 789,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "max_members",
+      "value": 4,
+      "first_order": 439,
+      "last_order": 17224,
+      "observation_count": 789,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "permission",
+      "value": 0,
+      "first_order": 2649,
+      "last_order": 3173,
+      "observation_count": 6,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyInfo",
+      "direction": "return",
+      "field": "permission",
+      "value": 1,
+      "first_order": 439,
+      "last_order": 17224,
+      "observation_count": 783,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_CopyMemberAttributeByKey",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 365,
+      "last_order": 914,
+      "observation_count": 11,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetAttributeCount",
+      "direction": "return",
+      "field": "count",
+      "value": 0,
+      "first_order": 334,
+      "last_order": 334,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetMemberByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 0,
+      "first_order": 362,
+      "last_order": 17204,
+      "observation_count": 761,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetMemberByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 0,
+      "first_order": 363,
+      "last_order": 17205,
+      "observation_count": 761,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyDetails_GetMemberCount",
+      "direction": "return",
+      "field": "count",
+      "value": 1,
+      "first_order": 340,
+      "last_order": 17203,
+      "observation_count": 762,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddAttribute",
+      "direction": "call",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 337,
+      "last_order": 347,
+      "observation_count": 5,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddAttribute",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 338,
+      "last_order": 348,
+      "observation_count": 5,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddMemberAttribute",
+      "direction": "call",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 356,
+      "last_order": 356,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbyModification_AddMemberAttribute",
+      "direction": "return",
+      "field": "visibility",
+      "value": 0,
+      "first_order": 357,
+      "last_order": 357,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 0,
+      "first_order": 2634,
+      "last_order": 2634,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 1,
+      "first_order": 2636,
+      "last_order": 2636,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 2,
+      "first_order": 2638,
+      "last_order": 2638,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 3,
+      "first_order": 2640,
+      "last_order": 2640,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 4,
+      "first_order": 2642,
+      "last_order": 2642,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "call",
+      "field": "index",
+      "value": 5,
+      "first_order": 2644,
+      "last_order": 2644,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 0,
+      "first_order": 2635,
+      "last_order": 2635,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 1,
+      "first_order": 2637,
+      "last_order": 2637,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 2,
+      "first_order": 2639,
+      "last_order": 2639,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 3,
+      "first_order": 2641,
+      "last_order": 2641,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 4,
+      "first_order": 2643,
+      "last_order": 2643,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_CopySearchResultByIndex",
+      "direction": "return",
+      "field": "index",
+      "value": 5,
+      "first_order": 2645,
+      "last_order": 2645,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_LobbySearch_GetSearchResultCount",
+      "direction": "return",
+      "field": "count",
+      "value": 6,
+      "first_order": 2633,
+      "last_order": 2633,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "allow_invites",
+      "value": true,
+      "first_order": 295,
+      "last_order": 295,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "max_members",
+      "value": 4,
+      "first_order": 295,
+      "last_order": 295,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "permission",
+      "value": 1,
+      "first_order": 295,
+      "last_order": 295,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobby",
+      "direction": "call",
+      "field": "presence",
+      "value": true,
+      "first_order": 295,
+      "last_order": 295,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobbySearch",
+      "direction": "call",
+      "field": "max_results",
+      "value": 50,
+      "first_order": 2538,
+      "last_order": 2538,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Lobby_CreateLobbySearch",
+      "direction": "return",
+      "field": "max_results",
+      "value": 50,
+      "first_order": 2539,
+      "last_order": 2539,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetAuthInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 17,
+      "last_order": 17,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetConnectInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 63,
+      "last_order": 1059,
+      "observation_count": 23,
+      "capture_id": "m1-runtime-02"
+    },
+    {
+      "instance_id": "host",
+      "function": "EOS_Platform_GetLobbyInterface",
+      "direction": "return",
+      "field": "handle_returned",
+      "value": true,
+      "first_order": 6,
+      "last_order": 6,
+      "observation_count": 1,
+      "capture_id": "m1-runtime-02"
+    }
+  ],
+  "runtime_evidence": {
+    "aggregation": "set_union_of_independent_captures",
+    "ordering_scope": "within_capture_only",
+    "cross_capture_order_established": false,
+    "identity_scope": "run_id_and_identity_namespace",
+    "cross_capture_identity_comparable": false,
+    "event_sequences_embedded": false,
+    "merger": {
+      "file": "merge_capture_summaries.py",
+      "sha256": "AB6E39BFDFBAB95A451AAE9D064194DAF3EE1B9DD8969C36DC9B4B07D6C7A257"
+    },
+    "captures": [
+      {
+        "capture_id": "m1-runtime-01",
+        "workflow": {
+          "label": "launch-create-public-settings-details-leave-start-exit",
+          "notes": [
+            "Official Steam launch; created a public lobby, changed settings, enumerated lobby details, left, started the game flow, and exited normally."
+          ]
+        },
+        "status": "observed",
+        "launcher_verified_legitimate_install": true,
+        "manual_launch_authorized": true,
+        "run_id": "ror2-steam-21587608-m1-01",
+        "identity_namespace": "identity#dd3f354bd1a540a860702da285b31c0b",
+        "instance_ids": [
+          "host"
+        ],
+        "instance_order_ranges": {
+          "host": {
+            "first_order": 1,
+            "last_order": 92120,
+            "event_count": 92120
+          }
+        },
+        "first_time_us": 1784341635676738,
+        "last_time_us": 1784342115717358,
+        "event_count": 92120,
+        "cleanly_closed": true,
+        "sdk_shutdown_observed": true,
+        "closure_by_instance": {
+          "host": {
+            "platform_release_return_order": 92118,
+            "shutdown_return_order": 92120,
+            "shutdown_result": 0
+          }
+        },
+        "lobby_permission_observations": {
+          "create_permission_level": 1,
+          "create_permission_level_name": "JoinViaPresence",
+          "create_call_count": 3,
+          "later_permission_modifications": [
+            {
+              "permission_level": 0,
+              "permission_level_name": "PublicAdvertised",
+              "first_order": 79986,
+              "last_order": 79986,
+              "observation_count": 1
+            }
+          ],
+          "ordering_scope": "capture_local_order_only"
+        },
+        "source_summary": {
+          "file": "ror2-m1-runtime-01.json",
+          "sha256": "6A5E2C204291E46E5B7978B5A6D844A6B97B161E6DD20CB62C213856DB7E2CB6",
+          "byte_count": 77502
+        },
+        "input_artifacts": {
+          "template": {
+            "file": "ror2-eos-api-template.json",
+            "sha256": "5727AB83D96031428BA015A0BCAC25553272224141DD965C7BD164EF0B53DCD4"
+          },
+          "summarizer": {
+            "file": "summarize_trace.py",
+            "sha256": "8D3B0AF678B504A2E41C53CE780AE76C52E8A8654813C3622AEDE9078101C852"
+          },
+          "traces": [
+            {
+              "file": "host.jsonl",
+              "sha256": "BF8DC4834D4154211F33BA8EE0C2DF018D3DD49DD0EB2D030C6ABA1C4C1AA9B6",
+              "byte_count": 44345713,
+              "event_count": 92120,
+              "first_time_us": 1784341635676738,
+              "last_time_us": 1784342115717358
+            }
+          ],
+          "imports": {
+            "file": "ror2-eos-imports.json",
+            "sha256": "4BA3DCAF2CC94A98D082301690D485BCA201E66409999793C4F31E0AD156D5F2",
+            "byte_count": 185
+          },
+          "proxy_exports": {
+            "file": "proxy-exports.json",
+            "sha256": "D68F72A278AD9E1FF15BCFF0D885180B14C9F425B86B63C8FC10078729D21182",
+            "source_sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8"
+          }
+        },
+        "game": {
+          "title": "Risk of Rain 2",
+          "build_id": "21587608",
+          "executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878"
+        },
+        "sdk": {
+          "genuine_dll_sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+          "proxy_dll_sha256": "EABE752DE4110B827C325101A82831607C5190F42A01808AB0A3E736131EAD64",
+          "sdk_version": "1.16.1-27379709",
+          "exact_export_parity_verified": true
+        },
+        "trace_coverage": {
+          "scope": "all named exports in the exact original DLL name-and-ordinal inventory",
+          "export_inventory_file": "proxy-exports.json",
+          "export_inventory_source": "original_dll",
+          "export_count": 672,
+          "call_traced_export_count": 672,
+          "detailed_wrapper_count": 106,
+          "argument_opaque_generic_call_wrapper_count": 566,
+          "untraced_original_only_or_ordinal_export_count": 0,
+          "instrumentation_complete_for_inventory": true,
+          "limitation": "566 generic routes are argument-opaque and record invocation only; only the 106 detailed wrappers can record structured arguments, ApiVersion values, return data, or callback data."
+        },
+        "pairing_evidence": {
+          "status": "single_instance",
+          "authoritative_pairing_ready": false,
+          "trace_count": 1,
+          "async_callback_deferral": {
+            "async_return_count": 22,
+            "callback_count": 22,
+            "callback_after_return_count": 22,
+            "callback_before_return_count": 0,
+            "callback_without_call_count": 0,
+            "callback_without_return_count": 0,
+            "async_return_without_call_count": 0,
+            "return_without_callback_count": 0,
+            "proven_for_all_observed_callbacks": true
+          }
+        }
+      },
+      {
+        "capture_id": "m1-runtime-02",
+        "workflow": {
+          "label": "launch-public-browser-search-no-visible-lobbies-exit",
+          "notes": [
+            "Official Steam launch; opened the public multiplayer browser, which displayed no lobbies found, and exited normally."
+          ]
+        },
+        "status": "observed",
+        "launcher_verified_legitimate_install": true,
+        "manual_launch_authorized": true,
+        "run_id": "ror2-steam-21587608-m1-02",
+        "identity_namespace": "identity#1d5ce6fc97b1b5a762163fcf7fb3f917",
+        "instance_ids": [
+          "host"
+        ],
+        "instance_order_ranges": {
+          "host": {
+            "first_order": 1,
+            "last_order": 17320,
+            "event_count": 17320
+          }
+        },
+        "first_time_us": 1784342319651390,
+        "last_time_us": 1784342420575937,
+        "event_count": 17320,
+        "cleanly_closed": true,
+        "sdk_shutdown_observed": true,
+        "closure_by_instance": {
+          "host": {
+            "platform_release_return_order": 17318,
+            "shutdown_return_order": 17320,
+            "shutdown_result": 0
+          }
+        },
+        "lobby_permission_observations": {
+          "create_permission_level": 1,
+          "create_permission_level_name": "JoinViaPresence",
+          "create_call_count": 1,
+          "later_permission_modifications": [],
+          "ordering_scope": "capture_local_order_only"
+        },
+        "source_summary": {
+          "file": "ror2-m1-runtime-02.json",
+          "sha256": "47D43BD6B82A2BF2601A689B63BAD552FDFBC8EDE7553B03CEFA34B62E33FD50",
+          "byte_count": 70136
+        },
+        "input_artifacts": {
+          "template": {
+            "file": "ror2-eos-api-template.json",
+            "sha256": "5727AB83D96031428BA015A0BCAC25553272224141DD965C7BD164EF0B53DCD4"
+          },
+          "summarizer": {
+            "file": "summarize_trace.py",
+            "sha256": "8D3B0AF678B504A2E41C53CE780AE76C52E8A8654813C3622AEDE9078101C852"
+          },
+          "traces": [
+            {
+              "file": "host.jsonl",
+              "sha256": "60C0D0D03E98C2EFCBD2BAAEC96041424D79B2A7D94CBC35B87545124401D90D",
+              "byte_count": 8305683,
+              "event_count": 17320,
+              "first_time_us": 1784342319651390,
+              "last_time_us": 1784342420575937
+            }
+          ],
+          "imports": {
+            "file": "ror2-eos-imports.json",
+            "sha256": "4BA3DCAF2CC94A98D082301690D485BCA201E66409999793C4F31E0AD156D5F2",
+            "byte_count": 185
+          },
+          "proxy_exports": {
+            "file": "proxy-exports.json",
+            "sha256": "D68F72A278AD9E1FF15BCFF0D885180B14C9F425B86B63C8FC10078729D21182",
+            "source_sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8"
+          }
+        },
+        "game": {
+          "title": "Risk of Rain 2",
+          "build_id": "21587608",
+          "executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878"
+        },
+        "sdk": {
+          "genuine_dll_sha256": "2DA698F28C0F73ADBF420321D8AA3D7DB20A64BFCC74FE2947284E4A012206A8",
+          "proxy_dll_sha256": "EABE752DE4110B827C325101A82831607C5190F42A01808AB0A3E736131EAD64",
+          "sdk_version": "1.16.1-27379709",
+          "exact_export_parity_verified": true
+        },
+        "trace_coverage": {
+          "scope": "all named exports in the exact original DLL name-and-ordinal inventory",
+          "export_inventory_file": "proxy-exports.json",
+          "export_inventory_source": "original_dll",
+          "export_count": 672,
+          "call_traced_export_count": 672,
+          "detailed_wrapper_count": 106,
+          "argument_opaque_generic_call_wrapper_count": 566,
+          "untraced_original_only_or_ordinal_export_count": 0,
+          "instrumentation_complete_for_inventory": true,
+          "limitation": "566 generic routes are argument-opaque and record invocation only; only the 106 detailed wrappers can record structured arguments, ApiVersion values, return data, or callback data."
+        },
+        "pairing_evidence": {
+          "status": "single_instance",
+          "authoritative_pairing_ready": false,
+          "trace_count": 1,
+          "async_callback_deferral": {
+            "async_return_count": 8,
+            "callback_count": 8,
+            "callback_after_return_count": 8,
+            "callback_before_return_count": 0,
+            "callback_without_call_count": 0,
+            "callback_without_return_count": 0,
+            "async_return_without_call_count": 0,
+            "return_without_callback_count": 0,
+            "proven_for_all_observed_callbacks": true
+          }
+        }
+      }
+    ],
+    "lobby_permission_observations": {
+      "create_lobby": [
+        {
+          "capture_id": "m1-runtime-01",
+          "permission_level": 1,
+          "permission_level_name": "JoinViaPresence",
+          "first_order": 3462,
+          "last_order": 41949,
+          "observation_count": 3
+        },
+        {
+          "capture_id": "m1-runtime-02",
+          "permission_level": 1,
+          "permission_level_name": "JoinViaPresence",
+          "first_order": 295,
+          "last_order": 295,
+          "observation_count": 1
+        }
+      ],
+      "later_modification_calls": [
+        {
+          "capture_id": "m1-runtime-01",
+          "function": "EOS_LobbyModification_SetPermissionLevel",
+          "permission_level": 0,
+          "permission_level_name": "PublicAdvertised",
+          "first_order": 79986,
+          "last_order": 79986,
+          "observation_count": 1,
+          "later_than_observed_create_in_same_capture": true,
+          "ordering_scope": "capture_local_order_only"
+        }
+      ],
+      "interpretation": "CreateLobby used JoinViaPresence (1). A later SetPermissionLevel(0) call is a separate PublicAdvertised modification and does not change the recorded create default.",
+      "cross_capture_order_established": false
+    }
+  }
+}

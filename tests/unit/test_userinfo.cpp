@@ -1,5 +1,6 @@
 #include "doctest.h"
 
+#include <cstdint>
 #include <string>
 
 #include "eos_common.h"
@@ -121,7 +122,71 @@ struct userinfo_fixture {
 const char* peer_puid = "11111111111111111111111111111111";
 const char* peer_epic = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+EOS_EpicAccountId fabricated_epic_id() {
+    return reinterpret_cast<EOS_EpicAccountId>(static_cast<std::uintptr_t>(1));
+}
+
 } // namespace
+
+TEST_CASE("userinfo APIs reject fabricated Epic account handles without dereferencing them") {
+    userinfo_fixture fx;
+
+    EOS_UserInfo_QueryUserInfoOptions query = {};
+    query.ApiVersion = EOS_USERINFO_QUERYUSERINFO_API_LATEST;
+    query.LocalUserId = fx.me();
+    query.TargetUserId = fabricated_epic_id();
+    fx.userinfo.query_user_info(&query, 0, on_query);
+    CHECK(g_query_count == 0);
+    fx.callbacks.tick();
+    CHECK(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(g_query_target.empty());
+
+    EOS_UserInfo_QueryUserInfoByDisplayNameOptions by_name = {};
+    by_name.ApiVersion = EOS_USERINFO_QUERYUSERINFOBYDISPLAYNAME_API_LATEST;
+    by_name.LocalUserId = fabricated_epic_id();
+    by_name.DisplayName = "Marlowe";
+    fx.userinfo.query_user_info_by_display_name(&by_name, 0, on_query_by_name);
+    CHECK(g_by_name_count == 0);
+    fx.callbacks.tick();
+    CHECK(g_by_name_count == 1);
+    CHECK(g_by_name_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(g_by_name_target.empty());
+
+    EOS_UserInfo_QueryUserInfoByExternalAccountOptions by_external = {};
+    by_external.ApiVersion = EOS_USERINFO_QUERYUSERINFOBYEXTERNALACCOUNT_API_LATEST;
+    by_external.LocalUserId = fabricated_epic_id();
+    by_external.ExternalAccountId = "76561198000000000";
+    by_external.AccountType = EOS_EExternalAccountType::EOS_EAT_STEAM;
+    fx.userinfo.query_user_info_by_external_account(&by_external, 0, on_query_by_external);
+    CHECK(g_by_external_result == EOS_EResult::EOS_UnexpectedError);
+    fx.callbacks.tick();
+    CHECK(g_by_external_result == EOS_EResult::EOS_InvalidParameters);
+
+    EOS_UserInfo_CopyUserInfoOptions copy = {};
+    copy.ApiVersion = EOS_USERINFO_COPYUSERINFO_API_LATEST;
+    copy.LocalUserId = fabricated_epic_id();
+    copy.TargetUserId = fx.me();
+    EOS_UserInfo* info = reinterpret_cast<EOS_UserInfo*>(static_cast<std::uintptr_t>(1));
+    CHECK(fx.userinfo.copy_user_info(&copy, &info) == EOS_EResult::EOS_InvalidParameters);
+    CHECK((info == 0));
+
+    copy.LocalUserId = fx.me();
+    copy.TargetUserId = fabricated_epic_id();
+    info = reinterpret_cast<EOS_UserInfo*>(static_cast<std::uintptr_t>(1));
+    CHECK(fx.userinfo.copy_user_info(&copy, &info) == EOS_EResult::EOS_InvalidParameters);
+    CHECK((info == 0));
+
+    EOS_UserInfo_CopyBestDisplayNameOptions best = {};
+    best.ApiVersion = EOS_USERINFO_COPYBESTDISPLAYNAME_API_LATEST;
+    best.LocalUserId = fx.me();
+    best.TargetUserId = fabricated_epic_id();
+    EOS_UserInfo_BestDisplayName* best_info =
+        reinterpret_cast<EOS_UserInfo_BestDisplayName*>(static_cast<std::uintptr_t>(1));
+    CHECK(fx.userinfo.copy_best_display_name(&best, &best_info) ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK((best_info == 0));
+}
 
 TEST_CASE("the local user's own info is seeded from settings") {
     userinfo_fixture fx;

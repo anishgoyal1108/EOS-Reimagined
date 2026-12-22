@@ -38,7 +38,7 @@ enum class field_id {
     invalid = 0,
     peer, peer_fp, bytes, channel, reliability, port_first, port_last, reason,
     handle, local, target, puid, eaid, account, socket, lobby, session,
-    cred_type, status, index, count, len,
+    cred_type, account_type, status, index, count, len,
     dropped_files, dropped_bytes, source, level,
     config_field, action, port
 };
@@ -110,7 +110,8 @@ std::string serialize_notify(const trace_envelope& env, const std::string& event
                              const std::string& action, const std::string& id,
                              const std::vector<trace_field>& fields);
 std::string serialize_net(const trace_envelope& env, const std::string& event,
-                          const std::vector<trace_field>& fields);
+                          const std::vector<trace_field>& fields,
+                          const std::string& corr = std::string());
 
 } // namespace eosr
 
