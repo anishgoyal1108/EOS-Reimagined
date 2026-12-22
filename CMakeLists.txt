@@ -204,13 +204,14 @@ add_library(eos_shared SHARED
 # unwinding rather than a C++ exception. The default MSVC /EHsc skips catches and destructors in
 # that case, which would leave callback_manager::ticking_, sdk_platform::tick_depth_, and the
 # Platform Tick's thread-local execution scope permanently active. Keep asynchronous unwinding
-# limited to the three native frames that own that recovery state; other platforms and sources
+# limited to the sources that own such state, the router included; other platforms and sources
 # retain the project's normal exception model.
 if(MSVC)
     set_property(SOURCE
         src/core/callback_manager.cpp
         src/core/platform.cpp
         src/flat/eos_platform_flat.cpp
+        src/net/message_router.cpp
         APPEND PROPERTY COMPILE_OPTIONS /EHa)
 endif()
 target_link_libraries(eos_shared PRIVATE eosr_core)
