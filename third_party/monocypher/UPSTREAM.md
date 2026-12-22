@@ -20,18 +20,20 @@ tarball  sha512  40904ada5c7ee4f7741733e38b69a30a4b0561cbffba5ffe7c2dce16136d540
 tarball  sha256  8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66
 ```
 
-Vendored files (only the core pair + licence are kept; tests/build files are not):
+Vendored files (the core pair, the optional Ed25519 pair and the licence; tests/build files are not):
 
 ```
 monocypher.c   sha256  57eb914fc88136119bd41655cccb8c250048bf54d470540625186f8ab16f64be
 monocypher.h   sha256  c494da712122da7ff679fdcf318a5317e84972b6c950fe9d896212947797facd
 LICENCE.md     sha256  5f8360e4c06ddcc584bdb4b210c6af824c4bb301e6a9a521869b6d90795ca4b3
+optional/monocypher-ed25519.c  sha256  60fce3578fb00b00da96490653d993c4cb427b1e1be38183285c66e04d22cc18
+optional/monocypher-ed25519.h  sha256  abc4fad381879f5c29176ebe014b9189956b3dfe0a3e36459b6990bc57212380
 ```
 
 To re-verify from a clean checkout:
 
 ```
-sha256sum third_party/monocypher/monocypher.c third_party/monocypher/monocypher.h
+sha256sum third_party/monocypher/monocypher.[ch] third_party/monocypher/optional/*
 ```
 
 **Provenance note (recommended before trusting in production):** the checksum above confirms the
@@ -43,10 +45,11 @@ signature-timing leak over 4.0.2.
 
 ## Local modifications
 
-**None.** The files are the unmodified upstream `src/monocypher.{c,h}`. Do not edit them; to update,
-replace both files from a verified upstream tarball and update the checksums above. The only
+**None.** The files are the unmodified upstream `src/monocypher.{c,h}` and
+`src/optional/monocypher-ed25519.{c,h}`. Do not edit them; to update,
+replace all four files from a verified upstream tarball and update the checksums above. The only
 integration is the CMake target (`third_party/monocypher/CMakeLists.txt` / the root `CMakeLists`),
 which compiles this pair without the project's `-Werror` warning set.
 
-The Monocypher header is included **only** from `src/common/crypto.cpp`; nothing else in the tree
+The Monocypher headers are included **only** from `src/common/crypto.cpp`; nothing else in the tree
 sees the vendor API.

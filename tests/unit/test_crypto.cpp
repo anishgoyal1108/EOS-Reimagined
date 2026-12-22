@@ -241,3 +241,93 @@ TEST_CASE("fixed-width numbers are fields, and a bare byte is not") {
     REQUIRE(encoded.size() == 4 + 13 + 1);
     CHECK(encoded[encoded.size() - 1] == 2);
 }
+
+TEST_CASE("XEdDSA gives the signature of its reference implementation") {
+    // xeddsa_fast_test of signalapp/curve25519-java, a key whose Edwards form has the sign bit set.
+    u8 secret[x25519_key_len] = {0};
+    secret[8] = 189;
+    const std::vector<u8> message(200, 0);
+    const u8 random[xeddsa_random_len] = {0};
+    const std::vector<u8> expected =
+        unhex("11c7f3e6c4df9e8a5150e1db3b30f92de3a3b3aa438656545fa7390f4bcc7bb2"
+                 "6c431d9e90643e4f0eaa0e9c557766fa69ada576d63dcaf2ac326c11d0b97702");
+    u8 signature[xeddsa_signature_len];
+    xeddsa_sign(signature, secret, message.data(), message.size(), random);
+    CHECK(std::vector<u8>(signature, signature + sizeof(signature)) == expected);
+
+    u8 public_key[x25519_key_len];
+    x25519_public_key(public_key, secret);
+    CHECK(xeddsa_check(signature, public_key, message.data(), message.size()));
+    for (std::size_t i = 0; i < sizeof(signature); i++) {
+        signature[i] ^= 1;
+        CHECK_FALSE(xeddsa_check(signature, public_key, message.data(), message.size()));
+        signature[i] ^= 1;
+    }
+    CHECK_FALSE(xeddsa_check(signature, public_key, message.data(), message.size() - 1));
+}
+
+TEST_CASE("XEdDSA signs with keys of either Edwards sign") {
+    const std::string message = "XEdDSA over a second key";
+    const u8* const text = reinterpret_cast<const u8*>(message.data());
+    u8 random[xeddsa_random_len];
+    for (std::size_t i = 0; i < sizeof(random); i++) {
+        random[i] = static_cast<u8>(i);
+    }
+    // Made from the published text by a separate implementation; the sign bit of this key is clear.
+    const std::vector<u8> first(x25519_key_len, 1);
+    u8 first_signature[xeddsa_signature_len];
+    xeddsa_sign(first_signature, first.data(), text, message.size(), random);
+    CHECK(tohex(first_signature, sizeof(first_signature)) ==
+          "59803dcc98422199207ff70fbcfb04eaa8ca7b50d15b9c856ccc0546981ba6b1"
+          "2fda41dc69af6ccab1e02a95d543b9f8b6f801698f5e373954c8c41418e0b60b");
+    for (u8 seed = 1; seed < 20; seed++) {
+        const std::vector<u8> secret(x25519_key_len, seed);
+        u8 public_key[x25519_key_len];
+        x25519_public_key(public_key, secret.data());
+        u8 signature[xeddsa_signature_len];
+        xeddsa_sign(signature, secret.data(), text, message.size(), random);
+        CHECK(xeddsa_check(signature, public_key, text, message.size()));
+    }
+}
+
+TEST_CASE("XEdDSA takes one form of a key and one form of a signature") {
+    const std::vector<u8> secret(x25519_key_len, 3);
+    const u8 random[xeddsa_random_len] = {0};
+    u8 public_key[x25519_key_len];
+    x25519_public_key(public_key, secret.data());
+    u8 signature[xeddsa_signature_len];
+    xeddsa_sign(signature, secret.data(), secret.data(), secret.size(), random);
+    REQUIRE(xeddsa_check(signature, public_key, secret.data(), secret.size()));
+
+    public_key[31] ^= 0x80;
+    CHECK_FALSE(xeddsa_check(signature, public_key, secret.data(), secret.size()));
+    public_key[31] ^= 0x80;
+
+    const std::vector<u8> order =
+        unhex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
+    u32 carry = 0;
+    for (std::size_t i = 0; i < order.size(); i++) {
+        carry += static_cast<u32>(signature[32 + i]) + order[i];
+        signature[32 + i] = static_cast<u8>(carry & 0xff);
+        carry >>= 8;
+    }
+    CHECK_FALSE(xeddsa_check(signature, public_key, secret.data(), secret.size()));
+}
+
+TEST_CASE("base64url reads back only what it writes") {
+    std::vector<u8> bytes;
+    for (u32 len = 0; len < 70; len++) {
+        std::vector<u8> back;
+        CHECK(base64url_decode(base64url_encode(bytes.data(), bytes.size()), back));
+        CHECK(back == bytes);
+        bytes.push_back(static_cast<u8>(len * 37 + 200));
+    }
+    std::vector<u8> out;
+    CHECK(base64url_decode("_-8", out));
+    const char* const refused[] = {"A", "AAAAA", "AA==", "AB", "AAB", "+/8", "A A", "AA\n", "\xc3\xa9"};
+    for (std::size_t i = 0; i < sizeof(refused) / sizeof(refused[0]); i++) {
+        CAPTURE(refused[i]);
+        CHECK_FALSE(base64url_decode(refused[i], out));
+    }
+    CHECK_FALSE(base64url_decode(std::string(4, '\0'), out));
+}

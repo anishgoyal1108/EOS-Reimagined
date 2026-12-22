@@ -18,6 +18,9 @@ std::vector<u8> hmac_sha256(const u8* key, std::size_t key_len, const u8* messag
 std::string base64url_encode(const u8* data, std::size_t len);
 std::string base64url_encode(const std::string& text);
 
+// Only the one encoding base64url_encode writes is read: no padding, no spare bits.
+bool base64url_decode(const std::string& text, std::vector<u8>& out);
+
 // The canonical encoding every hashed input in the authenticated mesh is built with: each field is
 // its byte length as a big-endian u32, then the bytes. Hashing a raw concatenation instead would
 // make ("ab", "c") and ("a", "bc") the same input, so two different peers -- or two different
@@ -57,6 +60,15 @@ void x25519_public_key(u8 out_public[x25519_key_len], const u8 secret[x25519_key
 // result is the all-zero point (a peer sending a low-order public key), which must not be used.
 bool x25519_shared(u8 out_shared[x25519_key_len], const u8 secret[x25519_key_len],
                    const u8 peer_public[x25519_key_len]);
+
+constexpr std::size_t xeddsa_signature_len = 64;
+constexpr std::size_t xeddsa_random_len = 64;
+
+// XEdDSA with SHA-512 (signal.org/docs/specifications/xeddsa, section 3); `random` is fresh each time.
+void xeddsa_sign(u8 out_signature[xeddsa_signature_len], const u8 secret[x25519_key_len],
+                 const u8* message, std::size_t len, const u8 random[xeddsa_random_len]);
+bool xeddsa_check(const u8 signature[xeddsa_signature_len], const u8 public_key[x25519_key_len],
+                  const u8* message, std::size_t len);
 
 // IETF ChaCha20-Poly1305 (RFC 8439). `nonce` is 12 bytes; `mac` receives the 16-byte tag; `cipher`
 // holds `len` bytes. Encryption in place is allowed (cipher == plain).

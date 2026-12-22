@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "monocypher-ed25519.h"
 #include "monocypher.h"
 
 namespace eosr {
@@ -171,6 +172,27 @@ std::string base64url_encode(const std::string& text) {
     return base64url_encode(reinterpret_cast<const u8*>(text.data()), text.size());
 }
 
+bool base64url_decode(const std::string& text, std::vector<u8>& out) {
+    out.clear();
+    u32 bits = 0;
+    u32 bit_count = 0;
+    for (std::size_t i = 0; i < text.size(); i++) {
+        const char* const digit =
+            text[i] == '\0' ? 0 : std::strchr(base64url_table(), text[i]);
+        if (digit == 0) {
+            return false;
+        }
+        bits = (bits << 6) | static_cast<u32>(digit - base64url_table());
+        bit_count += 6;
+        if (bit_count >= 8) {
+            bit_count -= 8;
+            out.push_back(static_cast<u8>((bits >> bit_count) & 0xff));
+        }
+    }
+    const u32 spare_bits = bits & ((1u << bit_count) - 1);
+    return bit_count < 6 && spare_bits == 0;
+}
+
 // --- Authenticated-mesh primitives, over the vendored Monocypher (wiki/developers/internals/adr/0001) ---
 
 void x25519_public_key(u8 out_public[x25519_key_len], const u8 secret[x25519_key_len]) {
@@ -184,6 +206,67 @@ bool x25519_shared(u8 out_shared[x25519_key_len], const u8 secret[x25519_key_len
     // session off a value the peer forced. (Constant-time-ish: we always do the DH first.)
     u8 zero[x25519_key_len] = {0};
     return crypto_verify32(out_shared, zero) != 0; // verify32 returns 0 when equal
+}
+
+void xeddsa_sign(u8 out_signature[xeddsa_signature_len], const u8 secret[x25519_key_len],
+                 const u8* message, std::size_t len, const u8 random[xeddsa_random_len]) {
+    static const u8 zero[32] = {0};
+    static const u8 one[32] = {1};
+    // The group order less one.
+    static const u8 minus_one[32] = {
+        0xec, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
+        0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0x10};
+
+    u8 scalar[32];
+    u8 edwards_key[32];
+    crypto_eddsa_trim_scalar(scalar, secret);
+    crypto_eddsa_scalarbase(edwards_key, scalar);
+    // The checker assumes sign bit zero, so negate the scalar of a key that has it set, in constant time.
+    const u8 negate = static_cast<u8>(-(edwards_key[31] >> 7));
+    edwards_key[31] &= 0x7f;
+    u8 factor[32];
+    for (std::size_t i = 0; i < sizeof(factor); i++) {
+        factor[i] = static_cast<u8>(one[i] ^ ((one[i] ^ minus_one[i]) & negate));
+    }
+    crypto_eddsa_mul_add(scalar, scalar, factor, zero);
+
+    u8 prefix[32];
+    std::memset(prefix, 0xff, sizeof(prefix));
+    prefix[0] = 0xfe;
+    crypto_sha512_ctx ctx;
+    u8 hash[64];
+    u8 nonce[32];
+    crypto_sha512_init(&ctx);
+    crypto_sha512_update(&ctx, prefix, sizeof(prefix));
+    crypto_sha512_update(&ctx, scalar, sizeof(scalar));
+    crypto_sha512_update(&ctx, message, len);
+    crypto_sha512_update(&ctx, random, xeddsa_random_len);
+    crypto_sha512_final(&ctx, hash);
+    crypto_eddsa_reduce(nonce, hash);
+    crypto_eddsa_scalarbase(out_signature, nonce);
+
+    u8 challenge[32];
+    crypto_sha512_init(&ctx);
+    crypto_sha512_update(&ctx, out_signature, 32);
+    crypto_sha512_update(&ctx, edwards_key, sizeof(edwards_key));
+    crypto_sha512_update(&ctx, message, len);
+    crypto_sha512_final(&ctx, hash);
+    crypto_eddsa_reduce(challenge, hash);
+    crypto_eddsa_mul_add(out_signature + 32, challenge, scalar, nonce);
+
+    secure_wipe(scalar, sizeof(scalar));
+    secure_wipe(factor, sizeof(factor));
+    secure_wipe(nonce, sizeof(nonce));
+}
+
+bool xeddsa_check(const u8 signature[xeddsa_signature_len], const u8 public_key[x25519_key_len],
+                  const u8* message, std::size_t len) {
+    u8 edwards_key[32];
+    u8 canonical[x25519_key_len];
+    crypto_x25519_to_eddsa(edwards_key, public_key);
+    crypto_eddsa_to_x25519(canonical, edwards_key);
+    return crypto_verify32(canonical, public_key) == 0 &&
+           crypto_ed25519_check(signature, edwards_key, message, len) == 0;
 }
 
 void aead_encrypt(u8* cipher, u8 mac[aead_tag_len], const u8 key[aead_key_len],
