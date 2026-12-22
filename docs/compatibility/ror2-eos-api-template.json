@@ -73,7 +73,7 @@
       "raw_eos_string_candidate_unique_count": 614,
       "raw_string_candidates_are_imports": false,
       "exact_inventory_file": "ror2-eos-import-census.json",
-      "exact_inventory_sha256": "2BD0E318CCDC07021F7B6BAECA162BBBE3F95018749CD087466948168F49C042",
+      "exact_inventory_sha256": "838027C3044840161A18ABC04F0659A0DC56CEE66CAF27FDDD5BE0662787E6DB",
       "emulator_release_named_export_count": 638,
       "emulator_release_sha256": "595D9B877936D34517D3BB88AF26604EDA7A956E95E26653DB3937D37A792ABF",
       "reference_sdk_named_export_count": 672,
