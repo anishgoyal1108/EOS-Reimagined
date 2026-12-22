@@ -340,3 +340,111 @@ TEST_CASE("a taken mesh port at the end of the range falls back to any free port
     CHECK(high.router.mesh_port() != 65535);
     platform::net_shutdown();
 }
+
+TEST_CASE("an address added while running is dialed without any discovery") {
+    REQUIRE(platform::net_init());
+    instance dialer(0x11, 29000, 0);
+    instance listener(0x71, 29010, first_port);
+    const endpoint address(ip_loopback, first_port);
+    CHECK(dialer.router.add_direct_peer(address) == peer_change::not_running);
+    REQUIRE(listener.start());
+    REQUIRE(dialer.start());
+    pump(dialer, listener, []() { return false; }, 50);
+    REQUIRE(dialer.router.peer_count() == 0);
+
+    CHECK(dialer.router.add_direct_peer(address) == peer_change::done);
+    CHECK(dialer.router.add_direct_peer(address) == peer_change::already_listed);
+    CHECK(pump(dialer, listener, [&]() { return settled(dialer, listener); }, 2000));
+    for (u16 i = 1; i < 16; i++) {
+        CHECK(dialer.router.add_direct_peer(endpoint(ip_loopback, static_cast<u16>(1 + i))) ==
+              peer_change::done);
+    }
+    CHECK(dialer.router.add_direct_peer(endpoint(ip_loopback, 40)) == peer_change::list_full);
+    platform::net_shutdown();
+}
+
+TEST_CASE("a removed peer is disconnected and stays out until its address is added again") {
+    REQUIRE(platform::net_init());
+    for (int turn = 0; turn < 2; turn++) {
+        instance dialer(turn == 0 ? 0x11 : 0x71, 29000, second_port);
+        instance other(turn == 0 ? 0x71 : 0x11, 29010, first_port);
+        const endpoint address(ip_loopback, first_port);
+        dialer.dial(first_port);
+        REQUIRE(other.start());
+        REQUIRE(dialer.start());
+        REQUIRE(pump(dialer, other, [&]() { return settled(dialer, other); }, 2000));
+
+        if (turn == 0) {
+            CHECK(dialer.router.remove_direct_peer(address) == peer_change::done);
+        } else {
+            CHECK(dialer.router.remove_peer(other.router.product_user_id()) == peer_change::done);
+        }
+        CHECK(pump(dialer, other, [&]() {
+            return dialer.router.peer_count() == 0 && other.router.peer_count() == 0;
+        }, 500));
+        CHECK(dialer.events.disconnected.size() == 1);
+        CHECK(dialer.router.remove_direct_peer(address) == peer_change::unknown_peer);
+
+        CHECK(other.router.add_direct_peer(endpoint(ip_loopback, second_port)) ==
+              peer_change::done);
+        pump(dialer, other, []() { return false; }, 2300);
+        CHECK(dialer.events.connected.size() == 1);
+
+        CHECK(dialer.router.add_direct_peer(address) == peer_change::done);
+        CHECK(pump(dialer, other, [&]() { return meshed(dialer, other); }, 3000));
+        CHECK(dialer.events.connected.size() == 2);
+    }
+    platform::net_shutdown();
+}
+
+TEST_CASE("removing an address ends its unanswered handshake") {
+    REQUIRE(platform::net_init());
+    platform::socket mute;
+    endpoint local;
+    REQUIRE(open_listener(mute, 4, local));
+    instance dialer(0x11, 29000, 0);
+    REQUIRE(dialer.start());
+    const endpoint address(ip_loopback, local.port);
+    REQUIRE(dialer.router.add_direct_peer(address) == peer_change::done);
+    REQUIRE(pump(dialer, dialer, [&]() {
+        return dialer.router.handshaking_peer_count() == 1;
+    }, 1000));
+    CHECK(dialer.router.remove_direct_peer(address) == peer_change::done);
+    CHECK(dialer.idle());
+    pump(dialer, dialer, [&]() { return !dialer.idle(); }, 2300);
+    CHECK(dialer.idle());
+    platform::net_shutdown();
+}
+
+TEST_CASE("a removed peer that advertises is ignored until its id is let in again") {
+    REQUIRE(platform::net_init());
+    // The lower id is the one that dials on an advertisement.
+    const bool first_lower = instance(0x11, 29000, 0).router.product_user_id() <
+                             instance(0x71, 29000, 0).router.product_user_id();
+    instance lower(first_lower ? 0x11 : 0x71, 29000, 0);
+    instance other(first_lower ? 0x71 : 0x11, 29010, first_port);
+    REQUIRE(lower.start());
+    REQUIRE(other.start());
+    const std::string id = other.router.product_user_id();
+    platform::socket sender;
+    REQUIRE(sender.open_udp());
+    const std::vector<u8> hint = advertisement_of(id, game, first_port);
+    const auto advertise = [&]() {
+        sender.send_to(hint.data(), hint.size(),
+                       endpoint(ip_loopback, lower.router.discovery_port()));
+    };
+    CHECK(lower.router.remove_peer(id) == peer_change::unknown_peer);
+    advertise();
+    REQUIRE(pump(lower, other, [&]() { return meshed(lower, other); }, 2000));
+
+    CHECK(lower.router.remove_peer(id) == peer_change::done);
+    REQUIRE(pump(lower, other, [&]() { return lower.router.peer_count() == 0; }, 500));
+    advertise();
+    CHECK_FALSE(pump(lower, other, [&]() { return !lower.idle(); }, 200));
+
+    CHECK(lower.router.readmit_peer(id) == peer_change::done);
+    CHECK(lower.router.readmit_peer(id) == peer_change::unknown_peer);
+    advertise();
+    CHECK(pump(lower, other, [&]() { return meshed(lower, other); }, 2000));
+    platform::net_shutdown();
+}

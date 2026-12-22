@@ -82,6 +82,7 @@ const std::chrono::milliseconds advertise_interval(2000);
 const std::chrono::milliseconds default_peer_timeout(30000);
 
 const std::chrono::milliseconds direct_dial_interval(2000);
+const std::size_t max_direct_peers = 16; // as many as peer_seeds takes
 const std::chrono::milliseconds default_dial_timeout(8000);
 const std::chrono::milliseconds default_handshake_timeout(10000);
 
@@ -359,6 +360,7 @@ bool message_router::start() {
     // Announce ourselves on the first tick rather than waiting out an interval.
     last_advertise_ = std::chrono::steady_clock::time_point();
     direct_peers_.clear();
+    removed_peers_.clear();
     for (std::size_t i = 0; i < config_.direct_peers.size(); i++) {
         direct_peer target;
         target.address = config_.direct_peers[i];
@@ -781,6 +783,88 @@ bool message_router::send(const net_envelope& msg) {
 
 void message_router::disconnect_peer_for_backpressure(const std::string& peer_id) {
     drop_peer(peer_id, true, "lobby_publication_backpressure");
+}
+
+peer_change message_router::add_direct_peer(const endpoint& address) {
+    if (!running_) {
+        return peer_change::not_running;
+    }
+    if (find_direct_peer(address) != 0) {
+        return peer_change::already_listed;
+    }
+    if (direct_peers_.size() >= max_direct_peers) {
+        return peer_change::list_full;
+    }
+    direct_peer target;
+    target.address = address;
+    target.readmits = true;
+    direct_peers_.push_back(target);
+    return peer_change::done;
+}
+
+void message_router::stop_dialing_directly(const endpoint& address) {
+    for (std::size_t i = dialing_.size(); i-- > 0;) {
+        if (dialing_[i].expected_id.empty() && same_endpoint(dialing_[i].address, address)) {
+            dialing_.erase(dialing_.begin() + i);
+        }
+    }
+    for (std::size_t i = handshaking_.size(); i-- > 0;) {
+        if (handshaking_[i].direct && same_endpoint(handshaking_[i].remote, address)) {
+            handshaking_.erase(handshaking_.begin() + i);
+        }
+    }
+}
+
+peer_change message_router::remove_direct_peer(const endpoint& address) {
+    const direct_peer* target = find_direct_peer(address);
+    if (target == 0) {
+        return running_ ? peer_change::unknown_peer : peer_change::not_running;
+    }
+    const std::string id = target->proved_id;
+    direct_peers_.erase(direct_peers_.begin() + (target - &direct_peers_[0]));
+    stop_dialing_directly(address);
+    remove_peer(id);
+    return peer_change::done;
+}
+
+peer_change message_router::remove_peer(const std::string& id) {
+    if (!running_) {
+        return peer_change::not_running;
+    }
+    if (id.empty() || id == product_user_id_) {
+        return peer_change::unknown_peer;
+    }
+    bool known = peers_.find(id) != peers_.end() || is_connecting_to(id);
+    for (std::size_t i = direct_peers_.size(); i-- > 0;) {
+        if (direct_peers_[i].proved_id == id) {
+            known = true;
+            stop_dialing_directly(direct_peers_[i].address);
+            direct_peers_.erase(direct_peers_.begin() + i);
+        }
+    }
+    if (!known) {
+        return peer_change::unknown_peer;
+    }
+    removed_peers_.insert(id);
+    for (std::size_t i = dialing_.size(); i-- > 0;) {
+        if (dialing_[i].expected_id == id) {
+            dialing_.erase(dialing_.begin() + i);
+        }
+    }
+    for (std::size_t i = handshaking_.size(); i-- > 0;) {
+        if (handshaking_[i].expected_id == id || handshaking_[i].proved_id == id) {
+            handshaking_.erase(handshaking_.begin() + i);
+        }
+    }
+    drop_peer(id, true, "removed");
+    return peer_change::done;
+}
+
+peer_change message_router::readmit_peer(const std::string& id) {
+    if (!running_) {
+        return peer_change::not_running;
+    }
+    return removed_peers_.erase(id) != 0 ? peer_change::done : peer_change::unknown_peer;
 }
 
 bool message_router::send_to_self(const net_envelope& msg) {
@@ -1267,6 +1351,15 @@ void message_router::drain_handshaking() {
             continue;
         }
 
+        if (removed_peers_.count(proved) != 0) {
+            if (target == 0 || !target->readmits) {
+                record_connect_failure(proved, entry.remote, entry.direct, "removed");
+                handshaking_.erase(handshaking_.begin() + i);
+                continue;
+            }
+            removed_peers_.erase(proved);
+        }
+
         // The advertisement said who would answer here. The key says who actually did. If they
         // disagree, the advertisement was not telling the truth about who lives at this address,
         // and we want no part of the connection -- we do not quietly adopt whoever turned up.
@@ -1437,7 +1530,8 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
     }
     // Ignore ourselves, a malformed advertisement, and instances of a different game.
     if (!peer_id_is_valid(infos.product_user_id) ||
-        infos.product_user_id == product_user_id_) {
+        infos.product_user_id == product_user_id_ ||
+        removed_peers_.count(infos.product_user_id) != 0) {
         return;
     }
     if (msg.source_id != infos.product_user_id || msg.dest_id.size() != 0 ||

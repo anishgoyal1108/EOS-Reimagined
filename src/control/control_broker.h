@@ -86,6 +86,8 @@ private:
     void begin_rooms(connection& c, const std::vector<u8>& body);
     void advance_rooms(connection& c);
     void finish_join(connection& c, join_outcome outcome);
+    void add_peer(connection& c, const std::vector<u8>& body);
+    void remove_peer(connection& c, const std::vector<u8>& body);
     void answer(connection& c, u16 command, bool done, const std::string& message);
     void cancel(connection& c);
 

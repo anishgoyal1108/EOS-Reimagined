@@ -158,6 +158,9 @@ struct config_defaults {
 // Spec: wiki/developers/internals/alpha-tracing.qmd §2.
 resolved_config resolve_config(const config_source& source, const config_defaults& defaults);
 
+// One peer_seeds entry that names a port; a bare address is refused.
+bool parse_peer_address(const std::string& text, platform::endpoint& out);
+
 } // namespace eosr
 
 #endif

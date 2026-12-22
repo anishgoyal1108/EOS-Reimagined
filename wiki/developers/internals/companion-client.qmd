@@ -76,6 +76,8 @@ nonce, body length) and a body of at most 65,536 bytes; strings are length-prefi
 | 2 list | empty | per connected peer: candidate id, PUID, EAID, name, route |
 | 3 join | candidate id or room id | flag, message |
 | 4 rooms | empty | silent peers, total, count, then the rooms |
+| 5 add peer | `address:port`, or the PUID of a removed peer | flag, message |
+| 6 remove peer | `address:port`, candidate id or PUID | flag, message |
 
 A join is answered when its outcome is known, not when it is received:
 
@@ -98,6 +100,13 @@ answered when all have replied, or after 5 seconds with the number of peers that
 peer lists at most 200 rooms on each route, and one reply holds at most 256; `total` counts the rooms
 found, so a cut shows. Names and buckets are cut to 64 bytes, and attributes are not sent. A join by
 room id takes exactly that room, and a room that has closed since is refused.
+
+`add-peer` dials an address as an entry of `peer_seeds` with a port does; an address without a port is
+refused, and so is a 17th. `remove-peer` forgets the peer's addresses, ends every dial and handshake
+with it, and closes its connection; P2P reports it as interrupted and, 30 seconds later, as closed.
+The peer then stays out, also when it advertises or dials us, until its address or PUID is added
+again. Its own game may show us coming and going meanwhile, because it learns of the refusal only when
+the connection closes. Both changes last until the game ends; the configuration file is not written.
 
 An older companion shows route 2 as "Unknown" and gives up on a join after 2 seconds. An older library
 answers a command it does not know with an error, which the companion prints.

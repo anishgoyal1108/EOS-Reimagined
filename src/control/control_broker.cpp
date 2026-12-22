@@ -3,6 +3,7 @@
 #include "common/byte_buffer.h"
 #include "common/ids.h"
 #include "common/log.h"
+#include "core/config.h"
 #include "core/settings.h"
 #include "interfaces/connect.h"
 #include "interfaces/lobby.h"
@@ -236,6 +237,16 @@ bool control_broker::handle_frame(connection& c, const control::frame& frame) {
         return true;
     }
 
+    if (frame.command == control::cmd_add_peer) {
+        add_peer(c, frame.body);
+        return true;
+    }
+
+    if (frame.command == control::cmd_remove_peer) {
+        remove_peer(c, frame.body);
+        return true;
+    }
+
     // An unknown command from a peer that otherwise speaks our protocol: answer once and drop.
     std::vector<u8> body;
     byte_writer writer;
@@ -405,6 +416,55 @@ void control_broker::advance_rooms(connection& c) {
 void control_broker::finish_join(connection& c, join_outcome outcome) {
     c.joining = false;
     answer(c, control::cmd_join, outcome == join_outcome::accepted, outcome_text(outcome));
+}
+
+void control_broker::add_peer(connection& c, const std::vector<u8>& body) {
+    byte_reader reader(body.data(), body.size());
+    std::string text;
+    if (!reader.get_string(text) || !reader.at_end()) {
+        answer(c, control::cmd_add_peer, false, "malformed address");
+        return;
+    }
+    endpoint address;
+    const bool is_address = parse_peer_address(text, address);
+    switch (is_address ? network_.add_direct_peer(address) : network_.readmit_peer(text)) {
+        case peer_change::done:
+            answer(c, control::cmd_add_peer, true, "added for this run");
+            break;
+        case peer_change::already_listed:
+            answer(c, control::cmd_add_peer, true, "that address is listed already");
+            break;
+        case peer_change::list_full:
+            answer(c, control::cmd_add_peer, false, "the list of addresses is full");
+            break;
+        case peer_change::not_running:
+            answer(c, control::cmd_add_peer, false, "the peer network is off");
+            break;
+        default:
+            answer(c, control::cmd_add_peer, false,
+                   "expected address:port, or the id of a removed peer");
+            break;
+    }
+}
+
+void control_broker::remove_peer(connection& c, const std::vector<u8>& body) {
+    byte_reader reader(body.data(), body.size());
+    std::string text;
+    if (!reader.get_string(text) || !reader.at_end()) {
+        answer(c, control::cmd_remove_peer, false, "malformed peer");
+        return;
+    }
+    endpoint address;
+    const std::map<std::string, std::string>::const_iterator candidate = candidates_.find(text);
+    const peer_change change =
+        parse_peer_address(text, address)
+            ? network_.remove_direct_peer(address)
+            : network_.remove_peer(candidate != candidates_.end() ? candidate->second : text);
+    const bool done = change == peer_change::done;
+    answer(c, control::cmd_remove_peer, done,
+           done ? "removed for this run"
+                : change == peer_change::not_running ? "the peer network is off"
+                                                     : "no such peer or address");
 }
 
 void control_broker::answer(connection& c, u16 command, bool done, const std::string& message) {

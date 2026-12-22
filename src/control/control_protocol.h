@@ -37,7 +37,9 @@ enum command_id {
     cmd_hello = 1, // companion->SDK handshake; SDK returns identity, run nonce, supported routes
     cmd_list  = 2, // companion->SDK list current join candidates
     cmd_join  = 3, // companion->SDK accept a candidate or room by its opaque id; answers the outcome
-    cmd_rooms = 4  // companion->SDK list the open lobbies and sessions of every connected peer
+    cmd_rooms = 4, // companion->SDK list the open lobbies and sessions of every connected peer
+    cmd_add_peer = 5,   // companion->SDK dial an address, or let a removed peer in again
+    cmd_remove_peer = 6 // companion->SDK disconnect a peer and keep it out for this run
 };
 
 enum route_id {

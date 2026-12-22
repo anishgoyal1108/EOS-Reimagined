@@ -659,3 +659,41 @@ TEST_CASE("a malformed room list or join body is refused") {
     CHECK(c.join(p.guest, p.host, "r-unknown").message == "unknown or stale candidate");
     CHECK(p.guest.lobby_seen.count == 0);
 }
+
+TEST_CASE("the companion adds and removes a peer by address, candidate and id") {
+    pair p;
+    companion c(p.guest, p.host);
+    const std::string address = "127.0.0.1:" + std::to_string(first_mesh_port);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    const auto ask = [&](u16 command, const std::string& text) {
+        c.send_text(command, text);
+        const reply answer = c.wait(p.guest, p.host);
+        CHECK(answer.command == command);
+        return answer;
+    };
+    const auto connected = [&]() { return p.guest.sdk.network().peer_count() == 1; };
+    const auto gone = [&]() { return p.guest.sdk.network().peer_count() == 0; };
+
+    CHECK(ask(control::cmd_add_peer, address).message == "that address is listed already");
+    CHECK_FALSE(ask(control::cmd_add_peer, "127.0.0.1").done);
+    CHECK_FALSE(ask(control::cmd_add_peer, "127.0.0.1:0").done);
+    CHECK_FALSE(ask(control::cmd_remove_peer, "127.0.0.1:9").done);
+    c.send(control::cmd_add_peer, std::vector<u8>());
+    CHECK(c.wait(p.guest, p.host).message == "malformed address");
+    CHECK(connected());
+
+    CHECK(ask(control::cmd_remove_peer, candidate).done);
+    REQUIRE(run(p.guest, p.host, gone, 500));
+    CHECK(c.join(p.guest, p.host, candidate).message == "unknown or stale candidate");
+    CHECK(ask(control::cmd_add_peer, address).message == "added for this run");
+    REQUIRE(run(p.guest, p.host, connected));
+
+    CHECK(ask(control::cmd_remove_peer, address).done);
+    REQUIRE(run(p.guest, p.host, gone, 500));
+    CHECK(ask(control::cmd_add_peer, p.host.id()).done);
+    CHECK_FALSE(ask(control::cmd_add_peer, p.host.id()).done);
+    CHECK(ask(control::cmd_add_peer, address).done);
+    REQUIRE(run(p.guest, p.host, connected));
+    CHECK(ask(control::cmd_remove_peer, p.host.id()).done);
+    REQUIRE(run(p.guest, p.host, gone, 500));
+}

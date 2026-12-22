@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -58,6 +59,8 @@ struct net_config {
 // without pretending to be a peer. A peer appearing or timing out is dispatched to the interfaces
 // as a synthetic peer_connected / peer_disconnected envelope.
 // Spec: Network (wiki/developers/internals/protocol.qmd), authenticated mesh (wiki/developers/internals/adr/0001)
+enum class peer_change { done, already_listed, list_full, unknown_peer, not_running };
+
 class message_router {
 public:
     typedef std::function<bool(const net_envelope&, const std::vector<u8>&)>
@@ -102,6 +105,13 @@ public:
     // Fail closed when an interface cannot retain an authoritative publication within its own
     // hard bounds. Retirement is deferred through the normal ordered peer_disconnected path.
     void disconnect_peer_for_backpressure(const std::string& peer_id);
+
+    // Changes to the peers while running; they last until the next start.
+    peer_change add_direct_peer(const platform::endpoint& address);
+    peer_change remove_direct_peer(const platform::endpoint& address);
+    // Disconnects a peer and keeps it out, also when it advertises or dials us.
+    peer_change remove_peer(const std::string& id);
+    peer_change readmit_peer(const std::string& id);
 
     // Replace the socket path in deterministic unit tests after the envelope has passed the
     // router's real serialization/size gate. The callback receives those exact serialized bytes;
@@ -242,6 +252,7 @@ private:
         platform::endpoint address;
         std::string proved_id;
         bool own_address = false;
+        bool readmits = false; // added while running, so a removed peer that answers here is let in
         bool failure_recorded = false;
         std::chrono::steady_clock::time_point last_attempt;
     };
@@ -284,6 +295,7 @@ private:
     void record_connect_failure(const std::string& expected_id, const platform::endpoint& address,
                                 bool direct, const char* reason);
     direct_peer* find_direct_peer(const platform::endpoint& address);
+    void stop_dialing_directly(const platform::endpoint& address);
     bool is_dialing_directly(const platform::endpoint& address) const;
     void drain_handshaking();
     void drain_peers(const std::vector<std::string>& ids);
@@ -382,6 +394,7 @@ private:
     std::vector<handshaking_peer> handshaking_;
     std::vector<dialing_peer> dialing_;
     std::vector<direct_peer> direct_peers_;
+    std::set<std::string> removed_peers_;
     std::chrono::steady_clock::time_point last_advertise_;
 
     // Registrations carry retirement/active-call state so dispatch never calls user-owned

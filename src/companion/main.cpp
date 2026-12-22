@@ -9,6 +9,7 @@
 //   list  <port|instance>         print the current join candidates of one instance
 //   rooms <port|instance>         print the open lobbies and sessions of the connected peers
 //   join  <port|instance> <cand>  accept a candidate by its opaque id
+//   add-peer, remove-peer         change the peers of one instance until its game ends
 //
 // <port|instance> is either a raw control port (in the range) or a zero-based index into the list
 // `instances` prints. See wiki/developers/internals/companion-client.qmd.
@@ -188,16 +189,19 @@ bool do_list(socket& sock, u64 nonce, std::vector<candidate_info>& out) {
     return true;
 }
 
-bool do_join(socket& sock, u64 nonce, const std::string& candidate_id, bool& accepted,
-             std::string& message) {
+bool do_action(socket& sock, u16 action, u64 nonce, const std::string& subject, bool& accepted,
+               std::string& message) {
     byte_writer writer;
-    writer.put_string(candidate_id);
+    writer.put_string(subject);
     control::frame response;
-    if (!exchange(sock, control::cmd_join, nonce, writer.data(), response, join_timeout_ms) ||
-        response.command != control::cmd_join) {
+    if (!exchange(sock, action, nonce, writer.data(), response, join_timeout_ms)) {
         return false;
     }
     byte_reader reader(response.body.data(), response.body.size());
+    if (response.command != action) {
+        reader.get_string(message);
+        return false;
+    }
     u8 flag = 0;
     if (!reader.get_u8(flag) || !reader.get_string(message)) {
         return false;
@@ -362,7 +366,8 @@ int cmd_rooms(const std::string& target) {
     return 0;
 }
 
-int cmd_join(const std::string& target, const std::string& candidate_id) {
+int cmd_action(const std::string& name, u16 action, const std::string& target,
+               const std::string& subject) {
     u16 port = 0;
     if (!resolve_port(target, port)) {
         std::fprintf(stderr, "no instance for '%s'\n", target.c_str());
@@ -376,8 +381,9 @@ int cmd_join(const std::string& target, const std::string& candidate_id) {
     }
     bool accepted = false;
     std::string message;
-    if (!do_join(sock, info.nonce, candidate_id, accepted, message)) {
-        std::fprintf(stderr, "join failed on port %u\n", static_cast<unsigned>(port));
+    if (!do_action(sock, action, info.nonce, subject, accepted, message)) {
+        std::fprintf(stderr, "%s failed on port %u: %s\n", name.c_str(),
+                     static_cast<unsigned>(port), printable(message).c_str());
         return 1;
     }
     std::printf("%s: %s\n", accepted ? "accepted" : "refused", message.c_str());
@@ -390,7 +396,10 @@ void usage() {
                  "  eosr-companion instances\n"
                  "  eosr-companion list <port|instance>\n"
                  "  eosr-companion rooms <port|instance>\n"
-                 "  eosr-companion join <port|instance> <candidate-id|room-id>\n");
+                 "  eosr-companion join <port|instance> <candidate-id|room-id>\n"
+                 "  eosr-companion add-peer <port|instance> <address:port|product-user-id>\n"
+                 "  eosr-companion remove-peer <port|instance>"
+                 " <address:port|candidate-id|product-user-id>\n");
 }
 
 } // namespace
@@ -413,7 +422,11 @@ int main(int argc, char** argv) {
     } else if (command == "rooms" && argc == 3) {
         rc = cmd_rooms(argv[2]);
     } else if (command == "join" && argc == 4) {
-        rc = cmd_join(argv[2], argv[3]);
+        rc = cmd_action(command, control::cmd_join, argv[2], argv[3]);
+    } else if (command == "add-peer" && argc == 4) {
+        rc = cmd_action(command, control::cmd_add_peer, argv[2], argv[3]);
+    } else if (command == "remove-peer" && argc == 4) {
+        rc = cmd_action(command, control::cmd_remove_peer, argv[2], argv[3]);
     } else {
         usage();
     }

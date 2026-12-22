@@ -969,4 +969,8 @@ resolved_config resolve_config(const config_source& source, const config_default
     return config;
 }
 
+bool parse_peer_address(const std::string& text, platform::endpoint& out) {
+    return parse_peer_seed(text, out) && out.port != 0;
+}
+
 } // namespace eosr
