@@ -1031,3 +1031,14 @@ TEST_CASE("a peer cannot write another player's roster entry") {
     CHECK(fx.connect.is_known_peer(attacker));
     CHECK(fx.connect.known_peer_count() == 1);
 }
+
+TEST_CASE("login rejects credentials of a later version") {
+    connect_fixture fx;
+    EOS_Connect_Credentials creds = {};
+    EOS_Connect_LoginOptions options = login_options(creds);
+    creds.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST + 1;
+    fx.connect.login(&options, 0, on_login);
+    fx.callbacks.tick();
+    CHECK(g_login.result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fx.connect.logged_in_users_count() == 0);
+}

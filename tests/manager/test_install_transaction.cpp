@@ -797,3 +797,92 @@ TEST_CASE("state fault injection never publishes a partial manager document") {
         CHECK((fs.bytes(request.path) == old_bytes || fs.bytes(request.path) == new_bytes));
     }
 }
+
+enum class damage { stage, target, result };
+
+class damaged_filesystem : public memory_transaction_filesystem {
+public:
+    damaged_filesystem(damage what, const install_request& request)
+        : what_(what), target_(request.target_path),
+          stage_(request.target_path + ".eosr-stage-" + request.transaction_id) {}
+
+    transaction_io_result set_mode(const std::string& path, unsigned int mode) override {
+        const transaction_io_result done = memory_transaction_filesystem::set_mode(path, mode);
+        if (path == stage_ && what_ != damage::result) {
+            file(what_ == damage::stage ? stage_ : target_, "changed by somebody else");
+        }
+        return done;
+    }
+    transaction_io_result rename_replace(const std::string& from, const std::string& to) override {
+        const transaction_io_result done = memory_transaction_filesystem::rename_replace(from, to);
+        if (from == stage_ && what_ == damage::result) {
+            file(target_, "changed by somebody else");
+        }
+        return done;
+    }
+
+private:
+    damage what_;
+    std::string target_;
+    std::string stage_;
+};
+
+TEST_CASE("a library that changes while it is replaced is never called installed") {
+    const std::string original = pe("original");
+    const std::string artifact = pe("reimagined");
+    const install_request request = request_for(original, artifact);
+    const damage kinds[] = {damage::stage, damage::target, damage::result};
+    for (std::size_t i = 0; i < 3; i++) {
+        damaged_filesystem fs(kinds[i], request);
+        seed(fs, request, original, artifact);
+        CAPTURE(i);
+        CHECK(install_release(request, fs).code ==
+              (kinds[i] == damage::result ? install_result_code::replace_failed
+                                          : install_result_code::stage_failed));
+        CHECK(fs.bytes(request.target_path) ==
+              (kinds[i] == damage::stage ? original : "changed by somebody else"));
+    }
+}
+
+TEST_CASE("a foreign file at the staging path is refused and kept") {
+    const std::string original = pe("original");
+    const std::string artifact = pe("reimagined");
+    const install_request request = request_for(original, artifact);
+    memory_transaction_filesystem fs;
+    seed(fs, request, original, artifact);
+    REQUIRE(install_release(request, fs).code == install_result_code::installed);
+    const std::string stage = request.target_path + ".eosr-restore-" + request.transaction_id;
+    fs.file(stage, "not ours");
+    const install_result refused = restore_installation(request.record_path, fs);
+    CHECK(refused.code == install_result_code::recovery_required);
+    CHECK(refused.detail == "existing restore stage is incomplete or changed");
+    CHECK(fs.bytes(stage) == "not ours");
+    CHECK(fs.bytes(request.target_path) == artifact);
+}
+
+TEST_CASE("install and update and restore keep the mode and flush every file they create") {
+    const std::string original = pe("original");
+    const std::string first = pe("reimagined-one");
+    const std::string second = pe("reimagined-two");
+    const install_request install = request_for(original, first);
+    const update_request update = update_for(install, "/release/EOSSDK-Win64-Shipping-v2.dll",
+                                             second);
+    memory_transaction_filesystem fs;
+    seed(fs, install, original, first);
+    fs.file(update.artifact.path, second);
+    REQUIRE(fs.set_mode(install.target_path, 0755) == transaction_io_result::ok);
+    const auto mode = [&]() {
+        transaction_file_info info;
+        REQUIRE(fs.inspect(install.target_path, info) == transaction_io_result::ok);
+        return info.mode;
+    };
+    REQUIRE(install_release(install, fs).code == install_result_code::installed);
+    CHECK(mode() == 0755);
+    REQUIRE(update_installation(update, fs).code == install_result_code::installed);
+    CHECK(mode() == 0755);
+    REQUIRE(restore_installation(install.record_path, fs).code == install_result_code::restored);
+    CHECK(mode() == 0755);
+    const std::vector<std::string>& done = fs.operations();
+    CHECK(std::count(done.begin(), done.end(), "create") ==
+          std::count(done.begin(), done.end(), "flush"));
+}

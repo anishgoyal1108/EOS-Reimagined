@@ -7,6 +7,7 @@
 #include "core/config.h"
 #include "core/peer_fp.h"
 #include "core/tracer.h"
+#include "flat/shared.h"
 #include "platform/paths.h"
 
 using namespace eosr;
@@ -772,4 +773,27 @@ TEST_CASE("search records expose stage and counts without raw peer ids") {
     CHECK(trace.find("\"reason\":\"sessions_response\"") != std::string::npos);
     CHECK(trace.find(peer) == std::string::npos);
     t.stop();
+}
+
+TEST_CASE("a handed-out handle is labelled only when the call gave one") {
+    tracer_fixture fx("out-result");
+    const std::string run = fx.make_run("run-out-result");
+    tracer& t = global_tracer();
+    t.stop();
+    t.start(make_config(trace_level::full, fx.sub("traces"), run));
+    int object = 0;
+    void* handles[] = {&object, &object, 0};
+    const EOS_EResult results[] = {EOS_EResult::EOS_Success, EOS_EResult::EOS_NotFound,
+                                   EOS_EResult::EOS_Success};
+    for (std::size_t i = 0; i < 3; i++) {
+        trace_scope scope(t, "EOS_Lobby_CopyLobbyDetailsHandle", 1, std::vector<trace_field>(),
+                          call_mode::sync);
+        CHECK(traced_out_result(scope, t, results[i], handles[i], field_id::handle,
+                                label_kind::handle) == results[i]);
+    }
+    t.stop();
+    const std::string trace = slurp(run + "/trace.jsonl");
+    const std::size_t first = trace.find("handle#0");
+    CHECK(first != std::string::npos);
+    CHECK(trace.find("handle#", first + 1) == std::string::npos);
 }

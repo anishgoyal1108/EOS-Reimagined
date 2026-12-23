@@ -1016,3 +1016,26 @@ TEST_CASE("a peer that never signed in to connect is joined by its join string")
     CHECK(guest.game_seen.count == 1);
     CHECK(guest.game_seen.join_info == "match");
 }
+
+TEST_CASE("a room that closed after it was chosen leads to no other route") {
+    pair p;
+    p.guest.listen_for_sessions();
+    p.guest.listen_for_games();
+    advertise(p, "come in");
+    p.host.host_session("chosen", 4, session_public);
+    companion c(p.guest, p.host);
+    c.send(control::cmd_rooms, std::vector<u8>());
+    const room_list list = read_rooms(c.wait(p.guest, p.host));
+    std::string chosen;
+    for (std::size_t i = 0; i < list.rows.size(); i++) {
+        if (list.rows[i].route == control::route_session) {
+            chosen = list.rows[i].room_id;
+        }
+    }
+    REQUIRE_FALSE(chosen.empty());
+    p.host.change_session("chosen", session_invite);
+    const reply closed = c.join(p.guest, p.host, chosen);
+    CHECK_FALSE(closed.done);
+    CHECK(closed.message == "no room open to you at that peer");
+    CHECK(p.guest.game_seen.count == 0);
+}

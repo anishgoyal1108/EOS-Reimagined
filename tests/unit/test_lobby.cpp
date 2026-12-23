@@ -9862,3 +9862,142 @@ TEST_CASE("a search answer leaves out the rows that do not fit") {
     }
     client.lobby.search_release(search);
 }
+
+TEST_CASE("a repeated leave or member's update gets its first answer again") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    const std::string lobby_id = join_over_fault_transport(host, client, faults, "repeat-answer");
+    EOS_EResult result = EOS_EResult::EOS_UnexpectedError;
+    const auto answer = [&](message_type type) {
+        const lobby_fault_transport::ticket response = faults.next(type, owner_id, client_id);
+        REQUIRE(response != 0);
+        const std::vector<u8> bytes = faults.serialized(response);
+        result = static_cast<EOS_EResult>(
+            decode_lobby_mutation_response_ticket(faults, response, type).reason);
+        REQUIRE(faults.drop(response));
+        return bytes;
+    };
+
+    lobby_member_update update;
+    update.request_id = 1000;
+    update.lobby_id = lobby_id;
+    update.incarnation = host.lobby.lobby_incarnation_for_test(lobby_id);
+    update.expected_lobby_revision = 2;
+    update.member.user_id = client_id;
+    update.member.revision = 2;
+    inject_message(host, message_type::lobby_member_update, client_id, update);
+    const std::vector<u8> updated = answer(message_type::lobby_member_update_response);
+    CHECK(result == EOS_EResult::EOS_Success);
+    inject_message(host, message_type::lobby_member_update, client_id, update);
+    CHECK(answer(message_type::lobby_member_update_response) == updated);
+    update.expected_lobby_revision = 3;
+    inject_message(host, message_type::lobby_member_update, client_id, update);
+    answer(message_type::lobby_member_update_response);
+    CHECK(result == EOS_EResult::EOS_InvalidParameters);
+
+    lobby_leave_request leave;
+    leave.request_id = 1001;
+    leave.lobby_id = lobby_id;
+    leave.incarnation = update.incarnation;
+    leave.expected_lobby_revision = 2;
+    leave.expected_member_revision = 2;
+    inject_message(host, message_type::lobby_leave, client_id, leave);
+    const std::vector<u8> left = answer(message_type::lobby_leave_response);
+    CHECK(result == EOS_EResult::EOS_Success);
+    inject_message(host, message_type::lobby_leave, client_id, leave);
+    CHECK(answer(message_type::lobby_leave_response) == left);
+    leave.expected_lobby_revision = 3;
+    inject_message(host, message_type::lobby_leave, client_id, leave);
+    answer(message_type::lobby_leave_response);
+    CHECK(result == EOS_EResult::EOS_InvalidParameters);
+}
+
+TEST_CASE("the answer to a retried cleanup ends the hidden seat") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    const std::string lobby_id = create_joinable_lobby(host, "hidden-seat");
+    make_known_peer(host, client_id);
+    make_known_peer(client, owner_id);
+    REQUIRE(faults.attach(host));
+    REQUIRE(faults.attach(client));
+    join_by_id_capture joined;
+    deliver_ack_and_drop_echo(host, client, faults,
+                              begin_join_awaiting_ack(host, client, faults, lobby_id, joined));
+    client.lobby.advance_join_cleanup_for_test();
+    client.callbacks.tick();
+    REQUIRE(faults.drop(faults.next(message_type::lobby_leave, client_id, owner_id)));
+    client.lobby.expire_join_cleanup_for_test();
+    client.callbacks.tick();
+    REQUIRE(joined.result == EOS_EResult::EOS_TimedOut);
+
+    client.lobby.expire_join_cleanup_for_test();
+    client.callbacks.tick();
+    REQUIRE(faults.deliver(faults.next(message_type::lobby_leave, client_id, owner_id)));
+    CHECK(client.lobby.lobby_incarnation_for_test(lobby_id) != 0);
+    REQUIRE(faults.deliver(faults.next(message_type::lobby_leave_response, owner_id, client_id)));
+    CHECK(client.lobby.lobby_incarnation_for_test(lobby_id) == 0);
+    client.lobby.expire_join_cleanup_for_test();
+    client.callbacks.tick();
+    CHECK(faults.next(message_type::lobby_leave, client_id, owner_id) == 0);
+}
+
+TEST_CASE("a lost join acknowledgement is sent again") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    const std::string lobby_id = create_joinable_lobby(host, "ack-again");
+    make_known_peer(host, client_id);
+    make_known_peer(client, owner_id);
+    REQUIRE(faults.attach(host));
+    REQUIRE(faults.attach(client));
+    join_by_id_capture joined;
+    REQUIRE(faults.drop(begin_join_awaiting_ack(host, client, faults, lobby_id, joined)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(275));
+    client.callbacks.tick();
+    complete_join_ack(host, client, faults);
+    client.callbacks.tick();
+    CHECK(joined.result == EOS_EResult::EOS_Success);
+}
+
+TEST_CASE("an owner who leaves a lobby without migration closes it") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    const std::string lobby_id =
+        join_over_fault_transport(host, client, faults, "no-migration", false);
+    EOS_Lobby_LeaveLobbyOptions leave = {};
+    leave.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST;
+    leave.LobbyId = lobby_id.c_str();
+    leave.LocalUserId = host.me();
+    host.lobby.leave_lobby(&leave, 0, on_leave);
+    host.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_Success);
+    CHECK(faults.next(message_type::lobby_infos, owner_id, client_id) == 0);
+    CHECK(faults.next(message_type::lobby_destroy, owner_id, client_id) != 0);
+}
+
+TEST_CASE("an owner stays when the news of its leaving could not be kept") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string lobby_id = join_over_fault_transport(host, client, faults, "leave-cap");
+    host.lobby.set_publication_limits_for_test(0, 0, 0);
+    EOS_Lobby_LeaveLobbyOptions leave = {};
+    leave.ApiVersion = EOS_LOBBY_LEAVELOBBY_API_LATEST;
+    leave.LobbyId = lobby_id.c_str();
+    leave.LocalUserId = host.me();
+    host.lobby.leave_lobby(&leave, 0, on_leave);
+    host.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_TooManyRequests);
+    host.lobby.details_release(host.details_for(lobby_id));
+}

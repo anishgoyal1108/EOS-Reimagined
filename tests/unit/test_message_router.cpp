@@ -12,10 +12,17 @@
 #include <vector>
 
 #include "common/byte_buffer.h"
+#include "core/callback_manager.h"
 #include "core/config.h"
 #include "core/i_run_network.h"
 #include "core/runtime.h"
+#include "core/settings.h"
 #include "core/tracer.h"
+#include "interfaces/connect.h"
+#include "interfaces/lobby.h"
+#include "interfaces/p2p.h"
+#include "interfaces/presence.h"
+#include "interfaces/sessions.h"
 #include "net/message_router.h"
 #include "net/messages.h"
 #include "net/wire.h"
@@ -1373,6 +1380,143 @@ TEST_CASE("the higher id answers an advertisement at once with one datagram and 
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
         CHECK(answers == (i == 0 ? 1 : 0));
+    }
+    platform::net_shutdown();
+}
+
+template <class interface_type>
+struct counted : interface_type {
+    int calls = 0;
+
+    template <class... argument_types>
+    explicit counted(argument_types&... arguments) : interface_type(arguments...) {}
+
+    bool on_network_message(const net_envelope& message) override {
+        calls++;
+        return interface_type::on_network_message(message);
+    }
+};
+
+template <class interface_type>
+void check_silent_after_shutdown(message_router& router, counted<interface_type>& one) {
+    one.emu_init();
+    for (int round = 0; round < 2; round++) {
+        capture_listener last;
+        router.register_listener(message_type::emu_infos_response, &last);
+        for (int type = 1; type < 128; type++) {
+            if (type != static_cast<int>(message_type::emu_infos_response)) {
+                router.send_to_self(make_envelope(static_cast<message_type>(type), "nobody"));
+            }
+        }
+        REQUIRE(router.send_to_self(make_envelope(message_type::emu_infos_response, "last")));
+        pump_until(router, [&]() { return last.count == 1; });
+        REQUIRE(last.count == 1);
+        router.unregister_listener(message_type::emu_infos_response, &last);
+        CHECK((one.calls != 0) == (round == 0));
+        one.calls = 0;
+        one.emu_deinit();
+    }
+}
+
+TEST_CASE("an interface that was shut down gets no more messages") {
+    REQUIRE(platform::net_init());
+    message_router router;
+    REQUIRE(start_router(router, 45700));
+    sdk_settings settings;
+    callback_manager callbacks;
+    ui_event_store events;
+    counted<sdk_connect> connect(settings, callbacks, router);
+    counted<sdk_lobby> lobby(settings, callbacks, router, connect, events);
+    counted<sdk_sessions> sessions(settings, callbacks, router, connect, events);
+    counted<sdk_p2p> p2p(settings, callbacks, router);
+    counted<sdk_presence> presence(settings, callbacks, router, events);
+    check_silent_after_shutdown(router, connect);
+    check_silent_after_shutdown(router, lobby);
+    check_silent_after_shutdown(router, sessions);
+    check_silent_after_shutdown(router, p2p);
+    check_silent_after_shutdown(router, presence);
+    router.stop();
+    platform::net_shutdown();
+}
+
+struct closed_pair {
+    message_router receiver;
+    message_router closing;
+
+    closed_pair() {
+        REQUIRE(start_router(receiver, 45980, 0xe1));
+        REQUIRE(start_router(closing, 45980, 0xe3));
+    }
+
+    void close() {
+        pump_pair(receiver, closing, [&]() {
+            return receiver.peer_count() == 1 && closing.peer_count() == 1;
+        });
+        REQUIRE(receiver.peer_count() == 1);
+        REQUIRE(closing.peer_count() == 1);
+        closing.stop();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+
+    void drain() {
+        pump_until(receiver, [&]() { return receiver.peer_count() == 0; });
+        REQUIRE(receiver.peer_count() == 0);
+    }
+};
+
+TEST_CASE("connect hears that a peer is gone") {
+    REQUIRE(platform::net_init());
+    {
+        closed_pair two;
+        sdk_settings settings;
+        callback_manager callbacks;
+        counted<sdk_connect> connect(settings, callbacks, two.receiver);
+        connect.emu_init();
+        two.close();
+        const int before = connect.calls;
+        two.drain();
+        CHECK(connect.calls == before + 1);
+        connect.emu_deinit();
+        two.receiver.stop();
+    }
+    platform::net_shutdown();
+}
+
+TEST_CASE("the trace says why a peer was dropped") {
+    REQUIRE(platform::net_init());
+    const std::string dir = std::string(EOSR_TEST_PROFILE_DIR) + "/router-drop-trace";
+    platform::make_directories(dir);
+    const char* const reasons[] = {"stream_closed", "send_failed"};
+    for (int broadcast = 0; broadcast < 2; broadcast++) {
+        platform::remove_file(dir + "/trace.jsonl");
+        platform::remove_file(dir + "/runtime.json");
+        resolved_config config;
+        config.data_dir = dir;
+        config.run_dir = dir;
+        config.trace_dir = dir;
+        config.level = trace_level::lifecycle;
+        config.trace_max_bytes = 1024 * 1024;
+        config.trace_max_rotated_files = 1;
+        global_tracer().stop();
+        global_tracer().start(config);
+        {
+            closed_pair two;
+            two.close();
+            bool refused = false;
+            for (int attempt = 0; broadcast == 1 && attempt < 32 && !refused; attempt++) {
+                refused = !two.receiver.send(make_envelope(message_type::emu_infos_response, "x"));
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            CHECK(refused == (broadcast == 1));
+            two.drain();
+            two.receiver.stop();
+        }
+        global_tracer().stop();
+        std::string text;
+        REQUIRE(platform::read_file_capped(dir + "/trace.jsonl", 1024 * 1024, text) ==
+                platform::file_read::ok);
+        CAPTURE(text);
+        CHECK(text.find(std::string("\"reason\":\"") + reasons[broadcast]) != std::string::npos);
     }
     platform::net_shutdown();
 }

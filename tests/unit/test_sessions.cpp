@@ -1,8 +1,10 @@
 #include "doctest.h"
 
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <thread>
 
 #include "eos_common.h"
 #include "eos_sessions_types.h"
@@ -1530,4 +1532,56 @@ TEST_CASE("a player who left the roster may not register others") {
     fx.sessions.register_players(&add, 0, on_registered);
     fx.callbacks.tick();
     CHECK(g_simple_result == EOS_EResult::EOS_Sessions_NotAllowed);
+}
+
+TEST_CASE("a session join without an answer gives up its own session only") {
+    sessions_fixture fx;
+    const std::string id = fx.host("m-hosted", "Region:Coop", 4);
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 1;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_SetSessionIdOptions by_id = {};
+    by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+    by_id.SessionId = id.c_str();
+    REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+    pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(fx.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionHandle = details;
+    join.LocalUserId = fx.me();
+    const char* const names[] = {"a-joined", "z-joined"};
+    for (std::size_t i = 0; i < 2; i++) {
+        join.SessionName = names[i];
+        fx.sessions.join_session(
+            &join, 0, reinterpret_cast<EOS_Sessions_OnJoinSessionCallback>(on_simple));
+    }
+    fx.callbacks.tick();
+    CHECK(fx.sessions.pending_operation_count() == 2);
+    CHECK_FALSE(g_simple_fired);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5100));
+    fx.callbacks.tick();
+    CHECK(fx.sessions.pending_operation_count() == 0);
+    CHECK(g_simple_result == EOS_EResult::EOS_TimedOut);
+
+    EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
+    copy.SessionName = names[0];
+    EOS_HActiveSession active = 0;
+    CHECK(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_NotFound);
+    copy.SessionName = "m-hosted";
+    CHECK(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_Success);
+    fx.sessions.active_release(active);
+    fx.sessions.details_release(details);
+    fx.sessions.search_release(search);
 }
