@@ -115,6 +115,15 @@ TEST_CASE("the steps of a tick end every comparison") {
     CHECK(regex_steps_per_tick - steps > 1000);
 }
 
+TEST_CASE("reading a pattern takes steps and stops at the ceiling") {
+    u64 steps = regex_steps_per_tick;
+    CHECK_FALSE(regex_match(std::string(511, 'a') + "(", "a", steps));
+    CHECK(regex_steps_per_tick - steps > 4000);
+    steps = regex_steps_per_tick;
+    CHECK_FALSE(regex_match("(a{999}){1000}", "a", steps));
+    CHECK(regex_steps_per_tick - steps < 10000);
+}
+
 TEST_CASE("no pattern holds a comparison for long") {
     const std::string letters = std::string(8191, 'a') + "!";
     std::string classes = "([";

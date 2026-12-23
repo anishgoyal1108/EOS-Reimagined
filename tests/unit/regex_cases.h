@@ -71,6 +71,7 @@ inline const std::vector<regex_case>& regex_cases() {
         {"^[\\d\\D]$", "\n", true},
         {"[^\\d\\D]", "a4", false},
         // Escapes.
+        {"^\\d\\d$", "09", true},
         {"^\\d+$", "2024", true},
         {"^\\d+$", "20a4", false},
         {"^\\D$", "4", false},
