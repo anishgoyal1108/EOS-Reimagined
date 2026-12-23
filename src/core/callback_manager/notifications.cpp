@@ -29,9 +29,7 @@ EOS_NotificationId callback_manager::add_notification(
     std::vector<managed_result> discarded;
     {
         std::unique_lock<std::recursive_mutex> lock(mutex_);
-        // Do not create an otherwise-empty owner generation for a rejected registration. At
-        // capacity an adversary can present arbitrarily many owner addresses, so growing owners_
-        // here would merely move the unbounded retention from notifications_ to owners_.
+        // A refused registration must not add an owner: hostile callers could grow owners_ without end.
         owner_state_ptr state =
             live_notification_registrations_ < notification_registration_limit_
                 ? wait_for_callback_slot_locked(lock, owner)
@@ -263,9 +261,7 @@ bool callback_manager::queue_notification(i_run_callback* owner, EOS_Notificatio
                 managed_result queued(
                     state, found->second.generation, id, found->second.state,
                     std::move(result), retention_kind::notification);
-                // A notification delegate may enqueue ordinary follow-up work, but it cannot
-                // recursively extend a notification-before-callback barrier. This makes every
-                // Tick finite and preserves callback progress under a delivery budget.
+                // Follow-up work queued by a notification's delegate gets no priority, so every Tick ends.
                 queued.priority_notification =
                     prioritize_before_callbacks &&
                     !any_notification_active_on_this_thread();

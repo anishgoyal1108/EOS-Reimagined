@@ -9,8 +9,7 @@
 
 namespace eosr {
 
-// Appends values to a growing buffer in our little-endian wire format. Integers wider than
-// a byte are written explicitly byte by byte, so the encoding is the same on any host.
+// Appends values in our little-endian wire format, byte by byte, so the encoding is the same on any host.
 class byte_writer {
 public:
     void put_u8(u8 value);
@@ -38,9 +37,7 @@ private:
     std::vector<u8> buf_;
 };
 
-// Reads values back with bounds checking. Every getter returns false and leaves the cursor
-// untouched if the buffer is too short, so a truncated or malformed message can never read
-// out of bounds.
+// Every getter returns false and leaves the cursor where it was when the buffer is too short.
 class byte_reader {
 public:
     byte_reader(const u8* data, std::size_t len);

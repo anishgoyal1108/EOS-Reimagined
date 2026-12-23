@@ -11,28 +11,17 @@
 
 namespace eosr {
 
-// Supplies the envelope for the sink's own records (run_start / rotate / shutdown), so they share the
-// run's sequence counter and clock with the game-driven records. The tracer implements it; a test
-// supplies a deterministic fake.
+// The envelopes of the sink's own records, so they share the run's counter and clock.
 class trace_meta_source {
 public:
     virtual ~trace_meta_source() {}
     virtual trace_envelope next_envelope() = 0;
 };
 
-// The bounded file sink: it owns trace.jsonl in the run directory, buffers whole serialized lines and
-// flushes them at the boundaries the tracer chooses, rotates when the file would exceed the byte cap,
-// and never lets a failure or a runaway record take down the game.
-//
-// Off means it creates nothing. A write, flush, or rename failure disables the sink once -- it stops
-// writing and every later call is a silent no-op, and a failure never generates more work. A record
-// larger than a fresh file, or a serializer that returned the empty string, is skipped, not truncated.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §4 (rotation, flushing), §6 (failure and lifecycle).
+// A failed write turns the sink off for good and never reaches the game; a line that is too long is skipped.
 class trace_sink {
 public:
-    // How the run directory is owned. In manual mode the library creates it and its parents; in runner
-    // mode an external launcher has already created it (via an explicit EOSR_RUN_DIR) and the library
-    // must not create a missing one -- a missing directory is an error, not something to fabricate.
+    // In runner mode a launcher made the directory, so a missing one is an error.
     enum class dir_mode { create, must_exist };
 
     trace_sink();
@@ -41,17 +30,11 @@ public:
     trace_sink(const trace_sink&) = delete;
     trace_sink& operator=(const trace_sink&) = delete;
 
-    // Open for a run. `level` off creates nothing and leaves the sink inactive. `meta` must be non-null
-    // for an enabled sink -- it supplies the envelopes for the sink's own run_start / rotate / shutdown
-    // records, which every run stream carries. The sink exclusively creates trace.jsonl: an existing
-    // file is an error, so a stale or colliding stream is never appended to. On any startup failure it
-    // stays inactive and delivers exactly one best-effort diagnostic. Returns active().
+    // A trace.jsonl that exists is an error, so no old stream is appended to. Returns active().
     bool open(const std::string& run_dir, trace_level level, u64 max_bytes, u32 max_rotated_files,
               trace_meta_source* meta, dir_mode mode = dir_mode::create);
 
-    // Write one serialized record line (no trailing newline) at its verbosity level. Dropped if the
-    // sink is inactive or disabled, the record's level is above the configured threshold, or the line
-    // is empty. Rotates first if appending it would exceed the byte cap.
+    // `line` has no newline at its end; one above the configured level is dropped.
     void write(trace_level record_level, const std::string& line);
 
     // Persist buffered lines to the file. Called at tick boundaries and shutdown.
@@ -70,8 +53,7 @@ private:
     void rotate_locked();
     void emit_meta_locked(const std::string& event, const std::vector<trace_field>& fields);
     void disable_locked(const char* reason);
-    // Hand any queued diagnostic to the logger. Called only with the mutex NOT held, because an EOS log
-    // callback is synchronous and may re-enter the sink -- delivering under the lock would self-deadlock.
+    // Only without the mutex: the game's log callback may call back into the sink.
     void deliver_pending();
     std::string numbered_path(u32 index) const;
 

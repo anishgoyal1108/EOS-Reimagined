@@ -19,8 +19,7 @@ namespace eosr {
 
 namespace {
 
-// The exact artifact identity, injected by CMake so two traces can be tied to the precise build.
-// The fallback keeps a non-CMake compile (an IDE indexer, say) building.
+// The fallback is for a compile without CMake, such as an editor's indexer.
 #if defined(EOSR_BUILD_ID)
 const char* const emulator_build = EOSR_BUILD_ID;
 #else
@@ -64,15 +63,13 @@ std::string compact_stamp(const platform::utc_time& t) {
            two_digits(t.minute) + two_digits(t.second) + "Z";
 }
 
-// 2026-07-13T00:45:00Z -- ISO-8601 for runtime.json.
+// ISO-8601 for runtime.json.
 std::string iso_stamp(const platform::utc_time& t) {
     return four_digits(t.year) + "-" + two_digits(t.month) + "-" + two_digits(t.day) + "T" +
            two_digits(t.hour) + ":" + two_digits(t.minute) + ":" + two_digits(t.second) + "Z";
 }
 
-// A short random suffix so two copies started in the same second under the same clock and pid still
-// get distinct run ids. Not a secret -- just a collision breaker -- so a missing RNG falls back to a
-// fixed pair rather than failing the run.
+// Tells apart two copies that start in the same second; it is no secret, so a missing RNG is not fatal.
 std::string random_suffix() {
     static const char* const alphabet = "0123456789abcdefghijklmnopqrstuvwxyz";
     u8 bytes[2] = {0, 0};
@@ -119,8 +116,7 @@ bool is_separator(char c) {
     return c == '/' || c == '\\';
 }
 
-// Drop any trailing path separators so a runner directory given as ".../run-3/" is treated as
-// ".../run-3" -- otherwise both the derived run id and the joined file paths carry the stray slash.
+// Otherwise the run id and the file paths would carry the stray slash.
 std::string trim_trailing_separators(const std::string& path) {
     std::size_t end = path.size();
     while (end > 0 && is_separator(path[end - 1])) {
@@ -135,10 +131,7 @@ std::string base_name(const std::string& path) {
     return (slash == std::string::npos) ? trimmed : trimmed.substr(slash + 1);
 }
 
-// A stable code from a diagnostic string: lower-case, with every non-identifier byte folded to '_',
-// so a spaced reason like "below minimum" becomes the enum token "below_minimum". The value is
-// dropped by the serializer if it still is not a valid enum (e.g. it would start with a digit), so a
-// surprising input yields no field rather than a bad one.
+// Turns "below minimum" into "below_minimum"; the serializer drops what is still no valid name.
 std::string to_code(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -203,8 +196,7 @@ std::string tracer::resolve_manual_run_dir(const std::string& trace_dir) {
             return dir;
         }
     }
-    // Every candidate collided (astronomically unlikely). Take the last one anyway; the sink's
-    // exclusive create of trace.jsonl is the final guard against clobbering a live run.
+    // The sink creates trace.jsonl exclusively, so a live run is still not overwritten.
     run_id_ = base + random_suffix();
     return trace_dir + "/" + run_id_;
 }
@@ -295,9 +287,7 @@ bool tracer::write_runtime_json(const std::string& run_dir, const resolved_confi
     if (!writer.ok()) {
         return false; // never persist a malformed document
     }
-    // Exclusively claim the file, then fill it: like trace.jsonl, the library owns runtime.json and
-    // must not clobber a colliding one. An existing file means stale run metadata; the caller rejects
-    // the whole run rather than pair fresh trace records with it.
+    // A runtime.json that is there already belongs to another run, and the caller then rejects this one.
     const std::string path = run_dir + "/runtime.json";
     if (!platform::create_new_file(path)) {
         return false;
@@ -313,8 +303,7 @@ void tracer::emit_diagnostics(const std::vector<config_diagnostic>& diagnostics)
     for (std::size_t i = 0; i < diagnostics.size(); i++) {
         const config_diagnostic& d = diagnostics[i];
         if (sink_.active()) {
-            // Stable codes go into the trace so it is self-contained even before the game installs a
-            // log callback; the free-form message (parser detail) stays logger-only below.
+            // Fixed codes only; the free text of a parser goes to the logger below.
             std::vector<trace_field> fields;
             fields.push_back(make_field(field_id::config_field, tv_enum(to_code(d.field))));
             fields.push_back(make_field(field_id::source, tv_enum(to_code(d.source))));
@@ -322,8 +311,7 @@ void tracer::emit_diagnostics(const std::vector<config_diagnostic>& diagnostics)
             fields.push_back(make_field(field_id::action, tv_enum(to_code(d.action))));
             sink_.write(trace_level::errors, serialize_meta(next_envelope(), "config", fields));
         }
-        // Best-effort human line: the only record when the sink is off/failed, and the free-form
-        // detail otherwise. Dropped silently if the game has not installed a log callback yet.
+        // The only record when the sink is off or failed.
         std::string line = "config: " + d.field + " (" + d.source + ") " + d.action + " -- " + d.reason;
         if (!d.message.empty()) {
             line += ": " + d.message;
@@ -364,8 +352,7 @@ void tracer::start(const resolved_config& config) {
     std::string run_dir;
     trace_sink::dir_mode mode;
     if (!config.run_dir.empty()) {
-        // Runner mode: the launcher already created this directory; we only open it. Strip any
-        // trailing separator so both the run id and the joined file paths stay clean.
+        // The launcher has made this directory already.
         run_dir = trim_trailing_separators(config.run_dir);
         run_id_ = base_name(run_dir);
         mode = trace_sink::dir_mode::must_exist;
@@ -378,14 +365,12 @@ void tracer::start(const resolved_config& config) {
     sink_.open(run_dir, config.level, config.trace_max_bytes, config.trace_max_rotated_files, this,
                mode);
     if (sink_.active() && !write_runtime_json(run_dir, config)) {
-        // A colliding or unwritable runtime.json would leave a fresh trace paired with stale run
-        // metadata, so reject the whole run: close the sink and discard its trace file.
+        // A new trace beside the metadata of an old run would mislead, so the whole run is dropped.
         sink_.close();
         platform::remove_file(run_dir + "/trace.jsonl");
         log_error("tracer: runtime.json could not be exclusively written; trace run rejected");
     }
-    // The hot-path gate, set once the run's fate is settled: an EOS call checks this one atomic and
-    // does nothing more when tracing is off or the run failed to open.
+    // Set last, when it is known whether the run opened.
     enabled_.store(sink_.active());
     emit_diagnostics(config.diagnostics);
 }
@@ -425,8 +410,7 @@ std::string tracer::begin_async_call(const std::string& fn, i32 api,
 }
 
 void tracer::end_async_call(const std::string& fn, const std::string& corr) {
-    // An async EOS function hands its result to the callback, so its synchronous return carries the
-    // correlation and nothing else.
+    // The result itself comes with the callback.
     end_async_call(fn, corr, return_void());
 }
 
@@ -440,8 +424,7 @@ void tracer::end_async_call(const std::string& fn, const std::string& corr,
         std::map<std::thread::id, std::vector<call_frame> >::iterator it =
             call_frames_.find(std::this_thread::get_id());
         if (it != call_frames_.end()) {
-            // Pop this call's own frame, not merely the newest: a trampoline that nested another EOS
-            // call must leave the stack exactly as it found it.
+            // Our own frame, not just the newest: a nested EOS call must leave the stack as it was.
             std::vector<call_frame>& stack = it->second;
             for (std::size_t i = stack.size(); i > 0; i--) {
                 if (stack[i - 1].corr == corr) {
@@ -561,8 +544,7 @@ void tracer::flush() {
 }
 
 void tracer::stop() {
-    // Drop the hot-path gate first: a call racing the shutdown must not mint a correlation, or build
-    // a record, for a sink that is closing.
+    // First, so a call that races the shutdown builds no record for a sink that is closing.
     enabled_.store(false);
     sink_.close();
     started_ = false;
@@ -583,14 +565,11 @@ trace_scope::trace_scope(tracer& trace, const char* fn, i32 api,
     if (!active_) {
         return; // tracing is off: mint nothing, record nothing, and stay that way for the whole call
     }
-    // Opened before the trampoline validates anything, so a call rejected for a bad handle is still
-    // a call in the trace.
+    // Before anything is validated, so a call rejected for a bad handle is in the trace too.
     if (mode_ == call_mode::async) {
         corr_ = tracer_.begin_async_call(fn_, api, args);
         return;
     }
-    // A synchronous call has no completion to correlate with, so it mints no corr and establishes no
-    // ambient context -- which is also what keeps it a `full`-level record rather than a lifecycle one.
     tracer_.record_call(fn_, api, std::string(), args);
 }
 
@@ -598,8 +577,7 @@ trace_scope::~trace_scope() {
     if (!active_) {
         return;
     }
-    // Whatever path the trampoline took out -- an early return on a bad handle included -- the call
-    // is closed by its return record here, carrying whatever the function actually returned.
+    // Every way out of the exported function ends here, an early return included.
     if (mode_ == call_mode::async) {
         tracer_.end_async_call(fn_, corr_, value_);
         return;

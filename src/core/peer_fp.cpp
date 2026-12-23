@@ -28,8 +28,7 @@ std::string peer_fingerprint(const std::string& product_user_id) {
             return std::string();
         }
     }
-    // The domain bytes immediately followed by the id bytes: both fixed length, so the concatenation
-    // is unambiguous with no separator.
+    // Both parts have a fixed length, so they need no separator.
     std::string input(peer_domain);
     input += product_user_id;
 

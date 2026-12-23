@@ -10,8 +10,7 @@ namespace eosr {
 
 namespace {
 
-// The writer is capped below the 64 KiB sink minimum, so a record that would overrun fails to complete
-// and is dropped rather than persisted. Spec: wiki/developers/internals/alpha-tracing.qmd §4, §7.
+// Below the sink's minimum of 64 KiB, so a record that is too long is dropped and never stored in part.
 const std::size_t max_record_bytes = 60000;
 const std::size_t max_body_fields = 32;
 const std::size_t max_label_bytes = 64;
@@ -83,8 +82,7 @@ bool valid_fingerprint(const std::string& text) {
     return true;
 }
 
-// Resolve a field id to its JSON key and required value kind. Returns false for the invalid sentinel
-// or a cast/uninitialized id, so an out-of-schema field is dropped rather than serialized.
+// False for `invalid` or a cast id, so a field outside the schema is dropped.
 bool field_info(field_id id, const char*& name, trace_value::kind& kind) {
     switch (id) {
         case field_id::peer: name = "peer"; kind = trace_value::v_label; return true;
@@ -127,9 +125,7 @@ bool field_info(field_id id, const char*& name, trace_value::kind& kind) {
 bool field_allowed(record_kind body, field_id id) {
     switch (body) {
         case rk_meta:
-            // peer_fp rides the meta/profile record (the local pseudonymous fingerprint once the
-            // profile is loaded); field/source/reason/action carry the config record; and
-            // dropped_files/dropped_bytes carry the rotate record.
+            // The profile, config and rotate records use these.
             return id == field_id::peer_fp || id == field_id::config_field ||
                    id == field_id::source || id == field_id::reason || id == field_id::action ||
                    id == field_id::level || id == field_id::dropped_files ||
@@ -180,9 +176,7 @@ void write_value(json_writer& writer, const trace_value& value) {
     }
 }
 
-// Emit the caller's fields, dropping any that is unknown, does not belong to this body, carries the
-// wrong type, fails validation, or repeats. So a body always has correctly-typed, in-schema,
-// non-duplicated fields.
+// Drops a field that is unknown, repeated, of the wrong type or not part of this body.
 void write_fields(json_writer& writer, record_kind body, const std::vector<trace_field>& fields) {
     std::vector<field_id> seen;
     for (std::size_t i = 0; i < fields.size() && seen.size() < max_body_fields; i++) {

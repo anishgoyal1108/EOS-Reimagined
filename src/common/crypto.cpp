@@ -87,8 +87,7 @@ std::vector<u8> sha256(const u8* data, std::size_t len) {
         digest[i * 4 + 2] = static_cast<u8>((state[i] >> 8) & 0xff);
         digest[i * 4 + 3] = static_cast<u8>(state[i] & 0xff);
     }
-    // When hashing secret input (HMAC's key-derived blocks), the padded copy and the running state
-    // are secret too. Wipe them rather than leave them in freed memory. The digest is the output.
+    // The input can be secret (HMAC's blocks), so the padded copy and the running state are wiped.
     if (!message.empty()) {
         secure_wipe(message.data(), message.size());
     }
@@ -104,8 +103,7 @@ std::vector<u8> hmac_sha256(const u8* key, std::size_t key_len, const u8* messag
         const std::vector<u8> hashed = sha256(key, key_len);
         std::memcpy(block_key, hashed.data(), hashed.size());
     } else if (key_len != 0) {
-        // A zero-length key (e.g. HKDF with an empty salt) leaves the block all-zero; copying from a
-        // possibly-null pointer, even zero bytes, is undefined, so we skip it.
+        // Copying from a possibly null pointer is undefined even for zero bytes.
         std::memcpy(block_key, key, key_len);
     }
 
@@ -125,8 +123,7 @@ std::vector<u8> hmac_sha256(const u8* key, std::size_t key_len, const u8* messag
     outer.insert(outer.end(), inner_hash.begin(), inner_hash.end());
     std::vector<u8> result = sha256(outer.data(), outer.size());
 
-    // The padded key and the intermediate hash are derived from the key, so they are wiped rather
-    // than left in freed memory. The result is the MAC and is the caller's to keep.
+    // Both are derived from the key, so they are not left in freed memory.
     secure_wipe(block_key, sizeof(block_key));
     if (!inner.empty()) {
         secure_wipe(inner.data(), inner.size());
@@ -203,7 +200,7 @@ bool base64url_decode(const std::string& text, std::vector<u8>& out) {
     return bit_count < 6 && spare_bits == 0;
 }
 
-// --- Authenticated-mesh primitives, over the vendored Monocypher (wiki/developers/internals/adr/0001) ---
+// Authenticated-mesh primitives, over the vendored Monocypher
 
 void x25519_public_key(u8 out_public[x25519_key_len], const u8 secret[x25519_key_len]) {
     crypto_x25519_public_key(out_public, secret);
@@ -212,8 +209,7 @@ void x25519_public_key(u8 out_public[x25519_key_len], const u8 secret[x25519_key
 bool x25519_shared(u8 out_shared[x25519_key_len], const u8 secret[x25519_key_len],
                    const u8 peer_public[x25519_key_len]) {
     crypto_x25519(out_shared, secret, peer_public);
-    // A low-order peer public key yields the all-zero shared secret; reject it rather than key a
-    // session off a value the peer forced. (Constant-time-ish: we always do the DH first.)
+    // A low-order peer key yields the all-zero secret; a session must not run on a value the peer forced.
     u8 zero[x25519_key_len] = {0};
     return crypto_verify32(out_shared, zero) != 0; // verify32 returns 0 when equal
 }
@@ -311,8 +307,7 @@ bool aead_decrypt(u8* plain, const u8 key[aead_key_len], const u8 nonce[aead_non
 
 void hkdf_sha256(const u8* salt, std::size_t salt_len, const u8* ikm, std::size_t ikm_len,
                  std::size_t num_outputs, std::vector<std::vector<u8> >& out) {
-    // RFC 5869 with an empty info, which is exactly Noise's HKDF: extract, then chain
-    // T(i) = HMAC(prk, T(i-1) || i) with a one-byte counter starting at 1.
+    // RFC 5869 with an empty info, as Noise uses it: T(i) = HMAC(prk, T(i-1) || i), counting from 1.
     out.clear();
     if (num_outputs < 1 || num_outputs > 3) {
         return;

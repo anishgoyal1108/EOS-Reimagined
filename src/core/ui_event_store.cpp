@@ -54,8 +54,7 @@ const ui_event_store::entry* ui_event_store::find(EOS_UI_EventId id, route_kind 
         return 0;
     }
     std::map<EOS_UI_EventId, entry>::const_iterator it = entries_.find(id);
-    // std::map node addresses are stable across other inserts/erases, and every caller runs on the
-    // tick thread, so handing back the node pointer is safe until this same event is acknowledged.
+    // Nodes of a std::map stay where they are, and every caller is on the tick thread.
     return (it != entries_.end() && it->second.route == route) ? &it->second : 0;
 }
 

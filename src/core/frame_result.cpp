@@ -22,8 +22,7 @@ void* frame_result::create_callback(callback_type_id type_id, size_t size, compl
     func_ = func;
     ok_timeout_ = ok_timeout;
 
-    // Round the byte size up to whole max_align_t units, then zero the storage so unset
-    // fields of the callback-info are the zero the SDK expects.
+    // Whole max_align_t units, zeroed: the SDK expects unset fields of a callback info to be zero.
     const size_t unit = sizeof(std::max_align_t);
     payload_.assign((size + unit - 1) / unit, std::max_align_t());
     if (!payload_.empty()) {

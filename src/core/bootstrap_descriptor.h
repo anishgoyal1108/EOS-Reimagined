@@ -15,8 +15,7 @@ struct bootstrap_descriptor {
     std::string data_dir;
 };
 
-// Parse the complete, deliberately tiny descriptor schema. Failure clears `out` and returns a
-// stable human-readable detail in `error`; the caller decides how to surface it.
+// Failure clears `out` and leaves a stable, readable detail in `error`.
 bool parse_bootstrap_descriptor(const std::string& bytes, bootstrap_descriptor& out,
                                 std::string& error);
 

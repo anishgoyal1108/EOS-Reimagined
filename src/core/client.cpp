@@ -8,8 +8,7 @@ namespace eosr {
 
 namespace {
 
-// EOS requires product name and version to be non-empty, within a length bound, and made of
-// readable ANSI characters (32-127).
+// EOS wants readable ANSI characters (32 to 127), at least one, within a length limit.
 bool is_readable_ansi(const char* value, std::size_t max_length) {
     if (value == 0 || value[0] == '\0') {
         return false;
@@ -68,8 +67,7 @@ EOS_EResult sdk_client::initialize(const EOS_InitializeOptions* options) {
         state_ = client_initialized;
         product_name = product_name_;
     }
-    // We log after releasing the lock: the game's log callback may re-enter the SDK (for
-    // example to set the log level), and holding the lock here would deadlock that call.
+    // After the lock is released, because the game's log callback may call back into the SDK.
     log_info("SDK initialized for product '" + product_name + "'");
     return EOS_EResult::EOS_Success;
 }

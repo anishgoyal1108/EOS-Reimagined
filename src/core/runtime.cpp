@@ -116,8 +116,7 @@ void finalize_generation(const std::shared_ptr<platform_generation>& generation)
             platforms.pop_front();
         }
     }
-    // Destroying an evicted sdk_platform can run interface destructors. Keep that work outside
-    // the runtime registry lock so teardown can never re-enter or invert the registry order.
+    // Outside the registry lock, because destroying a platform runs the destructors of its interfaces.
     evicted.reset();
 }
 
@@ -196,9 +195,7 @@ platform_external_callback_scope::platform_external_callback_scope()
     if (gate_ != 0 && generation_ != 0 && gate_->owns_lock()) {
         {
             std::lock_guard<std::mutex> lock(generation_->external_callback_mutex);
-            // Admission and retirement share this mutex. Either this count becomes visible before
-            // retirement (so a foreign Release waits), or retirement wins and the delegate is
-            // suppressed without ever dropping the execution gate.
+            // Retiring takes the same mutex: Release sees the count and waits, or the delegate is not called.
             if (generation_->retiring.load()) {
                 admitted_ = false;
                 return;
@@ -213,9 +210,7 @@ platform_external_callback_scope::platform_external_callback_scope()
 platform_external_callback_scope::~platform_external_callback_scope() {
     if (unlocked_) {
         gate_->lock();
-        // Retirement is published before Release waits on the execution gate. Retire the rest of
-        // the callback batch even if this scope won the race to reacquire that gate before Release
-        // could mark teardown deferred; no later delegate may observe ClientData after Release.
+        // Release may still be waiting for the gate, but no later delegate may see its ClientData.
         if (generation_->retiring.load()) {
             bool expected = false;
             if (generation_->callbacks_retired.compare_exchange_strong(expected, true)) {
@@ -321,9 +316,7 @@ void platform_destroy_handle(const void* handle) {
     }
 
     if (!owns_retirement) {
-        // A duplicate Release of the still-current token has no teardown authority, but it must
-        // not weaken the ClientData lifetime contract of the first caller. Foreign callers join
-        // the same delegate barrier; the Tick/delegate thread can never wait on its own scope.
+        // The first Release does the teardown, but a second one must also not return while a delegate runs.
         if (tick_generation != generation.get()) {
             wait_for_external_callbacks(generation);
         }
@@ -333,13 +326,7 @@ void platform_destroy_handle(const void* handle) {
     std::unique_lock<std::recursive_mutex> gate(generation->execution_gate);
     if (generation->platform->is_ticking()) {
         generation->deferred_teardown.store(true);
-        // Release called from a game callback must make the remainder of this callback batch
-        // unobservable immediately: the game is entitled to dispose ClientData before Release
-        // returns. Object destruction itself remains deferred until the outer Tick unwinds.
-        // Only the Tick thread may synchronously clear here. Another thread can acquire this
-        // gate while the game delegate window is open; waiting in clear() from that thread would
-        // deadlock the delegate while it tries to reacquire the gate. The external-callback scope
-        // performs the same clear immediately after the delegate returns.
+        // The rest of the batch goes now; clear() from another thread would deadlock with the delegate.
         if (tick_generation == generation.get()) {
             bool expected = false;
             if (generation->callbacks_retired.compare_exchange_strong(expected, true)) {
@@ -348,10 +335,7 @@ void platform_destroy_handle(const void* handle) {
             return;
         }
 
-        // A foreign Release can acquire the execution gate only while Tick has dropped it around
-        // a game delegate. It must not return while that delegate can still read ClientData. Drop
-        // the gate so the callback scope can unwind, retire its batch, and publish quiescence.
-        // Reentrant same-thread Release took the branch above and never waits on itself.
+        // The delegate may still read its ClientData, and it needs the gate to return.
         gate.unlock();
         wait_for_external_callbacks(generation);
         return;

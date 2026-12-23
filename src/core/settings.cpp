@@ -20,9 +20,7 @@ sdk_settings::sdk_settings()
       is_server_(false),
       flags_(0),
       tick_budget_ms_(0) {
-    // Start on an ephemeral key so an instance always has an identity of its own, even before the
-    // platform hands it a directory to keep one in -- and so two copies of a game never collide on
-    // an id and mistake each other's advertisement for their own.
+    // An instance has an id of its own from the start, so two copies never take each other for themselves.
     if (!identity_.generate_ephemeral()) {
         log_error("settings: no system random source; this instance has no identity");
     }
@@ -44,10 +42,7 @@ void sdk_settings::apply_platform_options(const EOS_Platform_Options* options) {
         return;
     }
 
-    // EOS_Platform_Options only ever gains fields, so a field is present exactly when the
-    // caller's ApiVersion is at least the version that introduced it. A game built against an
-    // older SDK passes a shorter struct, so reading a newer field would run off its end. These
-    // cutoffs are the reversed platform-options version cascade.
+    // Options only ever gain fields, and an older game passes a shorter struct: each field needs its version.
     const i32 version = options->ApiVersion;
     const i32 version_with_deployment = 5; // + EncryptionKey, country, locale, Flags
     const i32 version_with_cache = 6;      // + CacheDirectory
@@ -78,8 +73,6 @@ void sdk_settings::apply_platform_options(const EOS_Platform_Options* options) {
         tick_budget_ms_ = options->TickBudgetInMilliseconds;
     }
 
-    // The product user id folds in the title, so one profile is a distinct product-user per game,
-    // exactly as EOS does. The epic account id is product-independent and does not move.
     identity_.bind_product(product_id_, sandbox_id_, deployment_id_);
 }
 

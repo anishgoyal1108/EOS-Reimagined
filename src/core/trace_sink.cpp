@@ -91,8 +91,7 @@ bool trace_sink::active() const {
 void trace_sink::disable_locked(const char* reason) {
     disabled_ = true;
     buffer_.clear();
-    // Queue one best-effort diagnostic; the caller delivers it after releasing the lock. A sink failure
-    // must never do more sink work, and must never call the logger while holding this mutex.
+    // Delivered by the caller after the lock is released, because the logger may call back into the sink.
     pending_diagnostic_ = reason;
 }
 
@@ -117,8 +116,7 @@ void trace_sink::write_line_locked(const std::string& line) {
         if (disabled_) {
             return;
         }
-        // The fresh file already holds the rotate record. If the line still would not fit beside it, the
-        // cap is too small to hold both; skip the line rather than let the file exceed the cap.
+        // The cap is too small for this line beside the rotate record.
         if (current_bytes_ + add > max_bytes_) {
             return;
         }
@@ -182,8 +180,7 @@ void trace_sink::rotate_locked() {
 
     current_bytes_ = 0;
     buffer_.clear();
-    // The rotate record heads the fresh file. current_bytes_ is 0, so write_line_locked cannot recurse
-    // into another rotation for any cap that can hold the record at all.
+    // current_bytes_ is 0 here, so this cannot start another rotation.
     std::vector<trace_field> fields;
     fields.push_back(make_field(field_id::dropped_files, tv_uint(dropped_files)));
     fields.push_back(make_field(field_id::dropped_bytes, tv_uint(dropped_bytes)));

@@ -8,11 +8,7 @@
 
 namespace eosr {
 
-// A semantic trace value. There is no free-text form at all: text can enter a trace only as a
-// validated label, a 16-hex fingerprint, or an enum symbol (an identifier such as "device" or
-// "EOS_UNL_BottomRight"). So a credential, a continuance token, a raw account id, or a payload cannot
-// be represented as a value -- and a value that fails its format check is marked invalid and dropped.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §4, §5.
+// There is no free text on purpose, so a credential or a raw account id cannot be written as a value.
 struct trace_value {
     enum kind { v_int, v_uint, v_flag, v_label, v_fingerprint, v_enum };
     kind type = v_int;
@@ -30,10 +26,7 @@ trace_value tv_label(const std::string& value);        // <letter><word>#<digits
 trace_value tv_fingerprint(const std::string& value);  // exactly 16 lowercase hex characters
 trace_value tv_enum(const std::string& value);         // an identifier, e.g. reliable or EOS_UNL_Foo
 
-// The schema field names a body may carry, with an explicit `invalid` sentinel so a default-built or
-// cast field id is rejected rather than serialized. Each id has one required value kind and belongs to
-// specific record bodies (see trace_event.cpp), so a field cannot appear under an arbitrary key, carry
-// the wrong type, or drift into a body it does not belong to.
+// `invalid` is what a default-built id is; each other one has one value kind and its own record bodies.
 enum class field_id {
     invalid = 0,
     peer, peer_fp, bytes, channel, reliability, port_first, port_last, reason,
@@ -50,8 +43,7 @@ struct trace_field {
 
 trace_field make_field(field_id id, const trace_value& value);
 
-// The envelope every record shares. `inst` empty is emitted as null; `tid` is a logical thread label.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §4.
+// An empty `inst` is written as null.
 struct trace_envelope {
     u32 schema_version = 1;
     u64 seq = 0;
@@ -67,8 +59,7 @@ struct trace_result_code {
     std::string name;
 };
 
-// What a return produced. Build it through the factories below so the declared type and its value can
-// never contradict; the serializer rejects the whole record if they do.
+// Built through the factories below, so the type and the value always agree.
 struct trace_return {
     enum kind { r_result, r_value, r_void };
     kind type = r_void;
@@ -91,12 +82,7 @@ trace_return return_enum(const std::string& symbol);
 trace_return return_notification_id(const std::string& label);
 trace_return return_null_notification_id();
 
-// Serialize one record to a single JSON-object line (no trailing newline), with fixed field order. A
-// field whose value fails validation, repeats, or does not belong to this body is dropped; an invalid
-// action, return value, correlation id, notification id, function, or event name rejects the whole
-// record; and the result is the empty string whenever the writer could not complete exactly one
-// bounded, well-formed document -- never a partial or over-long line.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §4.
+// Empty when the record cannot be written whole; a bad field is dropped, a bad name or id drops the record.
 std::string serialize_meta(const trace_envelope& env, const std::string& event,
                            const std::vector<trace_field>& fields);
 std::string serialize_call(const trace_envelope& env, const std::string& fn, i32 api_version,

@@ -11,13 +11,7 @@
 
 namespace eosr {
 
-// The real config_source. It touches the OS exactly once, up front: a snapshot of the recognized
-// EOSR_* environment variables taken at construction, plus one bounded read of eosr.json. So
-// resolution over it is deterministic for the life of the object -- the environment changing later,
-// or the file being edited, does not move a value out from under a run. File-loading problems (an
-// unreadable, oversized, or malformed file, or an explicitly selected EOSR_CONFIG that is missing)
-// become diagnostics; an absent *default* file is normal and silent.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §2, §7.
+// Reads the environment and the file once, when built, so a later change moves no value during a run.
 class system_config_source : public config_source {
 public:
     explicit system_config_source(const std::string& data_dir);
@@ -30,8 +24,7 @@ public:
     lookup file_string_array(const std::string& key,
                              std::vector<std::string>& out) const override;
 
-    // Problems met while loading the config file. The caller folds these into resolution's own
-    // diagnostics so the run's meta/config records carry both.
+    // Problems met while loading the file; a default file that is missing is none.
     const std::vector<config_diagnostic>& diagnostics() const { return diagnostics_; }
 
 private:
@@ -39,19 +32,13 @@ private:
     void load_file(const std::string& data_dir);
 
     std::map<std::string, std::string> env_;
-    // The config-file selector is captured with the other variables so file selection and the value
-    // reads come from one coherent snapshot, not two separate getenv calls.
     bool config_env_present_;
     std::string config_env_value_;
     config_file file_;
     std::vector<config_diagnostic> diagnostics_;
 };
 
-// Load and resolve the run configuration in one step: construct the system source (env snapshot plus
-// the bounded file read), resolve over it, and merge the source's file-loading diagnostics into the
-// result exactly once. This is the single entry point EOS_Initialize *will* call once the lifecycle
-// slice wires tracing in -- until then the pipeline is complete but dormant -- so that no caller can
-// forget to fold in a malformed/missing/unreadable-file diagnostic.
+// What EOS_Initialize calls; problems with the file are in the result's diagnostics.
 resolved_config load_resolved_config(const std::string& data_dir,
                                      const discovery_range& default_ports);
 

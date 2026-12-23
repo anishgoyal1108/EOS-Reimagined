@@ -20,8 +20,7 @@ struct callback_info_head {
     void* ClientData;
 };
 
-// One owner for every stubbed completion. It has no state to run and nothing in a payload to free:
-// a stub's payload is plain zeroed bytes, never a heap field we duplicated.
+// A stub's payload is zeroed bytes, so there is nothing to free.
 class stub_owner : public i_run_callback {
 public:
     bool cb_run_frame() override { return false; }
@@ -34,9 +33,7 @@ stub_owner& owner() {
     return the_owner;
 }
 
-// Stubs run through the live platform's async engine, so they deliver on its tick like anything else.
-// Before EOS_Platform_Create there is nowhere to queue, and a game cannot have a handle to call us
-// with anyway.
+// Before EOS_Platform_Create there is no engine to queue on, and a game has no handle to call us with.
 class leased_engine {
 public:
     leased_engine() : lease_(platform_acquire_current()), value_(0) {
@@ -87,9 +84,7 @@ EOS_NotificationId stub_add_notification(void* client_data, completion_delegate 
         return EOS_INVALID_NOTIFICATIONID;
     }
     callbacks->register_callbacks(&owner());
-    // The payload is left zeroed. A notification info does *not* share the completion prefix -- it
-    // begins with its own fields -- and this one never fires, so writing into it would be guessing at
-    // a layout for no reason.
+    // A notification info has a layout of its own and this one never fires, so nothing is written into it.
     (void)client_data;
     std::unique_ptr<frame_result> result(new frame_result());
     result->create_callback(0, info_size, delegate);

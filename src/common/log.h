@@ -11,11 +11,7 @@
 
 namespace eosr {
 
-// The SDK log sink. EOS_Logging_SetCallback and EOS_Logging_SetLogLevel are handle-free,
-// process-global functions, so the state they configure lives in one shared instance used
-// by the flat layer and by internal callers that emit diagnostics. A message reaches the
-// game only when its level passes the threshold configured for its category.
-// Spec: Logging Interface (wiki/developers/internals/architecture.qmd), EOSSDK_Client::SetupLogs (wiki/developers/internals/client.qmd)
+// One instance for the process, because EOS_Logging_SetCallback and EOS_Logging_SetLogLevel take no handle.
 class logger {
 public:
     static logger& instance();
@@ -26,8 +22,7 @@ public:
     void set_callback(EOS_LogMessageFunc callback);
     void set_level(EOS_ELogCategory category, EOS_ELogLevel level);
 
-    // Deliver one message to the game callback if one is set and the level passes the
-    // category threshold. `category_name` is the UTF-8 label handed to the game verbatim.
+    // `category_name` is the UTF-8 label handed to the game as it is.
     void log(EOS_ELogCategory category, EOS_ELogLevel level, const char* category_name,
              const std::string& message);
 

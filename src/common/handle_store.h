@@ -9,21 +9,14 @@
 
 namespace eosr {
 
-// A handle is a small integer minted from a single process-wide counter, handed back to the game
-// as an opaque pointer. The counter never repeats and never reuses a value, which is what makes a
-// handle safe to hand out: because no value is ever issued twice, a released handle, a
-// double-release, and a handle minted by a different store all fail to find anything and are
-// ignored rather than dereferenced. Sharing one counter across every store is what lets a handle
-// from one store be rejected by another instead of colliding with an unrelated id.
+// One counter for every store, never reused, so a released or foreign handle is found nowhere and ignored.
 inline std::uintptr_t next_handle_id() {
     // Starts at 1 so a null handle (0) is never a value we issued.
     static std::atomic<std::uintptr_t> counter(1);
     return counter.fetch_add(1);
 }
 
-// Hands the game an opaque handle to an object it later releases, and survives the ways a game
-// gets that wrong. Releasing removes the object outright, so memory tracks the handles a game is
-// actually holding -- a game that browses sessions all afternoon does not grow without bound.
+// Releasing removes the object, so memory follows the handles a game really holds.
 template <class object_type>
 class handle_store {
 public:
@@ -46,8 +39,7 @@ public:
         return (it != objects_.end()) ? it->second.get() : 0;
     }
 
-    // Free the object behind `handle`. A handle we never issued, or one already released, finds
-    // nothing to erase and is a no-op rather than a second free.
+    // A handle we never issued, or one already released, is a no-op.
     void release(void* handle) {
         objects_.erase(reinterpret_cast<std::uintptr_t>(handle));
     }

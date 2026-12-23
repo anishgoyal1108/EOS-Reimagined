@@ -112,8 +112,7 @@ const std::size_t max_token = 4096;    // 4 KiB per string or number token
 const std::size_t max_array = 64;
 const std::size_t max_depth = 8;
 
-// One JSON value, kept only as far as config needs to classify it. Objects are validated but their
-// members are discarded; arrays keep their elements so an all-integer array can be recognized.
+// Only what config needs to classify a value: an object's members are checked and dropped.
 struct value_node {
     enum kind { v_string, v_int, v_number, v_bool, v_null, v_array, v_object };
     kind type;
@@ -129,8 +128,7 @@ bool token_to_i64(const std::string& text, i64& out) {
     if (negative) {
         i = 1;
     }
-    // Accumulate magnitude as unsigned. A negative token may reach 2^63 (INT64_MIN); a positive one
-    // only 2^63 - 1, so the limit depends on the sign.
+    // A negative number may reach 2^63 (INT64_MIN), a positive one only 2^63 - 1.
     const u64 int64_min_magnitude = 9223372036854775808ULL;
     const u64 limit = negative ? int64_min_magnitude : (int64_min_magnitude - 1);
     u64 value = 0;
@@ -168,9 +166,7 @@ void append_utf8(std::string& out, u32 codepoint) {
     }
 }
 
-// A bounded recursive-descent reader for the flat config object. Every helper returns false and sets
-// the (first) error on any malformed input, and the depth counter caps recursion so a hostile file
-// cannot blow the stack.
+// The depth counter keeps a hostile file from blowing the stack.
 class parser {
 public:
     explicit parser(const std::string& text) : s_(text), pos_(0), depth_(0) {}
@@ -251,8 +247,7 @@ bool parser::parse_string(std::string& out) {
             return fail("unescaped control character in string");
         }
         if (c != '\\') {
-            // An unescaped byte must be a valid UTF-8 scalar, copied whole. The contract is UTF-8
-            // only, so a stray or overlong byte is rejected rather than smuggled through.
+            // An unescaped byte must begin a valid UTF-8 scalar, which is copied whole.
             if (c < 0x80) {
                 out += static_cast<char>(c);
                 pos_++;
@@ -338,8 +333,7 @@ bool parser::parse_string(std::string& out) {
                 return fail("invalid escape");
             }
         }
-        // Bound both the decoded output and the source span, so an escape-heavy token cannot slip
-        // past the cap by decoding to fewer bytes than it occupies.
+        // The source span counts too, so a token full of escapes cannot pass the limit by decoding to less.
         if (out.size() > max_token || (pos_ - content_start) > max_token) {
             return fail("string too long");
         }
@@ -614,8 +608,7 @@ bool parser::parse(config_file& out) {
 } // namespace
 
 bool parse_config_file(const std::string& bytes, config_file& out, std::string& error) {
-    // The contract is that failure leaves `out` empty, so clear any prior contents up front -- a
-    // caller reusing the object must never mistake stale values for the malformed file's.
+    // A caller that reuses the object must not take old values for the malformed file's.
     out = config_file();
     if (bytes.size() > max_input) {
         error = "input too large";

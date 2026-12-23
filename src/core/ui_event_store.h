@@ -12,15 +12,7 @@
 
 namespace eosr {
 
-// The store of accepted UI join events, owned by the platform and shared with the
-// interfaces that mint, read, and consume them. An event is minted when the local control broker
-// accepts a companion's join, bound to one local user, one route, and an immutable snapshot of the
-// target's room. The game reads the snapshot through Copy*ByUiEventId (which does not consume
-// the event, because a game may inspect it more than once) and consumes it with
-// EOS_UI_AcknowledgeEventId (which does).
-//
-// Ids come from one counter of the process, never 0 and never reused, so a stale id finds nothing.
-// Spec: wiki/developers/internals/companion-client.qmd (UI-event lifecycle)
+// Reading a snapshot does not consume its event; EOS_UI_AcknowledgeEventId does. Ids are never reused.
 class ui_event_store {
 public:
     enum route_kind { route_lobby = 1, route_session = 2, route_presence = 3 };
@@ -50,8 +42,7 @@ public:
     // Null if `route` never minted it or it is acknowledged. Reading does not consume the event.
     const entry* find(EOS_UI_EventId id, route_kind route) const;
 
-    // Consume the event, recording the game's join result. False if the id is unknown or already
-    // consumed, which is what turns a second acknowledge into EOS_NotFound.
+    // False if the id is unknown or already consumed, which a second acknowledge reports as EOS_NotFound.
     bool acknowledge(EOS_UI_EventId id, EOS_EResult result);
 
     // Forget an event no listener heard of.

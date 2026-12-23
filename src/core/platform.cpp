@@ -61,8 +61,7 @@ sdk_platform::sdk_platform()
       userinfo_(settings_, cb_manager_, network_, connect_),
       broker_(settings_, network_, connect_, lobby_, sessions_, presence_),
       have_run_config_(false),
-      // A game that never says otherwise is in the foreground with a working network, which is the
-      // only state an emulator running beside it could be in.
+      // A game that never says otherwise is in the foreground with a working network.
       application_status_(EOS_EApplicationStatus::EOS_AS_Foreground),
       network_status_(EOS_ENetworkStatus::EOS_NS_Online),
       created_(false),
@@ -89,9 +88,7 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
         log_error("platform: socket subsystem failed to initialize");
         return false;
     }
-    // Take the persistent profile before the options fold the title into it, so the identity we
-    // advertise is the one whose key we can actually prove. Failing that, the ephemeral key the
-    // settings started with stands: the mesh still works, the identity just does not outlive the run.
+    // Before the options, which fold the title into the profile's id; without one the ephemeral key stands.
     const std::string profile_directory =
         have_run_config_ ? run_config_.data_dir : platform::user_data_directory();
     if (!settings_.load_identity(profile_directory)) {
@@ -100,9 +97,7 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
     settings_.apply_platform_options(options);
     cb_manager_.set_max_tick_budget(std::chrono::milliseconds(settings_.tick_budget_ms()));
 
-    // The emulator's own configuration, applied after the game's options: the display name and the
-    // language are the player's to choose, and apply_platform_options has just cleared the locale the
-    // game did not set. Neither touches identity -- the profile key alone decides who we are.
+    // After the options, which clear a locale the game did not set; the language is the player's choice.
     if (have_run_config_) {
         if (!run_config_.display_name.empty()) {
             settings_.set_username(run_config_.display_name);
@@ -112,17 +107,13 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
         }
     }
 
-    // Discovery advertises who we are and which game we are running, so only peers running the
-    // same product mesh with us -- and only after each has proved it holds the key its identity is
-    // derived from. A platform still works with no network: peers simply never appear, and
-    // everything local keeps functioning.
+    // A platform works without a network: no peer appears, and everything local goes on.
     network_.set_identity(settings_.profile(), settings_.product_id(), settings_.sandbox_id(),
                           settings_.deployment_id());
     if (have_run_config_) {
         network_.set_config(make_net_config(run_config_));
     }
-    // enable_lan false is the one way to run with no peer network at all: everything local keeps
-    // working and no peer can ever appear, which is exactly what the option promises.
+    // With enable_lan false there is no peer network at all.
     if (!have_run_config_ || run_config_.enable_lan) {
         if (!network_.start()) {
             log_warn("platform: peer discovery unavailable; running without peers");
@@ -131,11 +122,7 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
         log_info("platform: LAN disabled by configuration; running without peers");
     }
 
-    // The game builds an options container before the platform exists and hands it in here; we copy
-    // what it registered and it releases the container afterwards, which is why copying is the point.
-    //
-    // The handle arrived in EOS_Platform_Options at version 12 (v11 ends at RTCOptions), so an older
-    // game's struct stops before it and reading it would read the game's own memory.
+    // The handle came with version 12 of the options; an older game's struct ends before it.
     const i32 options_with_integrated_platform = 12;
     if (
         options != 0 &&
@@ -158,9 +145,7 @@ bool sdk_platform::create(const EOS_Platform_Options* options) {
     integrated_platform_.emu_init();
     friends_.emu_init();
     userinfo_.emu_init();
-    // Bring up the loopback control channel so a local companion can drive the join path. A failure
-    // to bind (every port in the range taken, say) is not fatal: the game runs, just without the
-    // companion surface, exactly as it does when the peer network is unavailable.
+    // Not fatal, for instance when every port in the range is taken: the game runs without the companion.
     if (!broker_.start()) {
         log_warn("platform: control channel unavailable; running without the companion surface");
     }
@@ -179,10 +164,7 @@ void sdk_platform::release() {
     if (!created_) {
         return;
     }
-    // Unregister the interfaces before clearing the engine, then discard any queued callbacks
-    // and registrations so a platform created after this one never inherits stale async state
-    // or fires through a destroyed owner.
-    // The control channel refers to the interfaces below, so it goes first.
+    // The control channel refers to the interfaces, so it goes first; the callback engine is cleared last.
     broker_.stop();
     userinfo_.emu_deinit();
     friends_.emu_deinit();
@@ -209,19 +191,14 @@ void sdk_platform::tick() {
     }
     ++tick_depth_;
     try {
-        // Drain inbound peer traffic first so a message that arrived this frame can enqueue its
-        // callback, then run housekeeping frames and deliver every matured game callback. The
-        // precise frame/network interleave is revisited when the RX path lands.
+        // Peer traffic first, so a message of this frame can still queue its callback for this tick.
         network_.cb_run_frame();
-        // Poll the control channel here, between the network frame and callback delivery: a peer
-        // discovered this frame is joinable, and a join accepted now mints its notification in time for
-        // cb_manager_.tick() to land it on this same tick.
+        // After the network and before the callbacks, so a join accepted now is delivered in this same tick.
         broker_.poll();
         cb_manager_.tick();
         --tick_depth_;
     } catch (...) {
-        // A game delegate is external code and may unwind through EOS_Platform_Tick. Keep the
-        // recursion guard usable so the next real Tick can deliver work queued by that delegate.
+        // A game's delegate may throw through Tick; the next Tick must still run.
         --tick_depth_;
         throw;
     }

@@ -11,8 +11,7 @@
 
 #include "eos_common.h"
 
-// Concrete definitions of the opaque id handles the SDK only forward-declares. A handle
-// is a pointer to one of these; the string is fixed once interned.
+// The SDK only forward-declares these; a handle is a pointer to one, and its string never changes.
 struct EOS_EpicAccountIdDetails {
     std::string id_str;
     bool valid = false;
@@ -27,12 +26,9 @@ namespace eosr {
 
 // A well-formed id is this many hex characters; the all-zero id is the null sentinel.
 constexpr std::size_t id_hex_length = 32;
-// Interned opaque handles intentionally live for the process lifetime; cap their count so hostile
-// FromString/network input cannot turn that stability guarantee into unbounded resident growth.
+// Interned handles live as long as the process, so hostile input must not grow the tables without end.
 constexpr std::size_t max_interned_id_count = 65536;
-// FromString is deliberately format-permissive, but opaque ids are still bounded input. This keeps
-// arbitrary caller/network strings from turning the process-wide interning tables into an
-// unbounded byte sink while retaining every normal EOS id shape.
+// FromString accepts any format, but the length of an id stays bounded.
 constexpr std::size_t max_interned_id_string_length = 128;
 
 // True when id_str is exactly id_hex_length hex digits and not the all-zero null id.
@@ -41,9 +37,7 @@ bool id_string_is_valid(const std::string& id_str);
 // Empty without secure randomness: a guessable id could be another room's.
 std::string random_hex_id();
 
-// Interns id strings so a given string always resolves to the same handle pointer, which
-// is what lets the flat API validate a handle by identity. The registry owns every handle.
-// Spec: EOSSDK_Client id maps (wiki/developers/internals/client.qmd §2)
+// A string always resolves to the same handle pointer, so the flat API can check a handle by identity.
 class id_registry {
 public:
     static id_registry& instance();
@@ -81,8 +75,7 @@ private:
         }
         std::unique_ptr<Details> details(new Details());
         details->id_str = id_str;
-        // EOS_*_FromString performs no format validation, and EOS_*_IsValid returns true for
-        // any handle it produced. Only a null handle is invalid, so an interned id is valid.
+        // EOS_*_FromString checks no format, and EOS_*_IsValid is true for every handle it produced.
         details->valid = true;
         Details* handle = details.get();
         table.emplace(id_str, std::move(details));

@@ -9,8 +9,7 @@
 
 namespace eosr {
 
-// How much the trace sink records. Ordered: each level is a strict superset of the one before it.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §4.
+// Ordered: each level records all of the one before it.
 enum class trace_level {
     off,
     errors,
@@ -18,9 +17,7 @@ enum class trace_level {
     full
 };
 
-// How much the ordinary EOS logger emits. Ordered like EOS_ELogLevel, and named for the values the
-// emulator ecosystem already uses (off/fatal/err/warn/info/debug/trace), so a config written for
-// another Epic emulator means the same thing here.
+// Ordered like EOS_ELogLevel and named as other Epic emulators name them, so a config means the same here.
 enum class log_level {
     off,
     fatal,
@@ -37,9 +34,7 @@ struct discovery_range {
     u16 last;
 };
 
-// The outcome of a typed file lookup. A parsed key can be absent, present with the expected type, or
-// present with a different JSON type -- and the last is a config error the contract must report, so
-// it cannot be folded into "absent".
+// A key with another JSON type is an error to report, so it is not the same as a missing one.
 enum class lookup {
     missing,
     ok,
@@ -76,9 +71,7 @@ struct resolved_config_sources {
     config_origin unlock_dlcs;
 };
 
-// A structured note about a field resolution had to reject, clamp, or truncate. Stable fields so the
-// alpha tooling can compare runs across games by machine, not by matching prose; `message` is an
-// optional human sentence. These become meta/config trace records once the sink exists.
+// Fixed fields, so runs can be compared by a program; `message` is an optional sentence for people.
 struct config_diagnostic {
     std::string field;     // the config field, e.g. "trace_max_bytes"
     std::string source;    // "environment" or "file"
@@ -87,11 +80,7 @@ struct config_diagnostic {
     std::string message;   // optional human-readable detail
 };
 
-// The fully resolved run configuration. Pure data: resolve_config produces it with no I/O, so it can
-// be built and checked in tests without an environment or a filesystem.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §2.
-// Every scalar carries its default in-class, so a default-built resolved_config (a test's, or the
-// process-global one before EOS_Initialize resolves it) is well-defined rather than indeterminate.
+// Every field has a default here, so an object that nothing resolved is still well defined.
 struct resolved_config {
     std::string display_name;              // validated UTF-8, bounded to the EOS caps
     std::string data_dir;                  // profile/key storage (given, already env-resolved)
@@ -115,27 +104,22 @@ struct resolved_config {
     bool enable_overlay = false;           // accepted; we have no overlay to show (see docs)
     bool unlock_dlcs = false;              // accepted; we have no Ecom interface yet (see docs)
 
-    // Authority for every manager-editable directive after invalid higher-priority values fall
-    // through. Manually assembled configs retain unknown origins rather than inventing provenance.
+    // Which layer each setting came from; a config put together by hand keeps "unknown".
     resolved_config_sources sources;
 
     // One entry per field that was rejected, clamped, or truncated -- what resolution did and why.
     std::vector<config_diagnostic> diagnostics;
 };
 
-// The environment and the parsed config file, abstracted so resolution touches neither directly.
-// The real source wraps getenv and the JSON-parsed file (built later); tests supply a fake.
+// Hides the environment and the parsed file, so resolution can be tested without either.
 class config_source {
 public:
     virtual ~config_source() {}
 
-    // The value of an environment variable. True if it is present -- even when set to the empty
-    // string, which resolution then treats as unset. `out` is untouched when false.
+    // True if the variable is present, even when empty, which counts as unset; `out` is untouched when false.
     virtual bool env(const std::string& name, std::string& out) const = 0;
 
-    // Typed reads of the parsed config file. `ok` fills `out`; `wrong_type` means the key exists with
-    // a different JSON type (a config error to report); `missing` means it is absent. Resolution
-    // distinguishes the last two so a mistyped key produces a diagnostic rather than a silent default.
+    // `wrong_type` means the key exists with another JSON type, which is reported and not defaulted.
     virtual lookup file_string(const std::string& key, std::string& out) const = 0;
     virtual lookup file_int(const std::string& key, i64& out) const = 0;
     virtual lookup file_int_pair(const std::string& key, i64& first, i64& second) const = 0;
@@ -144,18 +128,13 @@ public:
                                      std::vector<std::string>& out) const = 0;
 };
 
-// The non-config inputs resolution needs: the platform's already-resolved data directory (which is
-// where EOSR_DATA_DIR is honoured), and the built-in discovery-port range.
+// The data directory here already honours EOSR_DATA_DIR.
 struct config_defaults {
     std::string data_dir;
     discovery_range default_ports;
 };
 
-// Resolve the configuration from `source`, highest precedence first: environment, then file, then
-// default. An override that fails validation at any layer is discarded and resolution falls through
-// to the next; an environment variable set to empty is unset. No I/O, no globals -- given the same
-// inputs it returns the same result.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §2.
+// Environment before file before default; a value that fails its check falls through to the next layer.
 resolved_config resolve_config(const config_source& source, const config_defaults& defaults);
 
 // One peer_seeds entry that names a port; a bare address is refused.

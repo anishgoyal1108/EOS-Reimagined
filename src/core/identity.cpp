@@ -12,13 +12,10 @@ namespace eosr {
 
 namespace {
 
-// An id is 16 bytes rendered as the 32 hex characters EOS uses, so we take the first half of a
-// SHA-256 digest. The format is unchanged from the ids we derived before; only their source is.
+// The 32 hex characters of an EOS id are the first half of a SHA-256 digest.
 const std::size_t id_bytes = 16;
 
-// Domain separators keep the three hashes independent: nothing else that hashes the static key can
-// land on a profile hash, and neither id can collide with the other. A change to any derivation
-// bumps its suffix.
+// They keep the three hashes of one key apart; a change to a derivation raises its suffix.
 const char* const profile_domain = "eosr-profile-v1";
 const char* const eaid_domain = "eosr-eaid-v1";
 const char* const puid_domain = "eosr-puid-v1";
@@ -68,8 +65,7 @@ std::string id_from(const canonical_encoder& encoder) {
 }
 
 std::string profile_path(const std::string& directory, int slot, const char* extension) {
-    // Slot zero is the ordinary single-instance case, so it gets the plain name a user can be
-    // pointed at; the extra slots exist for the other local copies of the game.
+    // Slot zero is the ordinary single instance; the others are for more copies of the game on this machine.
     std::string name = "profile";
     if (slot != 0) {
         name += "-";
@@ -85,8 +81,7 @@ bool read_profile(const std::string& path, u8* secret) {
     }
     std::string line;
     while (std::getline(file, line)) {
-        // Tolerate comments and CRLF so a profile survives being read, edited, or carried between a
-        // Windows machine and a Linux one.
+        // Comments and CRLF are allowed, so a profile survives being edited or carried between systems.
         while (!line.empty() && (line[line.size() - 1] == '\r' || line[line.size() - 1] == ' ')) {
             line.erase(line.size() - 1);
         }
@@ -139,9 +134,7 @@ identity::~identity() {
 }
 
 bool identity::adopt_key(const u8 secret[profile_key_len]) {
-    // An all-zero secret is not a key: X25519 clamping would turn it into a low-order point, and
-    // every instance that "minted" one would answer to the same identity. Refuse it, so a truncated
-    // or zeroed profile file is treated as no profile at all rather than a shared one.
+    // An all-zero secret would give every instance the same identity, so a zeroed file is no profile.
     u8 bits = 0;
     for (std::size_t i = 0; i < profile_key_len; i++) {
         bits |= secret[i];
@@ -169,8 +162,7 @@ bool identity::load_or_create(const std::string& directory) {
         return false;
     }
     for (int slot = 0; slot < max_local_profiles; slot++) {
-        // A slot another local copy of the game already holds is not an error: it just got there
-        // first, and we move to the next one and keep an identity of our own.
+        // Another local copy of the game may hold the slot; we take the next one.
         if (!slot_.acquire(profile_path(directory, slot, ".lock"))) {
             continue;
         }
@@ -182,8 +174,7 @@ bool identity::load_or_create(const std::string& directory) {
             persistent_ = true;
             return true;
         }
-        // Nothing there, or what is there is not a key. Mint one and keep it, so this instance is
-        // the same player the next time it runs.
+        // Kept on disk, so this instance is the same player the next time it runs.
         if (!platform::random_bytes(secret, profile_key_len) || !adopt_key(secret)) {
             secure_wipe(secret, sizeof(secret));
             slot_.release();
@@ -241,10 +232,7 @@ bool identity::import_key(const std::string& hex) {
     const bool ok = from_hex(hex, secret, profile_key_len) && adopt_key(secret);
     secure_wipe(secret, sizeof(secret));
     if (ok) {
-        // Importing replaces the key we are holding, not the one on disk -- which, if there is one,
-        // is still the old key and is what the next run will load. Saying the identity is persistent
-        // would promise a durability it does not have, and the player would silently be somebody
-        // else tomorrow. Writing it out is a separate, deliberate act.
+        // The key on disk is still the old one, and the next run loads that.
         persistent_ = false;
     }
     return ok;

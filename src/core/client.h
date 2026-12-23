@@ -9,18 +9,12 @@
 
 namespace eosr {
 
-// The process-global SDK state established by EOS_Initialize and torn down by EOS_Shutdown:
-// the memory hooks the game supplied and the product identity, guarded by the init flag every
-// other entry point checks. It creates no interfaces; those belong to the platform. The flat
-// layer owns the single instance, so the class itself stays free of singleton machinery and
-// can be constructed in isolation by tests.
-// Spec: EOSSDK_Client global state (wiki/developers/internals/client.qmd), EOS_Initialize (wiki/developers/internals/architecture.qmd)
+// What EOS_Initialize sets up for the process: the game's memory hooks and the product's identity.
 class sdk_client {
 public:
     sdk_client();
 
-    // EOS_Success on the first call; EOS_AlreadyConfigured if already initialized;
-    // EOS_InvalidParameters for null options or an empty product name.
+    // EOS_AlreadyConfigured on a second call; EOS_InvalidParameters without options or a product name.
     EOS_EResult initialize(const EOS_InitializeOptions* options);
 
     // EOS_Success when it tears down a live SDK; EOS_NotConfigured if never initialized.
@@ -32,9 +26,7 @@ public:
     const std::string& product_version() const { return product_version_; }
 
 private:
-    // EOS_Shutdown is terminal: once torn down the SDK cannot be reinitialized, and the three
-    // states let shutdown tell "never initialized" (EOS_NotConfigured) apart from "already shut
-    // down" (EOS_UnexpectedError), as the flat contract requires.
+    // Shutdown is final: "never initialized" is EOS_NotConfigured, "already shut down" EOS_UnexpectedError.
     enum client_state {
         client_never_initialized,
         client_initialized,

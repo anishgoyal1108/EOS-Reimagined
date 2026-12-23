@@ -13,30 +13,20 @@
 
 namespace eosr {
 
-// The game's completion delegate. Every EOS callback is a C function pointer taking a
-// const pointer to its EOS_*CallbackInfo; we store it type-erased and call it with the
-// payload below.
+// Every EOS callback takes one const pointer to its own info struct, so one type can hold them all.
 using completion_delegate = void (EOS_CALL *)(const void* callback_info);
 
-// Identifies which EOS_*CallbackInfo type a payload holds. Values are assigned per
-// callback-info type where the interfaces are implemented.
+// Which EOS_*CallbackInfo a payload holds; each interface gives its own numbers.
 using callback_type_id = int;
 
-// One pending async result. Holds a heap copy of the EOS_*CallbackInfo we hand back to
-// the game, the delegate to call, and the delivery timing. Owned by callback_manager
-// via unique_ptr; interfaces keep a non-owning frame_result* while a request is pending.
-// The payload is a vector of max_align_t elements, so its storage is aligned for any
-// callback-info type and copy/move/destruction are all automatic.
-// Spec: FrameResult / CallbackMessage_t (wiki/developers/internals/architecture.qmd §5)
+// callback_manager owns it. The payload is made of max_align_t, so it is aligned for any callback info.
 class frame_result {
 public:
     frame_result();
     frame_result(const frame_result&) = default;
     frame_result& operator=(const frame_result&) = default;
 
-    // Allocate a fresh zeroed payload of `size` bytes tagged with `type_id`, record the
-    // delegate and the minimum age before delivery, and reset the delivery state so the
-    // result can be reused. Returns the payload so the caller fills the info in place.
+    // The payload comes back zeroed, for the caller to fill in place.
     void* create_callback(callback_type_id type_id, size_t size, completion_delegate func,
                           std::chrono::milliseconds ok_timeout = std::chrono::milliseconds(0));
 
@@ -60,9 +50,7 @@ public:
     // Invoke the delegate with the payload, if a delegate was set.
     void fire() const;
 
-    // The trace context of the exported call that queued this result: the operation's name and its
-    // correlation id, plus whatever typed fields its callback record should carry. Stamped when the
-    // result is queued, so the callback that fires ticks later can be stitched back to its call.
+    // The exported call that queued this result, so a callback that fires ticks later is traced back to it.
     void set_trace(const std::string& fn, const std::string& corr) {
         trace_fn_ = fn;
         trace_corr_ = corr;

@@ -19,16 +19,12 @@
 
 namespace eosr {
 
-// Drives the async model: per-tick frames, one-shot completion callbacks, and persistent
-// notifications. Every call into an interface owner is protected by an owner-generation lease.
-// Unregistering an owner retires that generation and waits for calls already in flight, while
-// the owner methods themselves always run outside the manager's container lock.
+// Owner methods run outside the container lock, under a lease that unregistering an owner waits for.
 class callback_manager {
 public:
     callback_manager();
 
-    // The production caps are deliberately high enough for normal SDK bursts while still
-    // preventing a stalled game tick or adversarial producer from retaining memory without bound.
+    // High enough for normal bursts, low enough that a stalled tick cannot hold memory without end.
     static std::size_t default_callback_retention_limit();
     static std::size_t default_notification_retention_limit();
     static std::size_t default_notification_registration_limit();
@@ -37,13 +33,10 @@ public:
     void unregister_frame(i_run_callback* owner);
 
     void register_callbacks(i_run_callback* owner);
-    // Cancels and releases every one-shot callback, persistent notification, and queued
-    // notification event owned by `owner`. Payload cleanup runs, but no game delegate fires.
+    // Payload cleanup runs for everything `owner` has queued or registered, but no game delegate fires.
     void unregister_callbacks(i_run_callback* owner);
 
-    // Returns true only when the callback was retained. A false result has already been released
-    // through the owner's free_callback hook, so callers that couple auxiliary pending state to
-    // the frame_result can stop the operation without dereferencing that state again.
+    // False when the callback was not retained; it has already gone through the owner's free_callback.
     bool add_callback(i_run_callback* owner, std::unique_ptr<frame_result> result);
 
     EOS_NotificationId add_notification(i_run_callback* owner,
@@ -56,10 +49,7 @@ public:
                                                       callback_type_id type_id);
     std::unique_ptr<frame_result> clone_notification(i_run_callback* owner,
                                                      EOS_NotificationId id);
-    // `prioritize_before_callbacks` is bound atomically to this exact accepted event. Priority is
-    // reserved for interface ordering contracts; a notification that requeues itself is
-    // automatically downgraded so it cannot starve one-shot callbacks.
-    // Returns false when it was dropped: no such registration, or the retention limit.
+    // False when dropped. A notification that queues itself again loses its priority, so callbacks still run.
     bool queue_notification(i_run_callback* owner, EOS_NotificationId id,
                             std::unique_ptr<frame_result> result,
                             bool prioritize_before_callbacks = false);
@@ -68,20 +58,17 @@ public:
 
     void set_max_tick_budget(std::chrono::milliseconds budget);
 
-    // Internal/test seam for applying tighter backpressure. Lowering a limit never evicts work
-    // already accepted; new work is rejected and cleaned up until the retained count recovers.
+    // For tests. Lowering a limit evicts nothing; new work is refused until the count recovers.
     void set_retention_limits(std::size_t callbacks, std::size_t notifications);
     void set_notification_registration_limit(std::size_t registrations);
     std::size_t retained_callback_count();
     std::size_t retained_notification_count();
     std::size_t live_notification_registration_count();
 
-    // Drop every registration and queued result. Calls already executing are allowed to finish;
-    // no retired generation can be recreated by the end-of-tick deferred merge.
+    // Calls already executing finish; the end of a tick cannot bring a retired generation back.
     void clear();
 
-    // Run one frame. Nested calls are a no-op. Interface housekeeping/readiness/free hooks and
-    // game delegates all execute without mutex_ held.
+    // Nested calls are a no-op. Interface hooks and game delegates run without mutex_ held.
     void tick();
 
 private:

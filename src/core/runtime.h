@@ -15,9 +15,7 @@ class sdk_platform;
 class tracer;
 struct platform_generation;
 
-// A validated lease on one platform generation. Acquisition pins the generation and holds its
-// recursive execution gate until the ABI call returns. A release first retires the generation,
-// so acquisitions that were racing it fail their second validation after entering the gate.
+// Holds the generation's gate until the ABI call returns; an acquisition that races a release fails.
 class platform_lease {
 public:
     platform_lease();
@@ -44,12 +42,7 @@ private:
     std::unique_lock<std::recursive_mutex> gate_;
 };
 
-// Tick normally owns the generation execution gate, but game delegates must be allowed to wait
-// for another thread making an EOS call. The tick scope publishes its gate to this thread and an
-// external-callback scope temporarily releases it around the game delegate only. The platform
-// generation remains pinned by the outer lease and Release observes is_ticking(), so destruction
-// is still deferred until the outer Tick returns. A foreign-thread Release waits for this scope's
-// delegate barrier; a Release from the delegate itself is recognized re-entrantly and never waits.
+// Opens the gate only around a game's delegate, which may wait for an EOS call on another thread.
 class platform_tick_scope {
 public:
     explicit platform_tick_scope(platform_lease& lease);
@@ -82,14 +75,12 @@ private:
 
 sdk_client& global_client();
 
-// Process-wide tracing/configuration state established by EOS_Initialize. These remain separate
-// from platform generations so a retired handle cannot perturb the next initialized run.
+// Apart from the platform generations, so an old handle cannot disturb a new run.
 tracer& global_tracer();
 void set_global_run_config(const resolved_config& config);
 const resolved_config& global_run_config();
 
-// Legacy raw access is retained for isolated core tests. Flat C ABI functions must use one of
-// the lease acquisitions below and keep it in scope for the complete call.
+// For the core's own tests; the flat C ABI uses the leases below.
 sdk_platform* platform_create();
 sdk_platform* platform_current();
 void platform_destroy();
@@ -98,9 +89,7 @@ platform_lease platform_acquire_current();
 platform_lease platform_acquire_handle(const void* handle);
 platform_lease platform_acquire_interface(const void* handle, int interface_id);
 
-// A flat-ABI call keeps this object in local scope for its whole duration. The generation lease
-// pins the platform and its execution gate while operator-> exposes only the resolved real
-// implementation object; public handle tokens are never cast to implementation pointers.
+// An ABI call keeps this in scope; the token the game holds is never cast to a pointer.
 template<class T>
 class interface_lease {
 public:
@@ -128,8 +117,7 @@ private:
     T* value_;
 };
 
-// Atomically retire the matching live generation and either tear it down under its execution
-// gate or defer teardown when Release was called re-entrantly from a Tick callback.
+// From inside a Tick callback the teardown waits until that Tick returns.
 void platform_destroy_handle(const void* handle);
 void platform_finish_deferred_destroy(platform_lease& lease);
 

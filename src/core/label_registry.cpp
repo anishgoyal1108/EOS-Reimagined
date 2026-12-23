@@ -46,8 +46,7 @@ std::string label_registry::label(label_kind kind, const std::string& token) {
     }
 
     if (b.tokens.size() >= max_per_kind_) {
-        // At the cap: drop the coldest token of this kind. The counter does not rewind, so the label
-        // it held is retired with it and can never name a different object later.
+        // The counter does not go back, so the label of a dropped token never names another object.
         std::map<std::string, entry>::iterator coldest = b.tokens.begin();
         for (std::map<std::string, entry>::iterator i = b.tokens.begin(); i != b.tokens.end(); ++i) {
             if (i->second.last_seen < coldest->second.last_seen) {

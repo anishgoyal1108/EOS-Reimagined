@@ -20,20 +20,12 @@ enum class label_kind {
     notif
 };
 
-// Opaque, stable labels for the handles and ids the trace must never carry raw. Each distinct token
-// of a kind gets `<kind>#<n>` from a per-kind counter on first sight and keeps it, so one object is
-// followable through its whole life without a pointer or a real id ever reaching the file.
-//
-// The registry is bounded: an all-day session that browses thousands of lobbies cannot grow it without
-// end, so at the cap the least-recently-seen entry of that kind is evicted. The counter never rewinds,
-// so an evicted token seen again simply gets a fresh label -- two live objects can never share one.
-// Spec: wiki/developers/internals/alpha-tracing.qmd §4 (labels), §6 (bounded registries).
+// Gives each id a label such as `lobby#3`, so a trace can follow an object without holding a real id.
 class label_registry {
 public:
     explicit label_registry(std::size_t max_per_kind = 4096);
 
-    // The label for `token`, minting one on first sight. An empty token has no label (the empty
-    // string), so a missing id yields no field rather than a made-up one.
+    // An empty token has no label, so a missing id gives no field.
     std::string label(label_kind kind, const std::string& token);
 
     // Drop everything and rewind the counters: a new run starts with fresh labels.

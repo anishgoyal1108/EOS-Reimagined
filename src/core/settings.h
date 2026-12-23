@@ -10,39 +10,25 @@
 
 namespace eosr {
 
-// The per-platform configuration and local identity. The application-supplied half comes from
-// EOS_Platform_Options (product/sandbox/deployment ids, encryption key, flags); the identity half
-// comes from the profile key, which is what a peer proves it holds during the handshake. A settings
-// object starts with an ephemeral key so it always has a usable identity, and the platform upgrades
-// it to the persistent profile on disk when it is created.
-//
-// The username is a display name and nothing more. It used to seed the identity, which meant anyone
-// who knew a name could answer to that player's id; the key replaced it.
-// Spec: Settings (wiki/developers/internals/architecture.qmd), EOSSDK_Platform option members (wiki/developers/internals/client.qmd),
-// self-certifying identity (wiki/developers/internals/adr/0001)
+// Starts with an ephemeral key; the platform replaces it with the profile on disk. The username names nobody.
 class sdk_settings {
 public:
     sdk_settings();
 
-    // Copy the application-supplied option strings and fold the title into the product user id.
-    // Ignores a null pointer; treats any null option string as empty.
+    // A null pointer is ignored, and a null option string counts as empty.
     void apply_platform_options(const EOS_Platform_Options* options);
 
-    // Take the persistent profile under `directory`, replacing the ephemeral key. False when there
-    // is no profile to be had, in which case the ephemeral key stands and only persistence is lost.
+    // False when there is no profile to take; the ephemeral key then stays.
     bool load_identity(const std::string& directory);
 
     void set_username(const std::string& username);
 
-    // The game may override the country and locale it is treated as being in, at any time. Neither
-    // reaches anything -- there is no service to send them to -- but the game can set one and read
-    // it back, and a game that cannot is a game that thinks the SDK is broken.
+    // No service hears of these, but a game reads back what it set.
     void set_override_country(const std::string& country) { override_country_ = country; }
     void set_override_locale(const std::string& locale) { override_locale_ = locale; }
 
     const std::string& username() const { return username_; }
-    // 32 lowercase hex characters, derived from the profile key (and, for the product user id, the
-    // title), so the same profile is the same player on every run.
+    // The same profile gives the same ids on every run.
     const std::string& epic_account_id() const { return identity_.epic_account_id(); }
     const std::string& product_user_id() const { return identity_.product_user_id(); }
 

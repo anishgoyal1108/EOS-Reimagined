@@ -17,8 +17,7 @@ void append_u_escape(std::string& out, u32 codepoint) {
     out += hex_digits[codepoint & 0xF];
 }
 
-// Validate the UTF-8 sequence starting at `i`. On success, set `length` to its byte count. A byte that
-// does not begin a valid, minimally-encoded, in-range, non-surrogate scalar returns false.
+// False for a byte that does not begin a valid, minimally encoded scalar that is no surrogate.
 bool decode_utf8(const std::string& s, std::size_t i, std::size_t& length) {
     const unsigned char lead = static_cast<unsigned char>(s[i]);
     u32 codepoint;

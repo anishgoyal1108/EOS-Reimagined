@@ -42,10 +42,7 @@ std::exception_ptr callback_manager::run_frame_owners(
         try {
             entry.owner->owner->cb_run_frame();
         } catch (...) {
-            // Frame owners are internal producers, but they may dispatch router listeners or
-            // synchronously reach the game's logging delegate. Preserve the same Tick invariant as
-            // a throwing completion: release the active lease here, carry all callback work below,
-            // restore ticking_, and only then rethrow the original C++ or structured exception.
+            // An owner can reach the game's log delegate, which may throw; Tick cleans up, then rethrows.
             callback_exception = std::current_exception();
         }
         finish_owner_call(entry.owner);
@@ -59,10 +56,7 @@ std::exception_ptr callback_manager::run_frame_owners(
 void callback_manager::promote_priority_notifications_locked(
     std::size_t& notifications_remaining, std::size_t& priority_promotions_remaining,
     bool& defer_for_priority) {
-    // A callback or concurrent producer may queue a barrier event after this Tick took
-    // its snapshot. Admit only exact marked events, and at most one retention window,
-    // so unrelated/reentrant traffic cannot turn an unbudgeted Tick into an infinite
-    // drain. Any remainder stays marked for the next Tick.
+    // Only marked events, and one retention window of them at most, so an unbudgeted Tick still ends.
     std::deque<managed_result>::iterator queued = queued_notifications_.begin();
     while (queued != queued_notifications_.end() &&
            priority_promotions_remaining != 0) {
@@ -81,8 +75,7 @@ void callback_manager::promote_priority_notifications_locked(
                  queued_notifications_.begin();
              deferred != queued_notifications_.end(); ++deferred) {
             if (deferred->priority_notification) {
-                // The bounded current-pass allowance is exhausted. Carry callback work
-                // too, so the exact marked event still precedes it on the next Tick.
+                // The allowance is used up; callbacks wait too, so the marked event still comes before them.
                 defer_for_priority = true;
                 break;
             }
@@ -183,12 +176,7 @@ void callback_manager::deliver_callback(managed_result& item, const owner_state_
 
         if (deliver && still_live) {
             record_callback_for(*item.result);
-            // Tracing may synchronously reach the game's log callback, which may itself Release
-            // the platform. Revalidate the owner epoch before crossing the final delegate
-            // boundary. Keep tracing and revalidation in this guarded region too: a managed
-            // logging delegate can unwind through either operation just like the result
-            // delegate below, and the common cleanup after this block must still release the
-            // result, retention charge, and active owner lease before Tick rethrows.
+            // The game's log callback may have released the platform, so the owner is checked again.
             {
                 std::lock_guard<std::recursive_mutex> lock(mutex_);
                 still_live = callbacks_live_locked(item.owner, item.generation);
@@ -228,8 +216,7 @@ void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& pr
         notifications_in_flight_.swap(queued_notifications_);
         callbacks_remaining = callbacks_in_flight_.size();
         notifications_remaining = notifications_in_flight_.size();
-        // Frame producers are already part of this snapshot. Per-event priority markers, rather
-        // than a global preference bit, select their exact events below.
+        // The frame producers' events are in this snapshot; from here the marker on each event decides.
         notification_priority_requested_ = false;
     }
 
@@ -271,9 +258,7 @@ void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& pr
             continue;
         }
 
-        // The result may be moved back into callbacks_to_run_ when it is not ready. Keep the
-        // owner-generation lease separately so the reservation made above is always finished
-        // exactly once even after managed_result's move constructor clears item.owner.
+        // Moving `item` back into the queue clears item.owner, but its reservation must still be finished.
         const owner_state_ptr call_owner = item.owner;
 
         if (process_notification) {
@@ -354,8 +339,7 @@ void callback_manager::tick() {
 
     free_reserved_results(discarded);
 
-    // A cleanup hook can enqueue work re-entrantly. Keep the manager in ticking mode until that
-    // hook returns, then merge its work for exactly the next Tick before another Tick may enter.
+    // A cleanup hook can queue work; it is merged for the next Tick while ticking_ still holds off another.
     discarded.clear();
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);

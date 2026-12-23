@@ -57,8 +57,7 @@ bool parse_flag_text(const std::string& text, bool& out) {
     return false;
 }
 
-// The log levels the Epic emulator ecosystem already uses, so a config written for another emulator
-// means the same thing here. We accept both "err" and "error", and both "warn" and "warning".
+// The names other Epic emulators use; both "err" and "error", and both "warn" and "warning", are taken.
 bool parse_log_level(const std::string& text, log_level& out) {
     const std::string value = lowered(text);
     if (value == "off") { out = log_level::off; return true; }
@@ -71,8 +70,7 @@ bool parse_log_level(const std::string& text, log_level& out) {
     return false;
 }
 
-// An ISO-639 language tag, optionally with a region: en, en-US, pt-BR. Letters and one separator only,
-// so it can never carry a path or a control character into the files or the wire.
+// Letters and one separator only, so it can carry no path and no control character.
 bool valid_locale(const std::string& text) {
     if (text.empty() || text.size() > max_locale_chars) {
         return false;
@@ -188,8 +186,7 @@ bool has_nul(const std::string& text) {
     return text.find('\0') != std::string::npos;
 }
 
-// Why a string is unfit for a C-string field, or empty if it is fit. An embedded NUL truncates the
-// value at the C ABI, so a name or path that carries one is not the value it appears to be.
+// A NUL inside cuts the value at the C ABI, so it would not be the value it appears to be.
 const char* text_reject_reason(const std::string& text) {
     if (has_nul(text)) {
         return "embedded NUL";
@@ -200,14 +197,12 @@ const char* text_reject_reason(const std::string& text) {
     return 0;
 }
 
-// Paths need not be UTF-8, but an embedded NUL still means the path the filesystem sees differs from
-// the configured one.
+// A path need not be UTF-8, but with a NUL inside the filesystem would see another one.
 const char* path_reject_reason(const std::string& text) {
     return has_nul(text) ? "embedded NUL" : 0;
 }
 
-// Cut `text` (already valid UTF-8) to at most `max_chars` codepoints and `max_bytes` bytes, never
-// splitting a codepoint.
+// Never splits a codepoint.
 std::string utf8_truncate(const std::string& text, std::size_t max_chars, std::size_t max_bytes) {
     std::size_t i = 0;
     std::size_t chars = 0;
@@ -421,10 +416,7 @@ u32 clamp_rotated(i64 value, std::vector<config_diagnostic>& diagnostics, const 
     return static_cast<u32>(value);
 }
 
-// One boolean field, environment then file then the default already in `out`. An unparseable value at
-// either layer is discarded with a diagnostic and yields to the next, exactly like every other field.
-// Returns which layer actually selected the value, or null when the default stood -- a later
-// diagnostic about the field has to name the layer it really came from.
+// Returns the layer that chose the value, or null when the default stood, so a diagnostic can name it.
 const char* resolve_flag(const config_source& source, const char* env_name, const char* file_key,
                          std::vector<config_diagnostic>& diagnostics, bool& out) {
     std::string raw;
@@ -530,8 +522,7 @@ const char* log_level_reject_reason(const std::string& text) {
     return parse_log_level(text, level) ? 0 : "unrecognized value";
 }
 
-// A key we accept so a config written for another Epic emulator loads cleanly, but which we cannot
-// honour. Reporting it is the point: silently ignoring it would leave the user believing it took.
+// A key of another emulator that we cannot honour is reported, or the user would believe it took effect.
 void reject_unsupported(const config_source& source, const char* key, const char* reason,
                         std::vector<config_diagnostic>& diagnostics) {
     std::string raw;
@@ -648,8 +639,7 @@ void resolve_mesh_port(const config_source& source, resolved_config& config) {
     }
 }
 
-// Optional unicast bootstrap addresses. They only replace the broadcast discovery step; every
-// connection still has to complete the same authenticated handshake before it becomes a peer.
+// Seeds only replace the broadcast; every connection still has to complete the same handshake.
 void resolve_peer_seeds(const config_source& source, resolved_config& config) {
     std::vector<config_diagnostic>& diagnostics = config.diagnostics;
     std::string raw;
@@ -685,8 +675,7 @@ void resolve_peer_seeds(const config_source& source, resolved_config& config) {
     }
 }
 
-// instance_label: a path-safe slug or unset. `instance_name` is the Phase-6/RoR2 spelling and
-// remains a fallback alias; the canonical key wins when both are present.
+// `instance_name` is an older spelling; the canonical key wins when both are present.
 void resolve_instance_label(const config_source& source, resolved_config& config) {
     std::vector<config_diagnostic>& diagnostics = config.diagnostics;
     std::string raw;
@@ -721,9 +710,7 @@ void resolve_instance_label(const config_source& source, resolved_config& config
     }
 }
 
-// This is the only discovery mode implemented: advertisements go to every interface broadcast
-// and explicitly to loopback. Recognize the Phase-6 spelling so a same-PC config cannot appear
-// to work while a typo or unsupported mode was silently ignored.
+// The only mode there is, so a typo or an unsupported mode is reported and not silently ignored.
 void check_discovery_mode(const config_source& source,
                           std::vector<config_diagnostic>& diagnostics) {
     std::string raw;
@@ -863,9 +850,7 @@ resolved_config resolve_config(const config_source& source, const config_default
     if (overlay_source != 0) config.sources.enable_overlay = origin_from_name(overlay_source);
     if (dlcs_source != 0) config.sources.unlock_dlcs = origin_from_name(dlcs_source);
 
-    // Options we accept so an ecosystem config loads, but cannot honour. Identity is derived from the
-    // profile key and recomputed by every peer from the key the handshake proves (wiki/developers/internals/adr/0001), so an
-    // id we merely claimed would be rejected by the peers it is meant to reach.
+    // Peers recompute an id from the key the handshake proves, so an id we merely claimed would be rejected.
     reject_unsupported(source, "epicid", "identity is derived from the profile key", diagnostics);
     reject_unsupported(source, "productuserid", "identity is derived from the profile key",
                        diagnostics);
@@ -874,8 +859,7 @@ resolved_config resolve_config(const config_source& source, const config_default
     reject_unsupported(source, "log_path",
                        "trace output is run-directory based; use trace_level and trace_dir",
                        diagnostics);
-    // Only a layer that actually asked for these can have turned them on -- both default to false --
-    // so the diagnostic names that layer rather than assuming the file.
+    // Both default to false, so only a layer that asked can have turned them on, and it is the one named.
     if (config.enable_overlay && overlay_source != 0) {
         add_diag(diagnostics, "enable_overlay", overlay_source, "no overlay to show", "ignored");
     }
