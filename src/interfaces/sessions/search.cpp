@@ -49,10 +49,12 @@ EOS_EResult sdk_sessions::create_session_search(
 
 EOS_EResult sdk_sessions::search_set_session_id(void* handle,
                                                 const EOS_SessionSearch_SetSessionIdOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     search_object* object = searches_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST) ||
-        options->SessionId == 0) {
+    if (object == 0 || options == 0 || options->SessionId == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->query.session_id = options->SessionId;
@@ -61,9 +63,12 @@ EOS_EResult sdk_sessions::search_set_session_id(void* handle,
 
 EOS_EResult sdk_sessions::search_set_target_user(
     void* handle, const EOS_SessionSearch_SetTargetUserIdOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETTARGETUSERID_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     search_object* object = searches_.find(handle);
     if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETTARGETUSERID_API_LATEST) ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
@@ -73,9 +78,12 @@ EOS_EResult sdk_sessions::search_set_target_user(
 
 EOS_EResult sdk_sessions::search_set_parameter(void* handle,
                                                const EOS_SessionSearch_SetParameterOptions* options) {
-    search_object* object = searches_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    search_object* object = searches_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     search_parameter parameter;
@@ -98,10 +106,12 @@ EOS_EResult sdk_sessions::search_set_parameter(void* handle,
 
 EOS_EResult sdk_sessions::search_remove_parameter(
     void* handle, const EOS_SessionSearch_RemoveParameterOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_REMOVEPARAMETER_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     search_object* object = searches_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_REMOVEPARAMETER_API_LATEST) ||
-        options->Key == 0) {
+    if (object == 0 || options == 0 || options->Key == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // Never by [], which would add a key that no session matches.
@@ -117,10 +127,12 @@ EOS_EResult sdk_sessions::search_remove_parameter(
 
 EOS_EResult sdk_sessions::search_set_max_results(
     void* handle, const EOS_SessionSearch_SetMaxResultsOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETMAXSEARCHRESULTS_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     search_object* object = searches_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_SETMAXSEARCHRESULTS_API_LATEST) ||
-        options->MaxSearchResults == 0 ||
+    if (object == 0 || options == 0 || options->MaxSearchResults == 0 ||
         options->MaxSearchResults > EOS_SESSIONS_MAX_SEARCH_RESULTS) {
         return EOS_EResult::EOS_InvalidParameters;
     }
@@ -238,9 +250,12 @@ EOS_EResult sdk_sessions::search_copy_result(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    search_object* object = searches_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    search_object* object = searches_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // The header has only InvalidParameters for this call.

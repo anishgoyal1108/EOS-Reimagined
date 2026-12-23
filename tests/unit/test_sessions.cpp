@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <string>
 #include <thread>
@@ -2085,4 +2086,143 @@ TEST_CASE("a host seats a joiner by the state of its session") {
     REQUIRE(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_Ended);
     CHECK_FALSE(seated());
     fx.sessions.active_release(active);
+}
+
+TEST_CASE("a session call answers a version it does not know as the header says") {
+    sessions_fixture fx;
+    const std::string id = fx.host("match", "Coop", 4);
+    const EOS_Sessions_AttributeData level = int_attribute("level", 1);
+    EOS_Sessions_UpdateSessionModificationOptions open = {};
+    open.ApiVersion = EOS_SESSIONS_UPDATESESSIONMODIFICATION_API_LATEST;
+    open.SessionName = "match";
+    EOS_HSessionModification modification = 0;
+    REQUIRE(fx.sessions.update_session_modification(&open, &modification) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 1;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    const EOS_HSessionDetails details = own_details(fx, id);
+
+    const auto refuses = [](i32 latest, const std::function<EOS_EResult(i32)>& call) {
+        CHECK(call(0) == EOS_EResult::EOS_IncompatibleVersion);
+        CHECK(call(latest + 1) == EOS_EResult::EOS_IncompatibleVersion);
+        CHECK(call(latest) != EOS_EResult::EOS_IncompatibleVersion);
+    };
+    refuses(EOS_SESSIONMODIFICATION_SETBUCKETID_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetBucketIdOptions options = {};
+        options.ApiVersion = version;
+        options.BucketId = "Coop";
+        return fx.sessions.modification_set_bucket_id(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_SETHOSTADDRESS_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetHostAddressOptions options = {};
+        options.ApiVersion = version;
+        options.HostAddress = "host";
+        return fx.sessions.modification_set_host_address(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_SETPERMISSIONLEVEL_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetPermissionLevelOptions options = {};
+        options.ApiVersion = version;
+        return fx.sessions.modification_set_permission_level(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_SETJOININPROGRESSALLOWED_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetJoinInProgressAllowedOptions options = {};
+        options.ApiVersion = version;
+        return fx.sessions.modification_set_join_in_progress(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_SETMAXPLAYERS_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetMaxPlayersOptions options = {};
+        options.ApiVersion = version;
+        return fx.sessions.modification_set_max_players(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_SETINVITESALLOWED_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetInvitesAllowedOptions options = {};
+        options.ApiVersion = version;
+        return fx.sessions.modification_set_invites_allowed(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_SETALLOWEDPLATFORMIDS_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_SetAllowedPlatformIdsOptions options = {};
+        options.ApiVersion = version;
+        return fx.sessions.modification_set_allowed_platform_ids(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_AddAttributeOptions options = {};
+        options.ApiVersion = version;
+        options.SessionAttribute = &level;
+        return fx.sessions.modification_add_attribute(modification, &options);
+    });
+    refuses(EOS_SESSIONMODIFICATION_REMOVEATTRIBUTE_API_LATEST, [&](i32 version) {
+        EOS_SessionModification_RemoveAttributeOptions options = {};
+        options.ApiVersion = version;
+        options.Key = "level";
+        return fx.sessions.modification_remove_attribute(modification, &options);
+    });
+    refuses(EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST, [&](i32 version) {
+        EOS_SessionSearch_SetSessionIdOptions options = {};
+        options.ApiVersion = version;
+        options.SessionId = "match";
+        return fx.sessions.search_set_session_id(search, &options);
+    });
+    refuses(EOS_SESSIONSEARCH_SETTARGETUSERID_API_LATEST, [&](i32 version) {
+        EOS_SessionSearch_SetTargetUserIdOptions options = {};
+        options.ApiVersion = version;
+        options.TargetUserId = fx.me();
+        return fx.sessions.search_set_target_user(search, &options);
+    });
+    refuses(EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST, [&](i32 version) {
+        EOS_SessionSearch_SetParameterOptions options = {};
+        options.ApiVersion = version;
+        options.Parameter = &level;
+        return fx.sessions.search_set_parameter(search, &options);
+    });
+    refuses(EOS_SESSIONSEARCH_REMOVEPARAMETER_API_LATEST, [&](i32 version) {
+        EOS_SessionSearch_RemoveParameterOptions options = {};
+        options.ApiVersion = version;
+        options.Key = "level";
+        return fx.sessions.search_remove_parameter(search, &options);
+    });
+    refuses(EOS_SESSIONSEARCH_SETMAXSEARCHRESULTS_API_LATEST, [&](i32 version) {
+        EOS_SessionSearch_SetMaxResultsOptions options = {};
+        options.ApiVersion = version;
+        options.MaxSearchResults = 1;
+        return fx.sessions.search_set_max_results(search, &options);
+    });
+    refuses(EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST, [&](i32 version) {
+        EOS_SessionSearch_CopySearchResultByIndexOptions options = {};
+        options.ApiVersion = version;
+        EOS_HSessionDetails out = 0;
+        return fx.sessions.search_copy_result(search, &options, &out);
+    });
+    refuses(EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYINDEX_API_LATEST, [&](i32 version) {
+        EOS_SessionDetails_CopySessionAttributeByIndexOptions options = {};
+        options.ApiVersion = version;
+        EOS_SessionDetails_Attribute* out = 0;
+        return fx.sessions.details_copy_attribute_by_index(details, &options, &out);
+    });
+    refuses(EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST, [&](i32 version) {
+        EOS_SessionDetails_CopySessionAttributeByKeyOptions options = {};
+        options.ApiVersion = version;
+        options.AttrKey = "level";
+        EOS_SessionDetails_Attribute* out = 0;
+        return fx.sessions.details_copy_attribute_by_key(details, &options, &out);
+    });
+    refuses(EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST, [&](i32 version) {
+        EOS_Sessions_CopyActiveSessionHandleOptions options = {};
+        options.ApiVersion = version;
+        options.SessionName = "missing";
+        EOS_HActiveSession out = 0;
+        return fx.sessions.copy_active_session_handle(&options, &out);
+    });
+    refuses(EOS_SESSIONS_ISUSERINSESSION_API_LATEST, [&](i32 version) {
+        EOS_Sessions_IsUserInSessionOptions options = {};
+        options.ApiVersion = version;
+        options.SessionName = "match";
+        options.TargetUserId = fx.me();
+        return fx.sessions.is_user_in_session(&options);
+    });
+    fx.sessions.details_release(details);
+    fx.sessions.search_release(search);
+    fx.sessions.modification_release(modification);
 }

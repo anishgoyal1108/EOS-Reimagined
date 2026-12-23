@@ -593,8 +593,11 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
 
 EOS_EResult sdk_sessions::is_user_in_session(
     const EOS_Sessions_IsUserInSessionOptions* options) const {
-    if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_ISUSERINSESSION_API_LATEST) ||
-        options->SessionName == 0 ||
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONS_ISUSERINSESSION_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    if (options == 0 || options->SessionName == 0 ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }

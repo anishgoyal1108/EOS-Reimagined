@@ -119,10 +119,13 @@ EOS_EResult sdk_sessions::details_copy_attribute_by_index(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    const details_object* object = details_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion,
                     EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYINDEX_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    const details_object* object = details_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     if (options->AttrIndex >= object->infos.attributes.size()) {
@@ -138,10 +141,12 @@ EOS_EResult sdk_sessions::details_copy_attribute_by_key(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     const details_object* object = details_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST) ||
-        options->AttrKey == 0) {
+    if (object == 0 || options == 0 || options->AttrKey == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     for (std::size_t i = 0; i < object->infos.attributes.size(); i++) {
@@ -182,9 +187,11 @@ EOS_EResult sdk_sessions::copy_active_session_handle(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    if (options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST) ||
-        options->SessionName == 0) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    if (options == 0 || options->SessionName == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     const session* entry = find_by_name(options->SessionName);

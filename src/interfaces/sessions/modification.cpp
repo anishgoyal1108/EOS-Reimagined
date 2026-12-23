@@ -115,10 +115,12 @@ EOS_EResult sdk_sessions::update_session_modification(
 
 EOS_EResult sdk_sessions::modification_set_bucket_id(
     void* handle, const EOS_SessionModification_SetBucketIdOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETBUCKETID_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETBUCKETID_API_LATEST) ||
-        options->BucketId == 0) {
+    if (object == 0 || options == 0 || options->BucketId == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->infos.bucket_id = options->BucketId;
@@ -127,10 +129,12 @@ EOS_EResult sdk_sessions::modification_set_bucket_id(
 
 EOS_EResult sdk_sessions::modification_set_host_address(
     void* handle, const EOS_SessionModification_SetHostAddressOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETHOSTADDRESS_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETHOSTADDRESS_API_LATEST) ||
-        options->HostAddress == 0) {
+    if (object == 0 || options == 0 || options->HostAddress == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->infos.host_address = options->HostAddress;
@@ -139,9 +143,12 @@ EOS_EResult sdk_sessions::modification_set_host_address(
 
 EOS_EResult sdk_sessions::modification_set_permission_level(
     void* handle, const EOS_SessionModification_SetPermissionLevelOptions* options) {
-    modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETPERMISSIONLEVEL_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    modification_object* object = modifications_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->infos.permission_level = static_cast<i32>(options->PermissionLevel);
@@ -150,10 +157,13 @@ EOS_EResult sdk_sessions::modification_set_permission_level(
 
 EOS_EResult sdk_sessions::modification_set_join_in_progress(
     void* handle, const EOS_SessionModification_SetJoinInProgressAllowedOptions* options) {
-    modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion,
                     EOS_SESSIONMODIFICATION_SETJOININPROGRESSALLOWED_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    modification_object* object = modifications_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->infos.allow_join_in_progress = (options->bAllowJoinInProgress == EOS_TRUE);
@@ -162,9 +172,12 @@ EOS_EResult sdk_sessions::modification_set_join_in_progress(
 
 EOS_EResult sdk_sessions::modification_set_max_players(
     void* handle, const EOS_SessionModification_SetMaxPlayersOptions* options) {
-    modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETMAXPLAYERS_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    modification_object* object = modifications_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->infos.max_players = options->MaxPlayers;
@@ -173,9 +186,12 @@ EOS_EResult sdk_sessions::modification_set_max_players(
 
 EOS_EResult sdk_sessions::modification_set_invites_allowed(
     void* handle, const EOS_SessionModification_SetInvitesAllowedOptions* options) {
-    modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_SETINVITESALLOWED_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    modification_object* object = modifications_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     object->infos.invites_allowed = (options->bInvitesAllowed == EOS_TRUE);
@@ -184,9 +200,12 @@ EOS_EResult sdk_sessions::modification_set_invites_allowed(
 
 EOS_EResult sdk_sessions::modification_set_allowed_platform_ids(
     void* handle, const EOS_SessionModification_SetAllowedPlatformIdsOptions* options) {
-    if (modifications_.find(handle) == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion,
                     EOS_SESSIONMODIFICATION_SETALLOWEDPLATFORMIDS_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    if (modifications_.find(handle) == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     return EOS_EResult::EOS_Success;
@@ -194,9 +213,12 @@ EOS_EResult sdk_sessions::modification_set_allowed_platform_ids(
 
 EOS_EResult sdk_sessions::modification_add_attribute(
     void* handle, const EOS_SessionModification_AddAttributeOptions* options) {
-    modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
+    if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
+    modification_object* object = modifications_.find(handle);
+    if (object == 0 || options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     session_attribute attribute;
@@ -221,10 +243,12 @@ EOS_EResult sdk_sessions::modification_add_attribute(
 
 EOS_EResult sdk_sessions::modification_remove_attribute(
     void* handle, const EOS_SessionModification_RemoveAttributeOptions* options) {
+    if (options != 0 &&
+        !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_REMOVEATTRIBUTE_API_LATEST)) {
+        return EOS_EResult::EOS_IncompatibleVersion;
+    }
     modification_object* object = modifications_.find(handle);
-    if (object == 0 || options == 0 ||
-        !version_ok(options->ApiVersion, EOS_SESSIONMODIFICATION_REMOVEATTRIBUTE_API_LATEST) ||
-        options->Key == 0) {
+    if (object == 0 || options == 0 || options->Key == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     for (std::size_t i = 0; i < object->infos.attributes.size(); i++) {
