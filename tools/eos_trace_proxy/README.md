@@ -194,14 +194,21 @@ trace with no records receives capture status `empty`, not `observed`; malformed
 replacing the output. Trace coverage is complete only for an internally consistent,
 original-derived inventory with no untraced export.
 
-After review, set-union independent summaries with the separate merger:
+After review, set-union independent summaries with the separate merger. The import census it reads
+is made from the same installation:
 
 ```powershell
+python tools/inspect_game.py 'C:\launcher-verified-game' `
+  --our-library build/Release/EOSSDK-Win64-Shipping.dll `
+  --reference-sdk C:\verified-staging\EOSSDKOriginal.dll `
+  --out build/eos-trace-proxy/inspection.json `
+  --portable-census-out build/eos-trace-proxy/ror2-eos-import-census.json
+
 python tools/eos_trace_proxy/scripts/merge_capture_summaries.py `
   --template docs/compatibility/ror2-eos-api.json `
   --capture-summary docs/compatibility/evidence/authorized-run-01.json `
   --capture-summary docs/compatibility/evidence/authorized-run-02.json `
-  --import-census docs/compatibility/ror2-eos-import-census.json `
+  --import-census build/eos-trace-proxy/ror2-eos-import-census.json `
   --output docs/compatibility/ror2-eos-api.json
 ```
 

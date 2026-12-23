@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Regression tests for the dependency-free game import census."""
 
-import hashlib
 import io
 import json
 import struct
@@ -258,50 +257,6 @@ class ImplMapTests(unittest.TestCase):
             self.assertEqual(report["census"]["modules_scanned"], 0)
             self.assertEqual(report["census"]["module_error_count"], 1)
             self.assertFalse(report["census"]["complete"])
-
-
-class CheckedInventoryTests(unittest.TestCase):
-    def test_portable_inventory_is_exact_and_matches_compatibility_manifest(self):
-        inventory_path = ROOT / "docs" / "compatibility" / "ror2-eos-import-census.json"
-        manifest_path = ROOT / "docs" / "compatibility" / "ror2-eos-api.json"
-        inventory_bytes = inventory_path.read_bytes()
-        inventory = json.loads(inventory_bytes)
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        summary = inventory["summary"]
-        entries = inventory["imports"]["managed_pinvoke"]
-        module_ids = {module["id"] for module in inventory["modules"]}
-
-        self.assertEqual(len(entries), summary["managed_pinvoke_rows"])
-        self.assertEqual(
-            len({entry["import_name"] for entry in entries}),
-            summary["managed_pinvoke_unique"],
-        )
-        self.assertEqual(summary["managed_pinvoke_rows"], 615)
-        self.assertEqual(summary["managed_pinvoke_unique"], 613)
-        self.assertEqual(summary["module_candidates"], 161)
-        self.assertEqual(summary["modules_scanned"], 161)
-        self.assertEqual(summary["module_error_count"], 0)
-        self.assertTrue(summary["complete"])
-        self.assertEqual(summary["dynamic_resolver_linked_unique"], 0)
-        self.assertEqual(summary["missing_from_emulator_unique"], 0)
-        self.assertTrue(all(entry["module"] in module_ids for entry in entries))
-        self.assertNotIn(b"D:\\", inventory_bytes)
-        self.assertNotIn(b"C:\\Users\\", inventory_bytes)
-
-        recorded = manifest["static_analysis"]["static_module_import_census"]
-        self.assertEqual(recorded["module_candidates"], summary["module_candidates"])
-        self.assertEqual(recorded["modules_scanned"], summary["modules_scanned"])
-        self.assertEqual(recorded["module_error_count"], summary["module_error_count"])
-        self.assertEqual(recorded["complete"], summary["complete"])
-        self.assertEqual(recorded["managed_pinvoke_row_count"], len(entries))
-        self.assertEqual(
-            recorded["managed_pinvoke_unique_symbol_count"],
-            len({entry["import_name"] for entry in entries}),
-        )
-        self.assertEqual(
-            recorded["exact_inventory_sha256"].lower(),
-            hashlib.sha256(inventory_bytes).hexdigest(),
-        )
 
 
 if __name__ == "__main__":

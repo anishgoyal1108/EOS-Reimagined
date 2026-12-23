@@ -79,10 +79,9 @@ string is therefore not misreported as one. The scan retains 614 unique raw EOS-
 candidates, but classifies none as dynamic imports without independent resolver-linkage evidence. The
 Release emulator has 638 named exports and satisfies all 613 unique managed requirements: zero
 loader-fatal, P/Invoke-required, or proved dynamic-required symbols are missing. The signed reference
-SDK has 672 named exports. The portable
-[`ror2-eos-import-census.json`](ror2-eos-import-census.json) preserves every metadata row, token,
-forwarded member, import scope, relative module path, and module hash. These are static metadata and
-PE-table results only; no module was loaded and no runtime workflow was observed.
+SDK has 672 named exports. The portable census that `tools/inspect_game.py --portable-census-out`
+writes preserves every metadata row, token, forwarded member, import scope, relative module path, and
+module hash. These are static metadata and PE-table results only; no module was loaded and no runtime workflow was observed.
 All 161 suffix-selected module candidates parsed successfully. An invalid PE/ELF, malformed metadata
 table, invalid `ImplMap` target, or other unparseable candidate now marks the census incomplete and
 makes the inspection command fail instead of silently reporting zero requirements.
