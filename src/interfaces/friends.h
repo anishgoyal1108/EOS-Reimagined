@@ -24,7 +24,7 @@ struct net_envelope;
 class sdk_friends : public i_run_callback, public i_run_network {
 public:
     sdk_friends(sdk_settings& settings, callback_manager& callbacks, message_router& network);
-    ~sdk_friends();
+    ~sdk_friends() override;
 
     sdk_friends(const sdk_friends&) = delete;
     sdk_friends& operator=(const sdk_friends&) = delete;

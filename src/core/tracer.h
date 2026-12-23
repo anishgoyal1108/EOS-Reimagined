@@ -22,7 +22,7 @@ namespace eosr {
 class tracer : public trace_meta_source {
 public:
     tracer();
-    ~tracer();
+    ~tracer() override;
 
     tracer(const tracer&) = delete;
     tracer& operator=(const tracer&) = delete;

@@ -50,7 +50,7 @@ void release_integrated_platform_container(EOS_HIntegratedPlatformOptionsContain
 class sdk_integrated_platform : public i_run_callback {
 public:
     explicit sdk_integrated_platform(callback_manager& callbacks);
-    ~sdk_integrated_platform();
+    ~sdk_integrated_platform() override;
 
     sdk_integrated_platform(const sdk_integrated_platform&) = delete;
     sdk_integrated_platform& operator=(const sdk_integrated_platform&) = delete;

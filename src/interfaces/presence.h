@@ -31,7 +31,7 @@ class sdk_presence : public i_run_callback, public i_run_network, public i_join_
 public:
     sdk_presence(sdk_settings& settings, callback_manager& callbacks, message_router& network,
                  ui_event_store& ui_events);
-    ~sdk_presence();
+    ~sdk_presence() override;
 
     sdk_presence(const sdk_presence&) = delete;
     sdk_presence& operator=(const sdk_presence&) = delete;

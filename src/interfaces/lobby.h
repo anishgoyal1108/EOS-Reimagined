@@ -33,7 +33,7 @@ class sdk_lobby : public i_run_callback, public i_run_network, public i_join_rou
 public:
     sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,
               sdk_connect& connect, ui_event_store& ui_events);
-    ~sdk_lobby();
+    ~sdk_lobby() override;
 
     sdk_lobby(const sdk_lobby&) = delete;
     sdk_lobby& operator=(const sdk_lobby&) = delete;

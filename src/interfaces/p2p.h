@@ -26,7 +26,7 @@ class frame_result;
 class sdk_p2p : public i_run_callback, public i_run_network {
 public:
     sdk_p2p(sdk_settings& settings, callback_manager& callbacks, message_router& network);
-    ~sdk_p2p();
+    ~sdk_p2p() override;
 
     sdk_p2p(const sdk_p2p&) = delete;
     sdk_p2p& operator=(const sdk_p2p&) = delete;

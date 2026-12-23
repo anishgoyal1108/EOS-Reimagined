@@ -28,7 +28,7 @@ struct net_envelope;
 class sdk_connect : public i_run_callback, public i_run_network {
 public:
     sdk_connect(sdk_settings& settings, callback_manager& callbacks, message_router& network);
-    ~sdk_connect();
+    ~sdk_connect() override;
 
     sdk_connect(const sdk_connect&) = delete;
     sdk_connect& operator=(const sdk_connect&) = delete;

@@ -12,7 +12,7 @@ namespace platform {
 class manager_transaction_filesystem : public manager::transaction_filesystem {
 public:
     manager_transaction_filesystem();
-    ~manager_transaction_filesystem();
+    ~manager_transaction_filesystem() override;
 
     manager::transaction_io_result inspect(const std::string& path,
                                             manager::transaction_file_info& out) override;

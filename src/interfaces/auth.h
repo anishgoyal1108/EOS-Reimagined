@@ -22,7 +22,7 @@ class frame_result;
 class sdk_auth : public i_run_callback {
 public:
     sdk_auth(sdk_settings& settings, callback_manager& callbacks);
-    ~sdk_auth();
+    ~sdk_auth() override;
 
     sdk_auth(const sdk_auth&) = delete;
     sdk_auth& operator=(const sdk_auth&) = delete;

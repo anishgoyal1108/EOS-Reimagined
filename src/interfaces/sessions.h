@@ -32,7 +32,7 @@ class sdk_sessions : public i_run_callback, public i_run_network, public i_join_
 public:
     sdk_sessions(sdk_settings& settings, callback_manager& callbacks, message_router& network,
                  sdk_connect& connect, ui_event_store& ui_events);
-    ~sdk_sessions();
+    ~sdk_sessions() override;
 
     sdk_sessions(const sdk_sessions&) = delete;
     sdk_sessions& operator=(const sdk_sessions&) = delete;

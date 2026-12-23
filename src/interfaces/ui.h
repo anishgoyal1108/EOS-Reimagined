@@ -20,7 +20,7 @@ class ui_event_store;
 class sdk_ui : public i_run_callback {
 public:
     sdk_ui(sdk_settings& settings, callback_manager& callbacks, ui_event_store& ui_events);
-    ~sdk_ui();
+    ~sdk_ui() override;
 
     sdk_ui(const sdk_ui&) = delete;
     sdk_ui& operator=(const sdk_ui&) = delete;

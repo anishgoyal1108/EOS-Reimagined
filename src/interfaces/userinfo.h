@@ -25,7 +25,7 @@ class sdk_userinfo : public i_run_callback, public i_run_network {
 public:
     sdk_userinfo(sdk_settings& settings, callback_manager& callbacks, message_router& network,
                  sdk_connect& connect);
-    ~sdk_userinfo();
+    ~sdk_userinfo() override;
 
     sdk_userinfo(const sdk_userinfo&) = delete;
     sdk_userinfo& operator=(const sdk_userinfo&) = delete;
