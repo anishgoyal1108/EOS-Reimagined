@@ -468,6 +468,33 @@ bool remove_owned_or_missing(const std::string& path, const std::string& expecte
            filesystem.remove(path) == transaction_io_result::ok;
 }
 
+enum class replace_step { reuse_stage, stage, replace, done };
+
+// Puts a verified copy of source over target and names the step that failed.
+replace_step replace_target(const std::string& source, const std::string& stage,
+                            const std::string& target, unsigned int mode,
+                            const std::string& current_hash, const std::string& new_hash,
+                            transaction_filesystem& filesystem) {
+    if (!path_is_missing(stage, filesystem)) {
+        if (!verify_hash(stage, new_hash, filesystem) ||
+            filesystem.remove(stage) != transaction_io_result::ok) {
+            return replace_step::reuse_stage;
+        }
+    }
+    if (!copy_to_new_file(source, stage, filesystem) ||
+        filesystem.set_mode(stage, mode) != transaction_io_result::ok ||
+        !verify_hash(stage, new_hash, filesystem) ||
+        !verify_hash(target, current_hash, filesystem)) {
+        return replace_step::stage;
+    }
+    if (filesystem.rename_replace(stage, target) != transaction_io_result::ok ||
+        filesystem.flush_parent(target) != transaction_io_result::ok ||
+        !verify_hash(target, new_hash, filesystem)) {
+        return replace_step::replace;
+    }
+    return replace_step::done;
+}
+
 install_result finish_from_record(installation_record record, const std::string& journal_bytes,
                                   transaction_filesystem& filesystem) {
     if (!verify_hash(record.backup_path, record.original_sha256, filesystem)) {
@@ -489,24 +516,20 @@ install_result finish_from_record(installation_record record, const std::string&
     }
     const std::string stage = record.target_path + ".eosr-stage-" + record.transaction_id;
     if (live_hash == record.original_sha256) {
-        if (!path_is_missing(stage, filesystem)) {
-            if (!verify_hash(stage, record.staged_sha256, filesystem) ||
-                filesystem.remove(stage) != transaction_io_result::ok) {
+        switch (replace_target(record.artifact_path, stage, record.target_path,
+                               record.original_mode, record.original_sha256,
+                               record.staged_sha256, filesystem)) {
+            case replace_step::reuse_stage:
                 return result(install_result_code::recovery_required,
                               "existing transaction stage is not safely reusable");
-            }
-        }
-        if (!copy_to_new_file(record.artifact_path, stage, filesystem) ||
-            filesystem.set_mode(stage, record.original_mode) != transaction_io_result::ok ||
-            !verify_hash(stage, record.staged_sha256, filesystem) ||
-            !verify_hash(record.target_path, record.original_sha256, filesystem)) {
-            return result(install_result_code::stage_failed, "could not stage verified artifact");
-        }
-        if (filesystem.rename_replace(stage, record.target_path) != transaction_io_result::ok ||
-            filesystem.flush_parent(record.target_path) != transaction_io_result::ok ||
-            !verify_hash(record.target_path, record.staged_sha256, filesystem)) {
-            return result(install_result_code::replace_failed,
-                          "target replacement did not reach a verified state");
+            case replace_step::stage:
+                return result(install_result_code::stage_failed,
+                              "could not stage verified artifact");
+            case replace_step::replace:
+                return result(install_result_code::replace_failed,
+                              "target replacement did not reach a verified state");
+            case replace_step::done:
+                break;
         }
         live_hash = record.staged_sha256;
     }
@@ -606,25 +629,20 @@ install_result finish_update(update_intent intent, const std::string& journal_by
     }
     const std::string target_stage = next.target_path + ".eosr-stage-" + next.transaction_id;
     if (live_hash == intent.previous_staged_sha256) {
-        if (!path_is_missing(target_stage, filesystem)) {
-            if (!verify_hash(target_stage, next.staged_sha256, filesystem) ||
-                filesystem.remove(target_stage) != transaction_io_result::ok) {
+        switch (replace_target(next.artifact_path, target_stage, next.target_path,
+                               next.original_mode, intent.previous_staged_sha256,
+                               next.staged_sha256, filesystem)) {
+            case replace_step::reuse_stage:
                 return result(install_result_code::recovery_required,
                               "updated artifact stage is incomplete or changed", true);
-            }
-        }
-        if (!copy_to_new_file(next.artifact_path, target_stage, filesystem) ||
-            filesystem.set_mode(target_stage, next.original_mode) != transaction_io_result::ok ||
-            !verify_hash(target_stage, next.staged_sha256, filesystem) ||
-            !verify_hash(next.target_path, intent.previous_staged_sha256, filesystem)) {
-            return result(install_result_code::stage_failed,
-                          "updated artifact could not be staged", true);
-        }
-        if (filesystem.rename_replace(target_stage, next.target_path) != transaction_io_result::ok ||
-            filesystem.flush_parent(next.target_path) != transaction_io_result::ok ||
-            !verify_hash(next.target_path, next.staged_sha256, filesystem)) {
-            return result(install_result_code::replace_failed,
-                          "updated target replacement did not verify", true);
+            case replace_step::stage:
+                return result(install_result_code::stage_failed,
+                              "updated artifact could not be staged", true);
+            case replace_step::replace:
+                return result(install_result_code::replace_failed,
+                              "updated target replacement did not verify", true);
+            case replace_step::done:
+                break;
         }
         live_hash = next.staged_sha256;
     }
@@ -1020,26 +1038,20 @@ install_result restore_installation(const std::string& record_path,
 
         const std::string restore_stage = record.target_path + ".eosr-restore-" +
                                           record.transaction_id;
-        if (!path_is_missing(restore_stage, filesystem)) {
-            if (!verify_hash(restore_stage, record.original_sha256, filesystem) ||
-                filesystem.remove(restore_stage) != transaction_io_result::ok) {
+        switch (replace_target(record.backup_path, restore_stage, record.target_path,
+                               record.original_mode, record.staged_sha256,
+                               record.original_sha256, filesystem)) {
+            case replace_step::reuse_stage:
                 return result(install_result_code::recovery_required,
                               "existing restore stage is incomplete or changed", true);
-            }
-        }
-        if (!copy_to_new_file(record.backup_path, restore_stage, filesystem) ||
-            filesystem.set_mode(restore_stage, record.original_mode) != transaction_io_result::ok ||
-            !verify_hash(restore_stage, record.original_sha256, filesystem) ||
-            !verify_hash(record.target_path, record.staged_sha256, filesystem)) {
-            return result(install_result_code::stage_failed,
-                          "original could not be staged safely", true);
-        }
-        if (filesystem.rename_replace(restore_stage, record.target_path) !=
-                transaction_io_result::ok ||
-            filesystem.flush_parent(record.target_path) != transaction_io_result::ok ||
-            !verify_hash(record.target_path, record.original_sha256, filesystem)) {
-            return result(install_result_code::replace_failed,
-                          "original replacement did not verify", true);
+            case replace_step::stage:
+                return result(install_result_code::stage_failed,
+                              "original could not be staged safely", true);
+            case replace_step::replace:
+                return result(install_result_code::replace_failed,
+                              "original replacement did not verify", true);
+            case replace_step::done:
+                break;
         }
     }
 
