@@ -50,7 +50,7 @@ The working ledger: what's implemented, what each milestone hardened, and the fi
 |---|---|
 | [`src/core/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/core) | The engine: platform/client singletons, callback manager, config, identity, tracer |
 | [`src/interfaces/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/interfaces) | One file per implemented EOS interface; Lobby and Sessions, the big ones, have a folder each |
-| [`src/flat/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/flat) | The exported flat C ABI — thin trampolines over the interfaces |
+| [`src/flat/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/flat) | The exported flat C ABI — thin trampolines over the interfaces; `generated/` holds the shells `gen_stubs.py` writes |
 | [`src/net/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/net) | The mesh: discovery, Noise XX secure channel, message router |
 | [`src/platform/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/platform) | The *only* OS-specific code, behind a common header (`*_win32.cpp` / `*_linux.cpp`) |
 | [`include/eos/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/include/eos) | Vendored EOS SDK headers — the ABI contract we implement against |

@@ -227,7 +227,7 @@ add_library(eos_shared SHARED
     src/flat/eos_integratedplatform_flat.cpp
     src/flat/eos_friends_flat.cpp
     src/flat/eos_userinfo_flat.cpp
-    src/flat/eos_stubs_flat.cpp
+    src/flat/generated/eos_stubs_flat.cpp
 )
 # Mono can propagate a managed delegate failure through a native callback as Windows structured
 # unwinding rather than a C++ exception. The default MSVC /EHsc skips catches and destructors in

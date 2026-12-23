@@ -28,7 +28,7 @@ from pathlib import Path
 
 HEADERS = Path("include/eos")
 FLAT = Path("src/flat")
-OUT = Path("src/flat/eos_stubs_flat.cpp")
+OUT = Path("src/flat/generated/eos_stubs_flat.cpp")
 
 # answer, option fields that must be set, callback fields taken from the options since an ApiVersion
 EMPTY_ANSWERS = {
@@ -62,8 +62,6 @@ def implemented():
     """
     found = set()
     for src in sorted(FLAT.glob("*.cpp")):
-        if src.name == OUT.name:
-            continue  # the generated file itself is not a hand-written implementation
         text = src.read_text(errors="replace")
         found |= set(re.findall(r"EOS_DECLARE_FUNC\([^)]*\)\s+(EOS_[A-Za-z0-9_]+)\s*\(", text))
         # The interface getters are emitted by a macro, not written out one by one, so they carry no
