@@ -10,6 +10,9 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# One runtime for everything: eosr_mesh is linked into the SDK, the companion and the manager.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 option(BUILD_TESTING "Build the test suite" ON)
 option(BUILD_MANAGER "Build the EOS Reimagined desktop manager" OFF)
 
@@ -262,10 +265,7 @@ if(WIN32)
 else()
     set_target_properties(eosr_companion PROPERTIES OUTPUT_NAME "eosr-companion")
 endif()
-if(MSVC)
-    set_property(TARGET eosr_companion PROPERTY MSVC_RUNTIME_LIBRARY
-                 "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-elseif(MINGW)
+if(MINGW)
     target_link_options(eosr_companion PRIVATE -static -static-libgcc -static-libstdc++)
 endif()
 eosr_apply_warnings(eosr_companion)
@@ -395,10 +395,7 @@ if(BUILD_MANAGER)
     target_link_libraries(eosr_manager_cli PRIVATE eosr_manager_core eosr_manager_platform)
     eosr_apply_warnings(eosr_manager_cli)
 
-    if(MSVC)
-        set_property(TARGET eosr_manager_core eosr_manager_platform eosr_manager eosr_manager_cli
-                     PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    elseif(MINGW)
+    if(MINGW)
         target_link_options(eosr_manager PRIVATE -static -static-libgcc -static-libstdc++)
         target_link_options(eosr_manager_cli PRIVATE -static -static-libgcc -static-libstdc++)
     endif()
