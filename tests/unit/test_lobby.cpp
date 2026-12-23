@@ -5509,6 +5509,68 @@ TEST_CASE("a lobby search by distance orders the answers of several hosts") {
           std::vector<std::string>{"near", "tie-first", "tie-second"});
 }
 
+TEST_CASE("a lobby search for any of a list") {
+    lobby_fixture fx;
+    host_with(fx, {string_attr("mode", "coop"), int64_attr("level", 5), bool_attr("open", true)});
+    CHECK(find_attribute_count(fx, string_attr("mode", "versus;coop;duel"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop;"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "versus;duel"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "co;op"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coops; coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "Coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("absent", "coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Versus;Coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Versus"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, int64_attr("level", 5), EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, bool_attr("open", true), EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+}
+
+TEST_CASE("a lobby search for none of a list") {
+    lobby_fixture fx;
+    host_with(fx, {string_attr("mode", "coop"), int64_attr("level", 5), bool_attr("open", true)});
+    CHECK(find_attribute_count(fx, string_attr("mode", "versus;coop;duel"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop;"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "versus;duel"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "co;op"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coops; coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "Coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attr("absent", "coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Versus;Coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Versus"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, int64_attr("level", 5), EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, bool_attr("open", true), EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+}
+
 TEST_CASE("multiple search filters reject partial matches and cap deduplicated results") {
     lobby_fixture fx;
     const std::string peer_id(32, '9');

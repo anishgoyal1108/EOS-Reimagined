@@ -709,6 +709,70 @@ TEST_CASE("a session search by distance on a special key") {
                                EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
 }
 
+TEST_CASE("a session search for any of a list") {
+    sessions_fixture fx;
+    host_with(fx, "a", {string_attribute("mode", "coop"), int_attribute("level", 5),
+                        bool_attribute("open", true)});
+    CHECK(find_attribute_count(fx, string_attribute("mode", "versus;coop;duel"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coop;"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "versus;duel"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "co;op"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coops; coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "Coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("absent", "coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Versus;Coop"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Versus"),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, int_attribute("level", 5), EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, bool_attribute("open", true), EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+    CHECK(find_attribute_count(fx, int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_ANYOF) == 0);
+}
+
+TEST_CASE("a session search for none of a list") {
+    sessions_fixture fx;
+    host_with(fx, "a", {string_attribute("mode", "coop"), int_attribute("level", 5),
+                        bool_attribute("open", true)});
+    CHECK(find_attribute_count(fx, string_attribute("mode", "versus;coop;duel"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coop;"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "versus;duel"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "co;op"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coops; coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "Coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("absent", "coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Versus;Coop"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Versus"),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 1);
+    CHECK(find_attribute_count(fx, int_attribute("level", 5), EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, bool_attribute("open", true), EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+    CHECK(find_attribute_count(fx, int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
+}
+
 TEST_CASE("a search must ask something, and cannot ask two things at once") {
     sessions_fixture fx;
     EOS_Sessions_CreateSessionSearchOptions search_options = {};

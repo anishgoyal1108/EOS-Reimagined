@@ -35,6 +35,21 @@ const session_attribute* find_comparable(const std::vector<session_attribute>& a
     return 0;
 }
 
+// Items stand between semicolons and are taken as they are, spaces included.
+bool list_has(const std::string& list, const std::string& item) {
+    std::size_t start = 0;
+    while (true) {
+        const std::size_t end = list.find(';', start);
+        if (list.compare(start, end - start, item) == 0) {
+            return true;
+        }
+        if (end == std::string::npos) {
+            return false;
+        }
+        start = end + 1;
+    }
+}
+
 } // namespace
 
 bool compare_special(bool, bool, i32) {
@@ -49,8 +64,15 @@ bool compare_special(f64, f64, i32 op) {
     return op == distance_op;
 }
 
-bool compare_special(const std::string&, const std::string&, i32) {
-    return false;
+bool compare_special(const std::string& mine, const std::string& theirs, i32 op) {
+    switch (static_cast<EOS_EComparisonOp>(op)) {
+        case EOS_EComparisonOp::EOS_CO_ANYOF:
+            return list_has(theirs, mine);
+        case EOS_EComparisonOp::EOS_CO_NOTANYOF:
+            return !list_has(theirs, mine);
+        default:
+            return false;
+    }
 }
 
 bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op,
