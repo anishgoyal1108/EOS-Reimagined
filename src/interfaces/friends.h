@@ -20,20 +20,7 @@ class callback_manager;
 class message_router;
 struct net_envelope;
 
-// The Friends interface: the friends list, blocked users, and invitations.
-//
-// There is no friends service here, and there is no need for one. On a LAN, the people you can play
-// with are the people on the mesh, so the friends list *is* the authenticated peer roster: every
-// peer we have met is a friend, learned from the same key-derived Epic account id the rest of the
-// SDK trusts. A friend appears when a peer joins and disappears when it leaves, and the update
-// notification fires on the tick with that transition -- which is exactly how a game learns a
-// player is now reachable.
-//
-// The half of this interface that manages friendship with a *service* -- sending, accepting, and
-// rejecting invitations -- has nothing to manage: a meshed peer is already a friend, so an invite
-// is a no-op that succeeds. And there is no block list: nothing here can block a peer, so the
-// blocked-users list is always empty and its notification never fires.
-// Spec: EOSSDK_Friends (wiki/developers/internals/friends.qmd)
+// The friends list is the roster of peers: on a LAN everyone on the mesh can be played with.
 class sdk_friends : public i_run_callback, public i_run_network {
 public:
     sdk_friends(sdk_settings& settings, callback_manager& callbacks, message_router& network);
@@ -45,7 +32,7 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // --- Flat API surface (called by the trampolines in flat/eos_friends_flat.cpp) ---
+    // Flat API surface
 
     void query_friends(const EOS_Friends_QueryFriendsOptions* options, void* client_data,
                        EOS_Friends_OnQueryFriendsCallback delegate);
@@ -93,8 +80,7 @@ private:
     // Whether `id` names the local logged-in user -- the only account whose friends we hold.
     bool is_local_user(EOS_EpicAccountId id) const;
     bool is_friend(const std::string& epic_id) const;
-    // Queue a one-shot completion carrying a result code and the local user id (the shape the
-    // friends async callbacks share; SendInvite/Accept/Reject also carry the target).
+    // SendInvite, AcceptInvite and RejectInvite also carry the target.
     void answer_invite(void* client_data, completion_delegate delegate, std::size_t info_size,
                        EOS_EpicAccountId local, EOS_EpicAccountId target);
     void deliver_simple(void* client_data, completion_delegate delegate, std::size_t info_size,
@@ -106,8 +92,7 @@ private:
 
     // Meshed peers, each a friend, as Epic account ids in the order they joined. Self is never here.
     std::vector<std::string> friends_;
-    // Which peer (product user id) each friend came in on. A disconnect names only the product user
-    // id -- the epic id is gone from the router by then -- so this is how we find the friend to drop.
+    // A disconnect names only the product user id, and this finds the friend to drop.
     std::map<std::string, std::string> friend_by_peer_;
     std::vector<friends_update> pending_updates_;
     bool registered_;

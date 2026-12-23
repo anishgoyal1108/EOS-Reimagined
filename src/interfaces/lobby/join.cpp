@@ -17,8 +17,7 @@ namespace {
 
 constexpr std::chrono::milliseconds join_timeout(5000);
 constexpr std::chrono::milliseconds join_ack_timeout(6000);
-// The authority starts its lease when it admits the member, while the client cannot start ACK
-// retries until a response arrives (up to join_timeout later). Leave a scheduling margin as well.
+// Longer than join_timeout, because the host's lease starts before the client can confirm.
 constexpr std::chrono::milliseconds provisional_join_timeout(12000);
 const u64 max_request_replay_window = 256;
 
@@ -39,8 +38,7 @@ bool valid_join_result(i32 value) {
 namespace {
 
 EOS_EResult preferred_probe_error(EOS_EResult current, EOS_EResult candidate) {
-    // Make the final error independent of response arrival order. Policy/capacity errors are more
-    // useful than NotFound; every other reply leaves the error as it is.
+    // One order for all, so the result does not depend on which peer answered first.
     const EOS_EResult order[] = {
         EOS_EResult::EOS_Lobby_TooManyPlayers,
         EOS_EResult::EOS_Lobby_NotAllowed,
@@ -57,9 +55,7 @@ EOS_EResult preferred_probe_error(EOS_EResult current, EOS_EResult candidate) {
     return current;
 }
 
-// JoinLobby v2 ended at bPresenceEnabled; v3 added LocalRTCOptions. JoinLobbyById was introduced
-// with its RTC override already present in v1. These cutoffs are also memory-safety boundaries:
-// callers using an older outer layout do not own the pointer-sized field.
+// The versions that added the field; an older caller's struct ends before it.
 const i32 joinlobby_with_local_rtc_options = 3;
 const i32 joinlobbybyid_with_local_rtc_options = 1;
 
@@ -165,9 +161,7 @@ void sdk_lobby::send_pending_join_cleanup(pending_join& pending) {
     const std::chrono::steady_clock::time_point now =
         std::chrono::steady_clock::now();
     if (connected_peers_.count(pending.cleanup_target_authority) == 0) {
-        // A lifecycle disconnect means there is no authenticated route. Preparing the Leave does
-        // not make it an in-flight removal hazard; a separately proven admission may still recover
-        // immediately if this authority reconnects before any Leave enters its transport.
+        // Without a route nothing was sent, so nothing can remove the seat behind our back.
         pending.next_retry = now + retry_interval;
         return;
     }
@@ -201,11 +195,7 @@ void sdk_lobby::complete_join_cleanup(frame_result& result, bool membership_abse
             lobbies_.erase(pending->second.request.lobby_id);
             quarantined_join_cleanups_.erase(pending->second.request.lobby_id);
         } else {
-            // There is no portable predecessor proof after a completely lost handoff. Quarantine
-            // the exact membership instead of either retaining the game callback forever or
-            // erasing a seat that a successor may still host. The record remains same-ID blocking
-            // and game-invisible; bounded low-rate retries continue so a transient partition can
-            // still converge without retaining another game callback.
+            // A successor may still hold the seat, so the record stays hidden and is retried at a low rate.
             entry->local_state = lobby::quarantined;
             pending->second.next_retry =
                 std::chrono::steady_clock::now() + quarantine_retry_interval;
@@ -236,10 +226,7 @@ void sdk_lobby::complete_hidden_join_terminal(const std::string& lobby_id,
         pending->second.cleaning_after_ack_timeout = false;
         common_completion_prefix* prefix =
             pending->first->get_callback<common_completion_prefix>();
-        // A terminal that overtakes the hidden admission is an ordinary pre-commit NotFound.
-        // Once ACK uncertainty has already crossed into cleanup, however, preserve the bounded
-        // TimedOut verdict: the terminal is authenticated removal proof, not a retroactive change
-        // to the operation phase the caller already waited through.
+        // NotFound before the cleanup began; after that it stays the TimedOut the caller waited for.
         prefix->result_code = cleanup_started
                                   ? EOS_EResult::EOS_TimedOut
                                   : EOS_EResult::EOS_NotFound;
@@ -261,9 +248,7 @@ bool sdk_lobby::complete_hidden_join_if_proven(frame_result& result,
     }
     if (pending.cleaning_after_ack_timeout &&
         pending.cleanup_contacted_authorities.count(entry.infos.owner_id) != 0) {
-        // This current authority may still accept an in-flight cleanup Leave for the exact member.
-        // Wait for its authenticated response or for a signed owner transition away from it rather
-        // than publishing Success for a seat that can disappear immediately afterward.
+        // Our Leave may still take this seat, so success waits for the answer or for a new owner.
         return false;
     }
 
@@ -310,9 +295,7 @@ void sdk_lobby::reconsider_hidden_join_after_authority_available(lobby& entry) {
             pending.local_membership_epoch != entry.local_membership_epoch) {
             continue;
         }
-        // A validated owner transition containing this exact hidden membership proves that the
-        // original authority committed its provisional seat. Keep that fact sticky across later
-        // owner cycles, just like the request-bound ACK echo.
+        // A handover with us in it proves that the old host had confirmed the seat.
         if (entry.infos.owner_id != pending.target_authority) {
             pending.admission_confirmed = true;
         }
@@ -354,24 +337,19 @@ void sdk_lobby::complete_pending_join(frame_result& result, EOS_EResult code,
             authoritative->revision == entry->infos.revision &&
             !same_wire_lobby_snapshot(entry->infos,
                                       public_search_summary(*authoritative))) {
-            // JoinLobby is bound to an authenticated details/search summary. Same-revision changes
-            // to any summary-visible field (especially OwnerUserId) are equivocation, not a later
-            // admission; accepting one could skip the original authority's request-bound ACK.
+            // Other content at the revision we joined by is a contradiction, not a later state.
             return;
         }
         if (!accept_direct_authority_snapshot_ordering(*entry, *authoritative, authority)) {
             return;
         }
-        // Install the authenticated snapshot into a hidden pre-commit state. No synchronous Lobby
-        // API or notification may expose it until the request-bound ACK echo or a signed handoff
-        // proves that the authority committed this exact membership.
+        // Hidden from the game until the host has confirmed the seat.
         entry->infos = *authoritative;
         entry->local_state = lobby::admitting;
         if (authoritative->owner_id != authority) {
             mark_hidden_join_admission_confirmed(*entry);
         }
-        // Every successfully installed hidden admission publishes exactly one LobbyUpdate after
-        // its eventual Join callback, including recovery through overflow, handoff, or reconnect.
+        // One LobbyUpdate follows the join callback, however the join came through.
         pending->second.notify_join_lobby_update = true;
         lobby_destroy terminal;
         const bool terminated = drain_deferred_authority_records(*entry, terminal);
@@ -387,20 +365,13 @@ void sdk_lobby::complete_pending_join(frame_result& result, EOS_EResult code,
             return;
         }
         if (!authority_available(*entry)) {
-            // A retained handoff may select an owner whose disconnect was already delivered. Do
-            // not publish an authority-less membership that can never receive a later disconnect;
-            // keep the exact admission hidden and enter the proof-seeking cleanup path.
+            // The new owner may be gone already and never disconnect again, so this goes to the cleanup.
             if (prepare_join_cleanup(pending->second)) {
                 send_pending_join_cleanup(pending->second);
             }
             return;
         }
-        // The host keeps this seat provisional until it learns that this exact request-bound
-        // success was installed. Keep the game callback pending until the host echoes the ACK, so
-        // EOS_Success means both endpoints agree that the seat is committed.
-        // Every hidden admission suppresses snapshot notifications until its game Join callback.
-        // Publish one update afterward even when a newer retained authority snapshot overtook the
-        // base response; otherwise that newer state would become visible with no notification.
+        // The seat is provisional until the host echoes our ACK, so success means that both sides agree.
         if (entry->infos.owner_id == authority) {
             pending_join_ack acknowledgement;
             acknowledgement.ack.request_id = pending->second.request.request_id;
@@ -423,9 +394,7 @@ void sdk_lobby::complete_pending_join(frame_result& result, EOS_EResult code,
                (entry->local_state == lobby::joining ||
                 (entry->local_state == lobby::admitting &&
                  entry->infos.incarnation == pending->second.request.incarnation))) {
-        // JoinLobbyById learns the real incarnation only after its probe. The hidden joining
-        // placeholder still carries its initial value, so an authenticated post-probe failure must
-        // retire it by operation epoch rather than by that deliberately provisional incarnation.
+        // By operation, because the placeholder never learned the real incarnation.
         lobbies_.erase(pending->second.request.lobby_id);
     }
     common_completion_prefix* prefix = result.get_callback<common_completion_prefix>();
@@ -621,9 +590,7 @@ void sdk_lobby::reap_provisional_joins(std::chrono::steady_clock::time_point now
         broadcast_lobby(*entry);
         fire_member_status(callbacks_, this, admission.lobby_id, peer,
                            EOS_ELobbyMemberStatus::EOS_LMS_DISCONNECTED);
-        // RoR2 subscribes to LobbyUpdateReceived, but not the more specific member-status
-        // notification. Mirror authoritative roster mutations through the generic update
-        // channel so its retained local details handle is refreshed on a later Tick.
+        // Risk of Rain 2 listens to this one only and reads the roster again when it fires.
         fire_lobby_update(callbacks_, this, admission.lobby_id);
     }
 }
@@ -785,16 +752,12 @@ bool sdk_lobby::on_lobby_join_request(const net_envelope& message) {
                 if (current == 0 || current->local_state != lobby::hosting ||
                     current->infos.incarnation != request.incarnation ||
                     find_member(current->infos, message.source_id) == 0) {
-                    // A kick, teardown, or same-id recreation supersedes the old admission.
-                    // Graceful ownership transfer is blocked while an admission is
-                    // provisional, so a former host never needs to relay a lost success.
+                    // The admission is gone; a kick, a teardown or a new lobby of this id came after it.
                     answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
                     answer.has_infos = false;
                     answer.infos = lobby_infos();
                 } else if (current->infos.revision > answer.infos.revision) {
-                    // Preserve the cached admission verdict but carry the newest snapshot in
-                    // the response itself. A separate correction could otherwise arrive first
-                    // and be discarded while the receiver is still in its joining state.
+                    // In the answer itself: a correction sent apart could come too early and be dropped.
                     answer.infos = public_network_snapshot(current->infos);
                 }
             }
@@ -807,9 +770,7 @@ bool sdk_lobby::on_lobby_join_request(const net_envelope& message) {
         return true;
     }
 
-    // Exact retries are answered from the cache above. Accepted operation IDs remain in a
-    // bounded connection-scoped replay window, so an evicted Join/Leave/update cannot execute
-    // again. Unseen IDs may arrive modestly out of order across operations and lobbies.
+    // Exact retries were answered above, so an old id here is one whose answer has gone.
     if (request_id_stale(message.source_id, request.request_id)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
         byte_writer replay_writer;
@@ -833,9 +794,7 @@ bool sdk_lobby::on_lobby_join_request(const net_envelope& message) {
                (!entry->infos.allow_join_by_id ||
                 entry->infos.permission_level != static_cast<i32>(
                     EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED))) {
-        // JoinLobbyById probes currently fan out across authenticated peers. Until an invite or
-        // presence proof binds the request to its intended authority, restricted admission must
-        // fail closed even when the host opted into the public by-id API.
+        // Nothing shows yet that this request was meant for this host, so a restricted lobby refuses it.
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed);
     } else if (find_member(entry->infos, message.source_id) != 0) {
         bool admission_pending = false;
@@ -849,8 +808,7 @@ bool sdk_lobby::on_lobby_join_request(const net_envelope& message) {
                 break;
             }
         }
-        // An exact retry was answered from its cache above. A different request cannot claim
-        // an unconfirmed seat because its ACK would not prove delivery of the first verdict.
+        // Another request cannot take the seat, because its ACK would not confirm the first answer.
         if (admission_pending) {
             answer.reason = static_cast<i32>(EOS_EResult::EOS_AlreadyPending);
         } else {
@@ -1017,8 +975,7 @@ bool sdk_lobby::on_lobby_join_ack(const net_envelope& message) {
             accepted = true;
         }
     } else {
-        // ACKs are retried until an echo is received. Once the provisional record is gone, an
-        // exact cached success plus the still-present member makes duplicate ACKs idempotent.
+        // The ACK is repeated until it is echoed, so it may come again after the seat was confirmed.
         std::map<join_cache_key, join_cache_entry>::const_iterator cached =
             join_response_cache_.find(key);
         lobby* entry = find_lobby(acknowledgement.lobby_id);
@@ -1076,11 +1033,7 @@ bool sdk_lobby::on_lobby_join_ack_response(const net_envelope& message) {
                                    acknowledgement.incarnation);
             if (!complete_hidden_join_if_proven(*join->first, join->second,
                                                 *entry)) {
-                // An ACK echo confirms that the original host committed the seat, but it does
-                // not choose between conflicting signed state at the same or a later revision.
-                // Keep the admission hidden and seek explicit removal/convergence proof.
-                // Retain the confirmed-ACK fact until a dominating direct record arrives or
-                // the ordinary ACK deadline moves this admission into cleanup.
+                // The echo confirms the seat but settles no contradiction, so the join stays hidden.
                 if (join->second.cleaning_after_ack_timeout &&
                     authority_available(*entry)) {
                     send_pending_join_cleanup(join->second);

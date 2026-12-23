@@ -16,24 +16,7 @@ class sdk_settings;
 class callback_manager;
 class ui_event_store;
 
-// The UI interface: Epic's social overlay.
-//
-// The overlay is two things -- a renderer drawn over the game, and the place a player clicks "join".
-// We supply neither, and we are honest about it: nothing is ever shown, so GetFriendsVisible is
-// always false and we never take exclusive input. A game that opens the overlay and then waits for
-// it to close would otherwise wait for something that is never going to happen.
-//
-// What we do supply is the *surface*. A game resolves every EOS_UI_* symbol it imports when the
-// library loads, and one it cannot find kills the process before a line of the SDK runs -- so an
-// export we do not have is not a missing feature, it is a game that never starts. The settings a
-// game writes here (toggle key, notification corner, paused state) are read back exactly as written,
-// because a game that sets one and cannot read it back has reason to think the SDK is broken.
-//
-// The join click is the part that actually matters for multiplayer, and it is not tied to a
-// renderer: the plan is an external companion that sends the click over a local channel and lets the
-// SDK fire the ordinary notification on the game's own tick. Until that lands, the three accepted
-// notifications register and never fire, and AcknowledgeEventId knows no events.
-// Spec: EOSSDK_UI (wiki/developers/internals/integratedplatform-ui-overlay.qmd), wiki/developers/internals/companion-client.qmd
+// There is no overlay: nothing is shown and settings are only read back. Joins come from the companion.
 class sdk_ui : public i_run_callback {
 public:
     sdk_ui(sdk_settings& settings, callback_manager& callbacks, ui_event_store& ui_events);
@@ -45,15 +28,11 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // These two are handle-free -- the game may ask them before it has a platform -- so they are
-    // static, exactly as their exports are.
-    //
-    // A toggle key is one key from a small set with at least one modifier; the header names both
-    // sets. A button combination is any subset of the sixteen gamepad-button flags.
+    // Static, because the game may ask before it has a platform.
     static bool key_combination_valid(EOS_UI_EKeyCombination combination);
     static bool button_combination_valid(EOS_UI_EInputStateButtonFlags combination);
 
-    // --- Flat API surface (called by the trampolines in flat/eos_ui_flat.cpp) ---
+    // Flat API surface
 
     void show_friends(const EOS_UI_ShowFriendsOptions* options, void* client_data,
                       EOS_UI_OnShowFriendsCallback delegate);
@@ -104,8 +83,7 @@ public:
     void free_callback(frame_result& result) override;
 
 private:
-    // Queue an async completion that carries a result code and up to two account ids, which is the
-    // shape every one of this interface's callbacks has.
+    // A result code and up to two account ids.
     void deliver(callback_type_id type, std::size_t info_size, completion_delegate delegate,
                  void* client_data, EOS_EResult result_code, EOS_EpicAccountId local_user,
                  EOS_EpicAccountId target_user);
@@ -122,10 +100,7 @@ private:
     bool social_overlay_paused_;
     bool registered_;
 
-    // Notifications registered but not yet handed their promised initial call. The header says a new
-    // handler is called on the next tick with the current state; we owe that call to the notification
-    // itself, not as an independent completion -- so if the game removes the notification before the
-    // tick, the owed call is cancelled with it rather than firing through freed client data.
+    // The first call promised by the header; it goes away with the notification.
     std::vector<EOS_NotificationId> pending_initial_delivery_;
 };
 

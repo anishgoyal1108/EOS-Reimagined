@@ -30,8 +30,7 @@ const std::size_t max_value_length = EOS_PRESENCE_DATA_MAX_VALUE_LENGTH;
 const std::size_t max_rich_text_length = EOS_PRESENCE_RICH_TEXT_MAX_VALUE_LENGTH;
 const std::size_t max_join_info_length = EOS_PRESENCEMODIFICATION_JOININFO_MAX_LENGTH;
 
-// The struct CopyPresence hands out, and the strings it points at. It is freed through the free
-// function below, so it outlives any one platform and lives here.
+// Freed through the function below, so it outlives its platform.
 struct presence_info_holder {
     EOS_Presence_Info info;
     std::string product_id;
@@ -52,9 +51,7 @@ std::string text_or_empty(const char* value) {
     return (value != 0) ? value : std::string();
 }
 
-// Reject a presence a well-behaved peer could never have sent: fields past the ABI caps, a status
-// outside the enum, or more data records than allowed. The same emulator enforces all of these
-// before it broadcasts, so a violation means the message is malformed or hostile.
+// Our side checks the same limits before it sends, so a message past them is malformed or hostile.
 bool presence_within_caps(const presence_info& info) {
     if (info.status < static_cast<i32>(EOS_Presence_EStatus::EOS_PS_Offline) ||
         info.status > static_cast<i32>(EOS_Presence_EStatus::EOS_PS_DoNotDisturb)) {
@@ -92,8 +89,7 @@ bool presence_equal(const presence_info& a, const presence_info& b) {
     return true;
 }
 
-// Copy our internal presence into the EOS_Presence_Info the game frees. Every string it points at
-// is owned by the holder so it lives exactly as long as the struct does.
+// The holder owns every string that the struct points at.
 EOS_Presence_Info* build_presence_info(const presence_info& from) {
     std::unique_ptr<presence_info_holder> holder(new presence_info_holder());
     holder->product_id = from.product_id;
@@ -109,8 +105,7 @@ EOS_Presence_Info* build_presence_info(const presence_info& from) {
         holder->keys.push_back(from.records[i].key);
         holder->values.push_back(from.records[i].value);
     }
-    // Fill the record array only after the string vectors have stopped growing, so the pointers
-    // into them cannot dangle.
+    // Last, when the vectors no longer grow and the pointers stay valid.
     holder->records.resize(from.records.size());
     for (std::size_t i = 0; i < from.records.size(); i++) {
         holder->records[i].ApiVersion = EOS_PRESENCE_DATARECORD_API_LATEST;
@@ -188,8 +183,7 @@ void sdk_presence::emu_deinit() {
     registered_ = false;
 }
 
-// Our own presence starts as "online", playing this product. A game overrides the rest with
-// SetPresence; until then this is what a peer that asks about us gets.
+// What a peer sees until the game calls SetPresence.
 void sdk_presence::seed_myself() {
     const std::string& me = settings_.epic_account_id();
     if (me.empty()) {
@@ -240,10 +234,7 @@ void sdk_presence::query_presence(const EOS_Presence_QueryPresenceOptions* optio
         return;
     }
 
-    // A query about someone whose presence we already hold settles at once -- ourselves always, and
-    // any peer we have heard from. The header says a query need not be made once HasPresence is
-    // true, so answering from cache is what keeps the two from disagreeing (a cached-but-departed
-    // friend would otherwise time out to NotFound while HasPresence still says yes).
+    // From memory, so the query agrees with HasPresence even after the friend has left.
     if (find_presence(target) != 0) {
         deliver_query(client_data, delegate, local, target, EOS_EResult::EOS_Success);
         return;
@@ -271,8 +262,7 @@ void sdk_presence::query_presence(const EOS_Presence_QueryPresenceOptions* optio
         return;
     }
 
-    // Do not put a request on the wire unless its completion is retained. Drop-newest callback
-    // backpressure releases the pending entry synchronously and terminates the whole query above.
+    // Sent only once the completion is accepted.
     presence_request request;
     request.target_epic_id = target;
     byte_writer writer;
@@ -383,10 +373,7 @@ void sdk_presence::set_presence(const EOS_Presence_SetPresenceOptions* options, 
         } else {
             const presence_info* self = find_presence(local);
             if (self != 0) {
-                // Merge the staged changes into a copy first. The records have to stay within the
-                // ABI cap as a whole, not just per SetData call -- a presence with more than
-                // EOS_PRESENCE_DATA_MAX_KEYS records is one no peer can decode, so it would silently
-                // vanish from the mesh. If the merge would overflow, nothing is changed.
+                // Merged first: the limit holds for the whole, or no peer would take the presence.
                 std::vector<presence_data_record> records = self->records;
                 for (std::size_t i = 0; i < staged->data_deleted.size(); i++) {
                     for (std::size_t r = 0; r < records.size();) {
@@ -467,9 +454,7 @@ EOS_EResult sdk_presence::get_join_info(const EOS_Presence_GetJoinInfoOptions* o
     if (found == 0 || found->join_info.empty()) {
         return EOS_EResult::EOS_NotFound;
     }
-    // The header is explicit here: a buffer too small to hold the string (with its terminator) is
-    // LimitExceeded, and the required length is written back. This is the opposite of P2P's
-    // truncate-and-succeed, so we honour it exactly.
+    // The header asks for LimitExceeded and the needed length here, unlike P2P, which cuts.
     const i32 needed = static_cast<i32>(found->join_info.size()) + 1;
     if (*inout_buffer_length < needed) {
         *inout_buffer_length = needed;
@@ -583,7 +568,7 @@ void sdk_presence::answer_request(const std::string& search_id, const std::strin
     });
 }
 
-// --- PresenceModification sub-handle ---
+// PresenceModification sub-handle
 
 EOS_EResult sdk_presence::modification_set_status(
     void* handle, const EOS_PresenceModification_SetStatusOptions* options) {
@@ -636,8 +621,7 @@ EOS_EResult sdk_presence::modification_set_data(
             return EOS_EResult::EOS_LimitExceeded;
         }
     }
-    // Only touch the staged records once every input has passed, so a bad record late in the list
-    // does not leave a half-applied change behind.
+    // Every record is checked before the first one is staged.
     for (i32 i = 0; i < options->RecordsCount; i++) {
         presence_data_record staged;
         staged.key = options->Records[i].Key;
@@ -687,8 +671,7 @@ EOS_EResult sdk_presence::modification_set_join_info(
     return EOS_EResult::EOS_Success;
 }
 
-// The template setters drive Epic's server-rendered rich presence, which has no local equivalent
-// here. We accept a well-formed call so a game that uses them still runs; there is nothing to store.
+// For Epic's server-rendered presence: a well-formed call succeeds, and nothing is kept.
 EOS_EResult sdk_presence::modification_set_template_id(
     void* handle, const EOS_PresenceModification_SetTemplateIdOptions* options) {
     const modification_object* object = modifications_.find(handle);
@@ -715,7 +698,7 @@ void sdk_presence::modification_release(void* handle) {
     modifications_.release(handle);
 }
 
-// --- network ---
+// network
 
 void sdk_presence::broadcast_my_presence(const std::string& to_peer) {
     const presence_info* self = find_presence(settings_.epic_account_id());
@@ -746,8 +729,7 @@ void sdk_presence::fire_presence_changed(const std::string& changed_epic_id) {
     EOS_EpicAccountId local = id_registry::instance().get_epic_account_id(settings_.epic_account_id());
     EOS_EpicAccountId changed = id_registry::instance().get_epic_account_id(changed_epic_id);
 
-    // Clone the registration so removal can wait for an already leased event without exposing
-    // the persistent payload or firing while the manager lock is held.
+    // Copies, so a removal can wait for an event that is already running.
     std::vector<EOS_NotificationId> ids = callbacks_.notification_ids(this, cb_presence_changed);
     for (std::size_t n = 0; n < ids.size(); n++) {
         std::unique_ptr<frame_result> note = callbacks_.clone_notification(this, ids[n]);
@@ -767,9 +749,7 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
         return true;
     }
 
-    // A peer we just met has never heard our presence; tell it, so its first query resolves. It also
-    // arrives carrying the epic account id its key derives, which is the only account it may ever
-    // speak for -- we take it from the router, which recomputed it from the key the handshake proved.
+    // A new peer has not heard our presence yet. Its account id comes from the router, not from the peer.
     if (message.type_tag == static_cast<u16>(message_type::peer_connected)) {
         if (!message.payload.empty()) {
             peer_epic_[message.source_id] =
@@ -781,9 +761,7 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
         return true;
     }
 
-    // A peer that leaves takes its presence and its account bindings with it, so the accounts it
-    // spoke for are free for whoever holds them next, and a game no longer sees a friend who is
-    // gone as present.
+    // Its accounts are free again, and the game no longer sees the friend as present.
     if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
         peer_epic_.erase(message.source_id);
         std::map<std::string, std::string>::iterator owner = epic_owner_.begin();
@@ -826,18 +804,11 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
         if (incoming.epic_id.empty() || incoming.epic_id == settings_.epic_account_id()) {
             return true;
         }
-        // Reject a malformed message before it can leave any trace. Validating first is what keeps
-        // a bad announcement from claiming an account (below) and locking out the real owner.
+        // Checked before anything is kept of it.
         if (!presence_within_caps(incoming)) {
             return true;
         }
-        // A peer speaks only for its own account, and which account that is is not up to it: the
-        // epic id is derived from the key its handshake proved, exactly as its product user id is.
-        // An announcement naming any other account is simply not from that account's owner.
-        //
-        // This used to be first-writer-wins -- whoever claimed an epic id first kept it -- which was
-        // the best that could be done while identity on the mesh was self-asserted. It no longer is,
-        // so there is nothing left to take on trust and no race to win.
+        // A peer speaks only for the account that its key derives.
         std::map<std::string, std::string>::const_iterator proved =
             peer_epic_.find(message.source_id);
         if (proved == peer_epic_.end() || incoming.epic_id != proved->second) {
@@ -845,8 +816,7 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
         }
         epic_owner_[incoming.epic_id] = message.source_id;
 
-        // Only a real change is worth telling the game about; identical re-broadcasts (a peer
-        // answering a request, or re-announcing on connect) do not fire the notification.
+        // A repeated broadcast is no change.
         const presence_info* existing = find_presence(incoming.epic_id);
         const bool changed = (existing == 0) || !presence_equal(*existing, incoming);
         presences_[incoming.epic_id] = incoming;
@@ -871,7 +841,7 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
     return false;
 }
 
-// --- i_run_callback ---
+// i_run_callback
 
 bool sdk_presence::cb_run_frame() {
     requests_.run_frame([this](EOS_ProductUserId, EOS_UI_EventId ui_event) {
@@ -912,7 +882,7 @@ std::size_t sdk_presence::pending_query_count() const {
     return pending_queries_.size();
 }
 
-// --- the struct the game frees ---
+// the struct the game frees
 
 void release_presence_info(EOS_Presence_Info* info) {
     if (info == 0) {

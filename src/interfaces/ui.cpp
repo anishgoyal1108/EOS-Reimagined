@@ -25,9 +25,7 @@ const callback_type_id cb_keyboard_requested = 8;
 const i32 default_toggle_key = static_cast<i32>(EOS_UI_EKeyCombination::EOS_UIK_Shift) |
                                static_cast<i32>(EOS_UI_EKeyCombination::EOS_UIK_F3);
 
-// Every completion this interface delivers begins with these two fields, and three of them add the
-// same pair of account ids after. Writing them through one view keeps the five callbacks from
-// becoming five near-identical functions.
+// Every completion here begins with the first two fields, and three add the account ids.
 struct show_completion {
     EOS_EResult result_code;
     void* client_data;
@@ -35,10 +33,7 @@ struct show_completion {
     EOS_EpicAccountId target_user_id;
 };
 
-// The header exposes more input-state buttons than it will accept as an overlay toggle. A toggle is
-// built from the triggers, the special buttons, and the thumbsticks, and may additionally include a
-// shoulder -- so a shoulder on its own is not a chord, and the D-pad and face buttons, which are
-// perfectly good input-state flags, are not toggles at all.
+// By the header a toggle has triggers, special buttons or sticks; a shoulder button may only join them.
 const i32 toggle_core_buttons =
     static_cast<i32>(EOS_UI_EInputStateButtonFlags::EOS_UISBF_LeftTrigger) |
     static_cast<i32>(EOS_UI_EInputStateButtonFlags::EOS_UISBF_RightTrigger) |
@@ -136,8 +131,7 @@ void sdk_ui::deliver(callback_type_id type, std::size_t info_size, completion_de
     info->result_code = result_code;
     info->client_data = client_data;
     info->local_user_id = local_user;
-    // The two-id callbacks all place the target immediately after the local user; the two that carry
-    // only a local user never read past it, so writing it is safe only when the struct has room.
+    // Only when the struct has room for the second id.
     if (info_size >= sizeof(show_completion)) {
         info->target_user_id = target_user;
     }
@@ -145,8 +139,7 @@ void sdk_ui::deliver(callback_type_id type, std::size_t info_size, completion_de
     callbacks_.add_callback(this, std::move(result));
 }
 
-// Nothing is ever shown, so there is nothing to fail: the request is accepted, and the game hears
-// back on the next tick exactly as it would from Epic.
+// Nothing is shown and nothing can fail, so the game hears success on the next tick.
 void sdk_ui::show_friends(const EOS_UI_ShowFriendsOptions* options, void* client_data,
                           EOS_UI_OnShowFriendsCallback delegate) {
     if (delegate == 0) {
@@ -173,8 +166,7 @@ void sdk_ui::hide_friends(const EOS_UI_HideFriendsOptions* options, void* client
             valid ? options->LocalUserId : 0, 0);
 }
 
-// There is no overlay, so it is never on screen. Saying otherwise would be worse than useless: a
-// game that opens the overlay and then waits for the player to close it would wait forever.
+// Never: a game that waits for the player to close the overlay would wait forever.
 EOS_Bool sdk_ui::friends_visible(const EOS_UI_GetFriendsVisibleOptions* options) const {
     (void)options;
     return EOS_FALSE;
@@ -187,11 +179,7 @@ EOS_Bool sdk_ui::friends_exclusive_input(
     return EOS_FALSE;
 }
 
-// Unlike ShowFriends, these three describe a flow the *player* completes -- a block confirmation, a
-// report form, a profile page -- and the callback fires when they leave it. Reporting Success would
-// tell the game the player finished something they were never shown. The labeled reference answers
-// all three with EOS_NotConfigured (result code 0xe) while answering ShowFriends with Success, which
-// is the honest split: the overlay is not set up to run these, and the game can fall back.
+// The player would have to finish these, and never sees them; EOS_NotConfigured lets the game fall back.
 void sdk_ui::show_block_player(const EOS_UI_ShowBlockPlayerOptions* options, void* client_data,
                                EOS_UI_OnShowBlockPlayerCallback delegate) {
     if (delegate == 0) {
@@ -234,9 +222,7 @@ void sdk_ui::show_native_profile(const EOS_UI_ShowNativeProfileOptions* options,
             valid ? options->LocalUserId : 0, valid ? options->TargetUserId : 0);
 }
 
-// The settings below are never acted on -- there is nothing to toggle and nothing to draw -- but a
-// game writes them and reads them back, and one that cannot read back what it just wrote has every
-// reason to conclude the SDK is broken.
+// Kept only to be read back.
 
 EOS_EResult sdk_ui::set_toggle_friends_key(const EOS_UI_SetToggleFriendsKeyOptions* options) {
     if (options == 0) {
@@ -313,10 +299,7 @@ EOS_EResult sdk_ui::set_display_preference(const EOS_UI_SetDisplayPreferenceOpti
     return EOS_EResult::EOS_Success;
 }
 
-// A UI event is minted when a player accepts a join through the local control broker. The game
-// resolves it with Copy*ByUiEventId, attempts the join, and reports the outcome here. Acknowledging
-// consumes the event -- an id we never issued, or a second acknowledge of one already consumed, finds
-// nothing and is EOS_NotFound. See wiki/developers/internals/companion-client.qmd.
+// Used up by the first call, so a second one or an unknown id is EOS_NotFound.
 EOS_EResult sdk_ui::acknowledge_event_id(const EOS_UI_AcknowledgeEventIdOptions* options) {
     if (options == 0 || !version_ok(options->ApiVersion, EOS_UI_ACKNOWLEDGEEVENTID_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
@@ -326,14 +309,7 @@ EOS_EResult sdk_ui::acknowledge_event_id(const EOS_UI_AcknowledgeEventIdOptions*
                : EOS_EResult::EOS_NotFound;
 }
 
-// These two are console integration points: the game routes its gamepad input and its frame through
-// the SDK so an overlay can react to one and draw over the other. The header is explicit that both
-// have "an empty implementation (i.e. returns EOS_NotImplemented) on all non-console platforms", and
-// we are always one of those.
-//
-// Success would be a worse answer than it looks. It says the input and the frame were consumed, and
-// a game reads that to mean the overlay is handling them -- which is exactly the branch it should
-// not take when there is no overlay. NotImplemented is what sends it down its own path.
+// The header asks for EOS_NotImplemented everywhere but on consoles; success would mean we drew something.
 EOS_EResult sdk_ui::report_input_state(const EOS_UI_ReportInputStateOptions* options) {
     if (options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
@@ -379,14 +355,7 @@ EOS_EResult sdk_ui::configure_on_screen_keyboard(
     return EOS_EResult::EOS_Success;
 }
 
-// The overlay never shows, hides, or reports memory, so after registration these never fire again.
-// But the header promises something separate and unconditional: "Newly registered handlers will
-// always be called the next tick with the current state." That is how a game learns the initial
-// state without polling for it, and a game that waits for it would otherwise wait forever. So the
-// registration persists *and* one copy of the current state is queued for the next tick.
-//
-// The join-accepted notifications, which are the ones that actually gate multiplayer, live on
-// Presence, Lobby and Sessions and are the companion's job.
+// The header promises every new handler one call on the next tick; after that these never fire.
 
 EOS_NotificationId sdk_ui::add_notify_display_settings_updated(
     const EOS_UI_AddNotifyDisplaySettingsUpdatedOptions* options, void* client_data,
@@ -456,8 +425,7 @@ bool sdk_ui::cb_run_frame() {
     if (pending_initial_delivery_.empty()) {
         return false;
     }
-    // Deliver each promised initial call through an independently owned event. A notification
-    // removed before this frame or while another delegate runs is discarded without firing.
+    // Events of their own, so a handler removed before its turn is not called.
     std::vector<EOS_NotificationId> pending;
     pending.swap(pending_initial_delivery_);
     for (std::size_t i = 0; i < pending.size(); i++) {
@@ -474,8 +442,6 @@ bool sdk_ui::run_callbacks(frame_result&) {
     return false;
 }
 
-// Nothing this interface hands a game is heap-allocated behind the callback info, so there is
-// nothing to give back.
 void sdk_ui::free_callback(frame_result&) {
 }
 

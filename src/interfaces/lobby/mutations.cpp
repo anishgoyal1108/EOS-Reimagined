@@ -118,9 +118,7 @@ void sdk_lobby::prune_private_member_watermarks() {
 
 void sdk_lobby::commit_private_member_update(lobby& entry, const pending_mutation& update,
                                              const frame_result& completing) {
-    // Private effects become visible only after a valid response from the authority that
-    // received this exact request. A later successful request for the same key dominates
-    // an older response that happens to arrive afterward.
+    // A later successful request for the same key wins over an older answer that comes after it.
     for (std::size_t i = 0;
          i < update.private_member_deleted.size(); ++i) {
         const std::string& key = update.private_member_deleted[i];
@@ -144,9 +142,7 @@ void sdk_lobby::commit_private_member_update(lobby& entry, const pending_mutatio
                 update.request_id;
         }
     }
-    // A watermark is needed only while an older response for the same key can still arrive.
-    // Retire it as soon as those bounded pending operations are gone; cycling unique PRIVATE
-    // keys must not leave a permanent tombstone per historical key.
+    // Needed only while an older answer for the key may still come.
     std::set<std::string> touched_keys;
     touched_keys.insert(update.private_member_deleted.begin(),
                         update.private_member_deleted.end());
@@ -177,9 +173,7 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
     }
     lobby* entry = find_lobby(pending->second.lobby_id);
     if (entry == 0 || entry->local_membership_epoch != pending->second.local_membership_epoch) {
-        // The authenticated response belongs to a membership that has already left or been
-        // replaced under the same LobbyId. Complete that old call without applying its snapshot or
-        // PRIVATE deltas to the new membership.
+        // The membership has gone or is a new one, so only the call ends and nothing is applied.
         common_completion_prefix* prefix = result.get_callback<common_completion_prefix>();
         prefix->result_code = code;
         result.set_done(true);
@@ -195,17 +189,14 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
                 find_member_const(authoritative->members, settings_.product_user_id()) == 0) {
                 return;
             }
-            // A retry may recover the cached acceptance after a newer authenticated broadcast has
-            // already arrived. That older response still completes the call, but never rolls the
-            // installed state back.
+            // A newer broadcast may be here already; the call ends, but the state never goes back.
             if (entry->infos.owner_id == authority) {
                 if (authoritative->revision >= entry->infos.revision &&
                     !install_authoritative_snapshot(*entry, *authoritative, authority, true)) {
                     return;
                 }
             } else if (authoritative->revision > entry->infos.revision) {
-                // A response from the former authority may finish after a newer signed handoff.
-                // It may complete its exact request, but it cannot outrank that authority chain.
+                // The answer of a former owner ends its own request and changes nothing else.
                 return;
             }
             commit_private_member_update(*entry, pending->second, result);
@@ -230,9 +221,7 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
                authoritative->incarnation == entry->infos.incarnation &&
                authoritative->owner_id == authority &&
                accept_authoritative_absence_snapshot(*entry, *authoritative, authority)) {
-        // A later Leave after a completely lost successful response receives the current signed
-        // roster. Absence from that exact incarnation is authoritative revocation, so retire the
-        // local ghost even though EOS reports that the member was already gone.
+        // A current roster without us means that we are out, although the first answer was lost.
         erase_pending_join_ack(pending->second.lobby_id,
                                entry->local_membership_epoch,
                                entry->infos.incarnation);
@@ -241,8 +230,7 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
     } else if (authoritative != 0 &&
                (entry->local_state == lobby::joined ||
                 entry->local_state == lobby::quarantined)) {
-        // A stale Leave is rejected with the current authoritative member revision. Install that
-        // correction so a later Leave does not repeat the same stale request forever.
+        // Take over the host's revision, or the next Leave would be stale again.
         install_authoritative_snapshot(*entry, *authoritative, authority, true);
     }
     common_completion_prefix* prefix = result.get_callback<common_completion_prefix>();
@@ -360,18 +348,14 @@ bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
         if (entry->infos.owner_id != settings_.product_user_id() &&
             find_member_const(entry->infos.members, message.source_id) != 0) {
-            // PromoteMember leaves the predecessor's exact signed handoff record locally.
-            // Echo it on a cleanup retry so a client that lost the one-shot broadcast can
-            // validate the authority transition and either commit or retarget safely.
+            // Send the handover again to a client that missed it.
             answer.has_infos = true;
             answer.infos = public_network_snapshot(entry->infos);
         }
     } else if (entry->host_tenure_start_revision == 0 ||
                request.expected_lobby_revision <
                    entry->host_tenure_start_revision) {
-        // The request was prepared before this identity's current host tenure. Even if an
-        // A->B->A owner cycle preserved the member revision, a delayed cleanup from A's old
-        // tenure cannot remove a seat after B already proved and published its admission.
+        // From before this host's present ownership, so it must not remove a seat admitted since.
         answer.reason =
             static_cast<i32>(EOS_EResult::EOS_Lobby_MemberUpdateOnly);
         answer.has_infos = true;
@@ -504,9 +488,7 @@ bool sdk_lobby::answer_join_cleanup(const lobby_mutation_response& answer,
             install_authoritative_snapshot(*entry, answer.infos,
                                            authority, true);
         if (predecessor_handoff) {
-            // Graceful migration is blocked until the predecessor has committed this exact
-            // seat. Its authenticated handoff therefore proves the lost ACK echo even when
-            // cleanup already began; an earlier Leave cannot succeed after authority moved.
+            // A handover comes only after the seat was confirmed, so it stands for the lost echo.
             lobby_destroy terminal;
             if (drain_deferred_authority_records(*entry, terminal)) {
                 const u64 incarnation = entry->infos.incarnation;
@@ -528,8 +510,7 @@ bool sdk_lobby::answer_join_cleanup(const lobby_mutation_response& answer,
             return true;
         }
         if (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
-            // This exact authenticated cleanup request removed the seat. Only now may the
-            // timed-out join forget its local copy.
+            // The host has removed the seat, so our copy can go.
             complete_join_cleanup(*join->first, true);
             return true;
         }
@@ -554,8 +535,7 @@ bool sdk_lobby::answer_join_cleanup(const lobby_mutation_response& answer,
                                            authority, true)) {
             reconsider_hidden_join_after_authority_available(*entry);
             if (!join->first->done() && prepare_join_cleanup(pending)) {
-                // A changed member revision makes the old cached leave permanently stale.
-                // Start a new idempotent leave from the corrected authoritative snapshot.
+                // The member's revision has changed, so a new Leave is needed.
                 send_pending_join_cleanup(pending);
             }
         }
@@ -615,9 +595,7 @@ bool sdk_lobby::answer_quarantined_cleanup(const lobby_mutation_response& answer
                     return true;
                 }
                 if (entry->infos.owner_id == settings_.product_user_id()) {
-                    // A late self-promotion cannot be surfaced after TimedOut. Execute the
-                    // equivalent owner Leave internally so peers receive a signed
-                    // migration/closure and the quarantined seat converges.
+                    // The caller was told TimedOut, so an ownership that comes now is given up at once.
                     close_hosted_lobby(*entry, true);
                     lobbies_.erase(answer.lobby_id);
                     quarantined_join_cleanups_.erase(quarantine);

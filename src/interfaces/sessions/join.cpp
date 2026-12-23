@@ -46,9 +46,7 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     joining.infos = found->infos;
     joining.local_user = options->LocalUserId->id_str;
     joining.local_state = session::joining;
-    // We do not decide whether we are in; the host does. The result stays open until it answers.
-    // Retain that result before recording an optimistic session or sending the request, so callback
-    // backpressure drops the entire newest operation rather than leaving a dangling pending key.
+    // The host decides. The completion comes first, so a full queue leaves no half-made join behind.
     session_join_request request;
     request.session_id = found->infos.session_id;
     byte_writer writer;
@@ -124,9 +122,7 @@ bool sdk_sessions::on_session_join_response(const net_envelope& message) {
     if (entry == 0) {
         return true;
     }
-    // Only the host of a session pronounces on who is in it. A verdict from anyone else -- a
-    // peer that does not own this session -- is a forgery, and is ignored rather than allowed
-    // to erase the session or push a ghost onto its roster.
+    // Only the host decides who is in; a verdict from anyone else is ignored.
     if (message.source_id != entry->infos.owner_id) {
         return true;
     }
@@ -142,9 +138,7 @@ bool sdk_sessions::on_session_join_response(const net_envelope& message) {
         return true;
     }
 
-    // A verdict about us means something only while we are waiting on a join we started. An
-    // unsolicited one -- about a session we host, or already joined -- is ignored, so it cannot
-    // tear a live session out from under the game.
+    // A verdict about us counts only while a join of ours is waiting.
     bool waiting = false;
     std::map<frame_result*, pending_join>::iterator it = pending_joins_.begin();
     for (; it != pending_joins_.end(); ++it) {

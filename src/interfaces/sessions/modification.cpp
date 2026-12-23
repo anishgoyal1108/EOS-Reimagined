@@ -61,8 +61,7 @@ EOS_EResult sdk_sessions::create_session_modification(
         !id_registry::instance().owns_product_user_id(options->LocalUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // A game may pin the session id, but only within the length the SDK allows -- and only if its
-    // struct is new enough to have the field at all.
+    // Only if the struct is new enough to have the field, and within the SDK's length.
     const i32 version = options->ApiVersion;
     const std::string override_id =
         (version >= createsessionmod_with_session_id) ? text_or_empty(options->SessionId)
@@ -104,8 +103,7 @@ EOS_EResult sdk_sessions::update_session_modification(
         return EOS_EResult::EOS_NotFound;
     }
 
-    // Modifying starts from what the session already is, so a game that changes one field does not
-    // silently blank the rest.
+    // Starts from the session as it is, so untouched fields stay.
     std::unique_ptr<modification_object> object(new modification_object());
     object->session_name = options->SessionName;
     object->local_user = entry->local_user;

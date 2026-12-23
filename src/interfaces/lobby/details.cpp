@@ -59,8 +59,7 @@ void fill_details_info(details_info_holder& holder, const lobby_infos& infos) {
     holder.info.LobbyOwnerUserId =
         infos.owner_id.empty() ? 0 : id_registry::instance().get_product_user_id(infos.owner_id);
     holder.info.PermissionLevel = static_cast<EOS_ELobbyPermissionLevel>(infos.permission_level);
-    // Search results intentionally carry no roster, so occupancy comes from the authority's
-    // bounded count field rather than being recomputed from an empty, privacy-preserving list.
+    // A search result has no roster, so the free slots come from the host's own count.
     holder.info.AvailableSlots = infos.available_slots;
     holder.info.MaxMembers = infos.max_members;
     holder.info.bAllowInvites = infos.allow_invites ? EOS_TRUE : EOS_FALSE;

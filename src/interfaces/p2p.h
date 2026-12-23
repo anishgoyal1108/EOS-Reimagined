@@ -22,13 +22,7 @@ class callback_manager;
 class message_router;
 class frame_result;
 
-// The P2P interface: the packet data path co-op gameplay rides on. A local user sends packets to
-// a remote peer on a named socket and channel, and receives packets queued from peers. Unlike
-// Connect and Auth this interface is almost entirely synchronous; the connection notifications
-// fire on the tick when connection events arrive over the network. Cross-peer delivery of a sent
-// packet rides on the peer mesh, which lands with the networked-discovery milestone; the receive
-// path, the packet queue, and the connection state machine are implemented and driven here.
-// Spec: EOSSDK_P2P (wiki/developers/internals/p2p.qmd), the P2P data path (wiki/developers/internals/protocol.qmd)
+// Packets between peers by socket and channel; the notifications fire on the tick.
 class sdk_p2p : public i_run_callback, public i_run_network {
 public:
     sdk_p2p(sdk_settings& settings, callback_manager& callbacks, message_router& network);
@@ -40,7 +34,7 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // --- Flat API surface (all synchronous except query_nat_type) ---
+    // Flat API surface (all synchronous except query_nat_type)
 
     EOS_EResult send_packet(const EOS_P2P_SendPacketOptions* options);
     EOS_EResult get_next_received_packet_size(const EOS_P2P_GetNextReceivedPacketSizeOptions* options,
@@ -83,9 +77,7 @@ public:
     EOS_EResult clear_packet_queue(const EOS_P2P_ClearPacketQueueOptions* options);
     void clear_packet_queue();
 
-    // Internal safety ceilings remain finite even when the EOS-visible byte setting is the
-    // documented 0/unlimited value. These accessors make the hardening policy testable without
-    // exposing mutable implementation state.
+    // For tests: the limits that hold even when the game asks for unlimited queues.
     static u64 internal_queue_byte_capacity();
     static std::size_t internal_queue_packet_capacity();
     static std::size_t pending_connection_event_capacity();
@@ -93,16 +85,14 @@ public:
     static std::size_t notification_attempt_capacity_per_frame();
     std::size_t last_notification_attempt_count() const;
 
-    // True when `user` is the configured local user. The flat layer validates the LocalUserId of
-    // every notification registration through this.
     bool is_local_user(EOS_ProductUserId user) const;
 
-    // --- i_run_callback ---
+    // i_run_callback
     bool cb_run_frame() override;
     bool run_callbacks(frame_result& result) override;
     void free_callback(frame_result& result) override;
 
-    // --- i_run_network ---
+    // i_run_network
     bool on_network_message(const net_envelope& message) override;
 
 private:
@@ -123,8 +113,7 @@ private:
         }
     };
 
-    // A connection is only open once both sides have agreed. Reporting it established any earlier
-    // would tell the game it can talk to a peer that never said yes.
+    // Open only when both sides have agreed.
     enum connection_state {
         connection_requested, // the peer asked us; the game has not accepted yet
         connection_pending,   // we asked the peer; waiting for it to agree
@@ -132,17 +121,14 @@ private:
         connection_closed     // the game is done with it, but the mesh has not taken our close yet
     };
 
-    // A packet the game handed us before the peer had agreed to the connection. It keeps the
-    // reliability it was sent with: a packet does not become one the game is willing to lose just
-    // because it had to wait.
+    // Keeps the reliability it was sent with.
     struct delayed_packet {
         std::vector<u8> data;
         u8 channel;
         bool reliable;
     };
 
-    // A connection we have opened from our side, plus anything the game asked us to send before the
-    // peer agreed. Delayed delivery means holding those packets, not dropping them.
+    // `delayed` holds what the game sent before the peer agreed.
     struct connection {
         connection_state state;
         std::vector<delayed_packet> delayed;
@@ -162,10 +148,7 @@ private:
         bool reconnected;
     };
 
-    // A packet the incoming queue had no room for. The game is told which packet it lost, so we keep
-    // what it needs to know until the notification fires on the tick -- including the limit that
-    // turned it away. The game may raise the limit before then, and reporting the new one would
-    // describe a packet that would have fit.
+    // Keeps the limit that refused the packet, because the game may raise it before it is told.
     struct overflow_packet {
         u8 channel;
         u32 size_bytes;
@@ -178,8 +161,7 @@ private:
         std::string socket;
     };
 
-    // Notification ids are fetched once per type at the start of a frame. Without this snapshot,
-    // every retained event rescans the full registration table before the fan-out cap can help.
+    // Looked up once per type and frame, not once per event.
     struct notification_batch {
         std::vector<EOS_NotificationId> requests;
         std::vector<EOS_NotificationId> established;
@@ -188,14 +170,10 @@ private:
         std::vector<EOS_NotificationId> queue_full;
     };
 
-    // Frame one P2P message and get it to `peer`. A packet the game does not need to arrive goes by
-    // datagram; everything else -- and anything the datagram path cannot carry yet -- goes over the
-    // reliable mesh. Control messages are always reliable: a connection request that is allowed to
-    // vanish is a connection that never opens. False when the mesh did not take it.
+    // False when the mesh did not take it. Control messages always go over the mesh.
     bool send_p2p(message_type type, const std::string& peer, const std::string& socket, u8 channel,
                   const std::vector<u8>& data, bool reliable);
-    // EOS permits at most EOS_P2P_MAX_CONNECTIONS socket ids per remote user. The router also has
-    // a finite authenticated-peer cap, so enforcing both bounds the whole connection map.
+    // EOS_P2P_MAX_CONNECTIONS sockets per peer; with the router's limit this bounds the map.
     bool can_create_connection(const std::string& peer) const;
     // Asks the peer for a connection. False when there is no room for another.
     bool begin_connection(const connection_key& key);
@@ -226,8 +204,7 @@ private:
     void fire_queue_full_notifications(const std::vector<EOS_NotificationId>& ids,
                                        std::size_t& attempts);
     void remember_overflow(u8 channel, u32 packet_size, u64 queue_size, u64 queue_max);
-    // Bytes the incoming queue is holding, and what the delayed-delivery queues are holding for
-    // peers that have not agreed yet -- which is the only outgoing queue we own.
+    // The second one counts what waits for peers that have not agreed yet.
     u64 incoming_queued_bytes() const;
     u64 outgoing_queued_bytes() const;
     u64 outgoing_queued_packets() const;
@@ -244,8 +221,7 @@ private:
     std::vector<overflow_packet> overflows_;
     std::map<EOS_NotificationId, notify_filter> notify_filters_;
 
-    // Configuration a game sets and reads back. The emulator does not act on the relay and port
-    // settings (a LAN peer is reached directly), but it must report what the game configured.
+    // Kept only to be read back; a LAN peer is reached directly.
     bool nat_queried_;
     EOS_ERelayControl relay_control_;
     u16 port_;

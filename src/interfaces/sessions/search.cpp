@@ -17,9 +17,7 @@ namespace eosr {
 
 namespace {
 
-// Well-known keys a searcher may use that are not session attributes at all but questions about
-// the session itself. The reference emulator looked them up as attributes, failed to find them,
-// and so matched nothing; we answer them properly.
+// These keys ask about the session itself and are no attributes of it.
 const char* const key_bucket = EOS_SESSIONS_SEARCH_BUCKET_ID;
 const char* const key_empty_only = EOS_SESSIONS_SEARCH_EMPTY_SERVERS_ONLY;
 const char* const key_nonempty_only = EOS_SESSIONS_SEARCH_NONEMPTY_SERVERS_ONLY;
@@ -86,8 +84,7 @@ EOS_EResult sdk_sessions::search_set_parameter(void* handle,
     }
     parameter.comparison_op = static_cast<i32>(options->ComparisonOp);
 
-    // A key may carry several comparisons, all of which must hold, so the same key with the same
-    // operator replaces, and with a different operator adds.
+    // All comparisons of a key must hold; the same operator replaces, another one adds.
     for (std::size_t i = 0; i < object->query.parameters.size(); i++) {
         if (object->query.parameters[i].attribute.key == parameter.attribute.key &&
             object->query.parameters[i].comparison_op == parameter.comparison_op) {
@@ -107,8 +104,7 @@ EOS_EResult sdk_sessions::search_remove_parameter(
         options->Key == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // Look the key up rather than indexing it: creating an empty entry for a key that was never
-    // set would make every session fail to match it, and the search would find nothing.
+    // Never by [], which would add a key that no session matches.
     for (std::size_t i = 0; i < object->query.parameters.size(); i++) {
         if (object->query.parameters[i].attribute.key == options->Key &&
             object->query.parameters[i].comparison_op == static_cast<i32>(options->ComparisonOp)) {
@@ -147,8 +143,7 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
     if (
         object == 0 || options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_FIND_API_LATEST) ||
-        // A version-1 struct is ApiVersion and nothing else, so there is no local user in it to
-        // require -- and looking for one would read past the end of what the game handed us.
+        // A version 1 struct has only ApiVersion, so there is no local user to read.
         (has_local_user &&
          !id_registry::instance().owns_product_user_id(options->LocalUserId))
     ) {
@@ -167,16 +162,13 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
         return;
     }
 
-    // Build the prospective search state away from the public handle. If callback admission is
-    // rejected, the caller must retain the last completed result set and a non-pending search.
+    // Built aside, so a refused callback leaves the last results as they are.
     session_search query = object->query;
     query.search_id = std::to_string(next_search_id_);
     query.max_results = object->max_results;
     std::vector<session_infos> results;
 
-    // A host finds what it is hosting, but never a session it merely joined: those are the host's
-    // to surface, and a searcher should not turn up games it is already in. This is the local twin
-    // of the rule that only a host advertises over the network.
+    // A session we only joined is its host's to show.
     std::map<std::string, session>::const_iterator local = sessions_.begin();
     for (; local != sessions_.end(); ++local) {
         if (results.size() >= object->max_results) {
@@ -188,8 +180,7 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
         }
     }
 
-    // Ask every peer. Each one answers, even with nothing, so the search finishes as soon as they
-    // all have rather than waiting out the deadline.
+    // Every peer answers, even with nothing, so the search need not wait for its deadline.
     byte_writer writer;
     serialize(writer, query);
     const std::vector<std::string> peers = network_.peer_ids();
@@ -249,8 +240,7 @@ EOS_EResult sdk_sessions::search_copy_result(
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // The header lists only InvalidParameters for a bad index (and there is nothing to copy while
-    // the search is still running), so both are InvalidParameters, not NotFound.
+    // The header has only InvalidParameters for this call.
     if (object->searching || options->SessionIndex >= object->results.size()) {
         return EOS_EResult::EOS_InvalidParameters;
     }
@@ -261,9 +251,7 @@ EOS_EResult sdk_sessions::search_copy_result(
 }
 
 void sdk_sessions::search_release(void* handle) {
-    // Keep an in-flight result linked after releasing its search. The next tick recognizes the
-    // missing handle, turns the result into a no-op completion, and releases its retained slot.
-    // Erasing the link here would make run_callbacks return false forever for an unowned result.
+    // The link to a running result stays; the next tick finds no handle and ends it without the delegate.
     searches_.release(handle);
 }
 
@@ -352,10 +340,7 @@ bool sdk_sessions::on_session_search(const net_envelope& message) {
     session_search_response answer;
     answer.search_id = query.search_id;
 
-    // The one place a different game is turned away. We answer regardless, though: a searcher
-    // waits on every peer it asked, and an empty answer is what lets it stop waiting. We answer
-    // only for sessions we host -- a copy of a session we merely joined is the host's to
-    // advertise, not ours, or a searcher would see the same session from every member.
+    // Another game gets an empty answer, so its search can end. Sessions we only joined are not ours to show.
     if (message.game_id == settings_.product_id()) {
         std::map<std::string, session>::const_iterator it = sessions_.begin();
         std::size_t answer_bytes = 0;
@@ -399,8 +384,7 @@ bool sdk_sessions::on_session_search_response(const net_envelope& message) {
         if (object == 0 || !object->searching || object->query.search_id != answer.search_id) {
             continue;
         }
-        // Only a peer we actually asked can answer this search; an unsolicited response, with a
-        // guessed search id, is ignored rather than allowed to plant results.
+        // Only a peer that we asked, and only once.
         if (object->awaiting.find(message.source_id) == object->awaiting.end()) {
             global_tracer().record_search("sessions_unexpected_response", message.source_id,
                                           answer.sessions.size(), true);
@@ -413,8 +397,7 @@ bool sdk_sessions::on_session_search_response(const net_envelope& message) {
             if (object->results.size() >= object->max_results) {
                 break;
             }
-            // Do not trust the responder to have filtered honestly: re-test each session
-            // against our own query, so a peer cannot return one that does not match.
+            // Tested again here, because the peer may not have filtered.
             if (session_matches(answer.sessions[s], object->query)) {
                 object->results.push_back(answer.sessions[s]);
             }

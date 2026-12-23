@@ -26,12 +26,7 @@ const callback_type_id cb_notify_join_accepted = 11;
 constexpr std::chrono::milliseconds search_timeout(5000);
 constexpr std::chrono::milliseconds join_timeout(5000);
 
-// The ApiVersion at which each of these fields first exists. A game built against an older SDK
-// passes a shorter struct, so reading a field it does not have reads the game's own memory.
-//
-// EOS_SessionSearch_FindOptions is the sharp one: at version 1 the struct is *nothing but*
-// ApiVersion, so LocalUserId sits entirely past its end. These cutoffs come from the SDK's own
-// numbered option structs, which is the only place they are written down.
+// The versions that added the fields: an older game passes a shorter struct, and reading on is unsafe.
 const i32 sessionsearch_find_with_local_user = 2;   // v1 is ApiVersion and nothing else
 const i32 createsessionmod_with_session_id = 3;     // v2 added bPresenceEnabled, v3 added this
 const i32 createsessionmod_with_sanctions = 4;      // and v5 added the allowed-platform pair

@@ -28,13 +28,10 @@ const callback_type_id cb_stub = 4;
 const double token_lifetime_seconds = 3600.0;
 const char* token_expiry_placeholder = "2099-12-31T23:59:59.000Z";
 
-// A fixed key shared by every emulator instance. Tokens are self-issued: this is not a secret
-// against a real backend, but it lets any peer running this SDK verify a token another peer
-// signed, which is the self-consistent scheme the LAN use case needs.
+// No secret: shared by every instance, so each peer can verify the tokens of the others.
 const char* self_signing_key = "eos-reimagined-shared-signing-key";
 
-// A JWT signed with HS256 (HMAC-SHA256) under the shared self-signing key. It is genuinely
-// signed and self-verifiable across peers, but it is self-issued, not backed by Epic's servers.
+// HS256 under the shared key; signed by us and not by Epic's servers.
 std::string make_signed_jwt(const std::string& subject) {
     const std::string header = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
     const std::string payload = "{\"iss\":\"eosr\",\"sub\":\"" + subject + "\"}";
@@ -45,8 +42,7 @@ std::string make_signed_jwt(const std::string& subject) {
     return signing_input + "." + base64url_encode(signature.data(), signature.size());
 }
 
-// A minted auth token plus the strings it points at. The token points into these, so the holder
-// must outlive it; we hand back &holder->token and free the whole holder on release.
+// The token points into these strings, so both are freed together.
 struct auth_token_holder {
     EOS_Auth_Token token;
     std::string app;
@@ -62,12 +58,7 @@ struct id_token_holder {
     std::string json_web_token;
 };
 
-// Minted token holders are retained for the life of the process and never freed, so a token's
-// address is never returned to the allocator and can never be reused by a later token. That is
-// what makes a stale-pointer release harmless: it can never collide with a live token. Games copy
-// tokens rarely, so this holds a handful of small objects in practice. The stores are immortal so
-// leak checkers see the holders as intentionally reachable; the live sets track which tokens have
-// not yet been released, so releasing a null, foreign, or already-released pointer is a no-op.
+// Never freed, so no later token gets the address of a released one and a stale release does no harm.
 std::mutex g_token_mutex;
 
 std::vector<std::unique_ptr<auth_token_holder> >& auth_token_store() {
@@ -89,9 +80,7 @@ std::set<EOS_Auth_IdToken*>& live_id_tokens() {
     return *live;
 }
 
-// The token/id requirements differ per credential type. We do not authenticate the values, but
-// we do reject a request whose required fields are missing or whose forbidden fields are set, and
-// we reject the credential types the SDK marks unsupported (Device Code).
+// The values are not checked, but missing or forbidden fields are refused, as is Device Code.
 bool credentials_are_valid(const EOS_Auth_Credentials& credentials) {
     const bool has_id = credentials.Id != 0;
     const bool has_token = credentials.Token != 0;
@@ -186,8 +175,7 @@ void sdk_auth::login(const EOS_Auth_LoginOptions* options, void* client_data,
         return;
     }
 
-    // A single active user is supported; a second login while one is active is refused rather
-    // than silently succeeding, matching the emulator's "multiple login not implemented".
+    // One user at a time; a second login is refused.
     if (is_logged_in()) {
         info->ResultCode = EOS_EResult::EOS_LimitExceeded;
         info->LocalUserId = local_account();
@@ -197,8 +185,7 @@ void sdk_auth::login(const EOS_Auth_LoginOptions* options, void* client_data,
         return;
     }
 
-    // The emulator does not authenticate against a backend: any supported credential type
-    // resolves to the one stable local Epic account derived from the persistent profile key.
+    // Every supported credential type gives the one account that the profile key derives.
     EOS_EpicAccountId self =
         id_registry::instance().get_epic_account_id(settings_.epic_account_id());
 
@@ -210,8 +197,7 @@ void sdk_auth::login(const EOS_Auth_LoginOptions* options, void* client_data,
         return;
     }
 
-    // A dropped completion must not silently log an account in or emit a status transition the
-    // game can never correlate with its request.
+    // Only once the completion is accepted: the game must hear of every login.
     accounts_.push_back(self);
     known_accounts_.insert(self);
     status_transition change;
@@ -282,8 +268,7 @@ EOS_EResult sdk_auth::selected_account_id(EOS_EpicAccountId local_user_id,
     if (out == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // An account we have never seen is InvalidUser; a known account that is simply not logged in
-    // right now is InvalidAuth. These are distinct cases in the public contract.
+    // Never seen is InvalidUser; seen but logged out is InvalidAuth.
     if (known_accounts_.find(local_user_id) == known_accounts_.end()) {
         *out = 0;
         return EOS_EResult::EOS_InvalidUser;
@@ -307,8 +292,6 @@ EOS_EResult sdk_auth::copy_user_auth_token(EOS_EpicAccountId local_user_id,
         return EOS_EResult::EOS_NotFound;
     }
 
-    // The token is self-issued and HS256-signed; see make_signed_jwt. It stands in for the account
-    // without being backed by Epic's servers.
     std::unique_ptr<auth_token_holder> holder(new auth_token_holder());
     holder->app = settings_.product_id();
     holder->client_id = settings_.client_id();
@@ -408,8 +391,7 @@ bool sdk_auth::cb_run_frame() {
     std::vector<status_transition> changes;
     changes.swap(pending_status_changes_);
     for (std::size_t i = 0; i < changes.size(); i++) {
-        // Clone each persistent registration into an event owned by the manager. Delivery occurs
-        // outside its lock, so a game may remove this or another notification re-entrantly.
+        // Copies, delivered outside the manager's lock, so a delegate may remove any notification.
         std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_login_status_changed);
         for (std::size_t n = 0; n < ids.size(); n++) {
@@ -439,9 +421,7 @@ void release_auth_token(EOS_Auth_Token* token) {
     if (token == 0) {
         return;
     }
-    // A released token is dropped from the live set; its holder stays retained in the store so its
-    // address is never reused. Releasing a null, foreign, or already-released pointer changes
-    // nothing.
+    // The holder stays in the store, so its address is never used again.
     std::lock_guard<std::mutex> lock(g_token_mutex);
     live_auth_tokens().erase(token);
 }

@@ -77,9 +77,7 @@ i64 unix_seconds() {
         std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 }
 
-// Validate the login request before we mutate any state. We do not authenticate the token, but
-// we do reject malformed input: unsupported option/credential versions, a missing token, or a
-// credential type outside the known range.
+// The token is not checked, but an unsupported version, a missing token or an unknown type is refused.
 bool login_options_are_valid(const EOS_Connect_LoginOptions* options) {
     if (options == 0 || options->Credentials == 0) {
         return false;
@@ -205,8 +203,7 @@ void sdk_connect::login(const EOS_Connect_LoginOptions* options, void* client_da
         return;
     }
 
-    // The emulator does not authenticate the credential token: any supported type maps to the
-    // one stable local ProductUserId derived from the profile key and this game's identifiers.
+    // Every credential type gives the one id derived from the profile key and the game's identifiers.
     EOS_ProductUserId self =
         id_registry::instance().get_product_user_id(settings_.product_user_id());
     // A completion dropped by callback backpressure must not leave a login the game was never told about.
@@ -748,8 +745,7 @@ bool sdk_connect::cb_run_frame() {
     std::vector<status_transition> changes;
     changes.swap(pending_status_changes_);
     for (std::size_t i = 0; i < changes.size(); i++) {
-        // Clone each registration into a one-shot event. The manager leases its owner generation
-        // and fires outside its lock, so RemoveNotify is quiescent and re-entrant-safe.
+        // Copies, delivered outside the manager's lock, so a delegate may remove any notification.
         std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_login_status_changed);
         for (std::size_t n = 0; n < ids.size(); n++) {
@@ -793,14 +789,12 @@ void sdk_connect::free_callback(frame_result& result) {
 }
 
 bool sdk_connect::on_network_message(const net_envelope& message) {
-    // The transport loops our own messages back through the self-pipe, so drop anything we
-    // originated before it can pollute the peer roster.
+    // Our own messages come back through the loopback.
     if (message.source_id == settings_.product_user_id()) {
         return true;
     }
 
-    // A peer joining the mesh is the roster's cue to introduce itself: we tell it who we are, and
-    // its reply tells us who it is. A peer leaving is dropped from the roster outright.
+    // A new peer is told who we are, and its answer tells who it is.
     if (message.type_tag == static_cast<u16>(message_type::peer_connected)) {
         if (is_logged_in()) {
             announce_to(message.source_id);
@@ -812,10 +806,7 @@ bool sdk_connect::on_network_message(const net_envelope& message) {
         return true;
     }
 
-    // Both a peer's request (announcing itself, wanting ours) and its response carry the peer's
-    // Connect infos, so we record the peer from either. Replying to a request and advertising
-    // ourselves need a real send-to-peer path over the TCP mesh, which lands with the networked
-    // discovery milestone; until then the roster is populated by whatever arrives.
+    // The request and the response both carry the peer's infos.
     const bool is_connect =
         message.type_tag == static_cast<u16>(message_type::connect_request) ||
         message.type_tag == static_cast<u16>(message_type::connect_response);
@@ -828,10 +819,7 @@ bool sdk_connect::on_network_message(const net_envelope& message) {
     if (!deserialize(reader, infos) || !reader.at_end()) {
         return true;
     }
-    // The peer is whoever the connection proved it to be, never whoever its payload says. Keying
-    // the roster on the id inside the message would let any peer write another player's entry --
-    // and once Friends and UserInfo read this roster, that is that player's *name*, as everyone
-    // on the mesh sees it. A message naming someone else is not theirs to send.
+    // Only the proven id counts, or a peer could write another player's name into the roster.
     const bool speaks_for_itself =
         infos.product_user_id.empty() || infos.product_user_id == message.source_id;
     if (speaks_for_itself) {

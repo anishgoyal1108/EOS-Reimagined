@@ -18,12 +18,7 @@ class sdk_settings;
 class callback_manager;
 class frame_result;
 
-// The Auth interface: the local user's Epic Games account identity, the sibling of Connect's
-// ProductUserId. Login derives a stable local EpicAccountId from the configured user and
-// completes asynchronously; the interface also mints the auth and id tokens a game copies out.
-// The emulator does not authenticate against a backend, so login always resolves to the local
-// account and the tokens are self-issued.
-// Spec: EOSSDK_Auth (wiki/developers/internals/auth.qmd)
+// The local user's Epic account. No server is asked, so a login always gives the local account.
 class sdk_auth : public i_run_callback {
 public:
     sdk_auth(sdk_settings& settings, callback_manager& callbacks);
@@ -35,7 +30,7 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // --- Flat API surface (called by the trampolines in flat/eos_auth_flat.cpp) ---
+    // Flat API surface
 
     void login(const EOS_Auth_LoginOptions* options, void* client_data,
                EOS_Auth_OnLoginCallback delegate);
@@ -47,8 +42,7 @@ public:
     EOS_ELoginStatus login_status(EOS_EpicAccountId local_user_id) const;
     EOS_EResult selected_account_id(EOS_EpicAccountId local_user_id, EOS_EpicAccountId* out) const;
 
-    // Mint the local user's auth token / id token. The returned object owns its strings and must
-    // be freed with the matching release_* free function below.
+    // Free the result with the matching release function below.
     EOS_EResult copy_user_auth_token(EOS_EpicAccountId local_user_id, EOS_Auth_Token** out) const;
     EOS_EResult copy_id_token(EOS_EpicAccountId account_id, EOS_Auth_IdToken** out) const;
 
@@ -56,12 +50,10 @@ public:
         void* client_data, EOS_Auth_OnLoginStatusChangedCallback delegate);
     void remove_notify_login_status_changed(EOS_NotificationId id);
 
-    // Queue a stubbed async completion reporting EOS_NotImplemented, for methods not yet built.
-    // `info_size` is the size of the specific EOS_*CallbackInfo the delegate expects; they all
-    // begin with { EOS_EResult ResultCode; void* ClientData; }, which is all we fill.
+    // For methods not built: completes with EOS_NotImplemented. `info_size` is that of the delegate's info.
     void queue_stub_result(void* client_data, completion_delegate delegate, std::size_t info_size);
 
-    // --- i_run_callback ---
+    // i_run_callback
     bool cb_run_frame() override;
     bool run_callbacks(frame_result& result) override;
     void free_callback(frame_result& result) override;
@@ -81,15 +73,13 @@ private:
 
     // Logged-in Epic accounts, self at index 0. Empty means not logged in.
     std::vector<EOS_EpicAccountId> accounts_;
-    // Every account that has logged in during this session, retained across logout so we can tell
-    // an unknown account (never seen) apart from a known one that is currently logged out.
+    // Kept after a logout, to tell a logged-out account from an unknown one.
     std::set<EOS_EpicAccountId> known_accounts_;
     std::vector<status_transition> pending_status_changes_;
     bool registered_;
 };
 
-// Free an auth / id token minted by the interface. Declared here so the handle-free flat
-// release trampolines can call them; they own the whole heap holder behind the token pointer.
+// Declared here for the flat release functions, which have no handle.
 void release_auth_token(EOS_Auth_Token* token);
 void release_id_token(EOS_Auth_IdToken* token);
 

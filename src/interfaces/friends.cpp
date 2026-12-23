@@ -13,8 +13,7 @@ namespace eosr {
 
 namespace {
 
-// One-shot completions all run through add_callback, which does not discriminate on the type id;
-// the notifications do, so those two get their own ids.
+// One id does for all one-shot completions; the two notifications are looked up by theirs.
 const callback_type_id cb_completion = 1;
 const callback_type_id cb_friends_update = 2;
 const callback_type_id cb_blocked_users_update = 3;
@@ -80,8 +79,7 @@ void sdk_friends::deliver_simple(void* client_data, completion_delegate delegate
     }
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(cb_completion, info_size, delegate);
-    // Every friends completion begins with { ResultCode, ClientData, LocalUserId }; the invite ones
-    // append TargetUserId. QueryFriendsCallbackInfo is that common prefix.
+    // Every friends completion begins with these fields; the invite ones add TargetUserId.
     EOS_Friends_QueryFriendsCallbackInfo* prefix =
         static_cast<EOS_Friends_QueryFriendsCallbackInfo*>(payload);
     prefix->ResultCode = code;
@@ -97,8 +95,7 @@ void sdk_friends::deliver_simple(void* client_data, completion_delegate delegate
     callbacks_.add_callback(this, std::move(result));
 }
 
-// The friends list is the roster, and the roster is already built. So a query has nothing to fetch:
-// it succeeds on the next tick, as the caller expects an async operation to.
+// The roster is there already, so the query succeeds on the next tick.
 void sdk_friends::query_friends(const EOS_Friends_QueryFriendsOptions* options, void* client_data,
                                 EOS_Friends_OnQueryFriendsCallback delegate) {
     if (delegate == 0) {
@@ -121,8 +118,7 @@ void sdk_friends::query_friends(const EOS_Friends_QueryFriendsOptions* options, 
                    EOS_EResult::EOS_Success, options->LocalUserId->id_str, std::string());
 }
 
-// Send, accept, and reject reach no service: a meshed peer is already a friend (success, nothing to
-// do), an account we have never met has no peer or backend to reach, so it is NotFound.
+// A peer on the mesh is a friend already; an account we never met is NotFound.
 void sdk_friends::answer_invite(void* client_data, completion_delegate delegate,
                                 std::size_t info_size, EOS_EpicAccountId local,
                                 EOS_EpicAccountId target) {
@@ -237,8 +233,7 @@ EOS_EpicAccountId sdk_friends::get_blocked_user_at_index(
     return 0;
 }
 
-// The blocked-users list never changes because it is always empty, so this notification binds and
-// never fires -- but the binding is real, so a game gets a valid id and can pair a Remove with it.
+// Never fires, because nobody can be blocked; the game still gets a valid id to remove.
 EOS_NotificationId sdk_friends::add_notify_blocked_users_update(
     const EOS_Friends_AddNotifyBlockedUsersUpdateOptions* options, void* client_data,
     EOS_Friends_OnBlockedUsersUpdateCallback delegate) {
@@ -270,8 +265,7 @@ bool sdk_friends::cb_run_frame() {
     const EOS_EpicAccountId self = epic_from(settings_.epic_account_id());
     for (std::size_t i = 0; i < updates.size(); i++) {
         const friends_update& change = updates[i];
-        // Clone the registration into a queued event. The event remains owned independently if its
-        // delegate removes this or another persistent notification.
+        // Copies, so a delegate may remove any notification.
         const std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_friends_update);
         for (std::size_t n = 0; n < ids.size(); n++) {
@@ -303,8 +297,7 @@ bool sdk_friends::on_network_message(const net_envelope& message) {
         return true;
     }
     if (message.type_tag == static_cast<u16>(message_type::peer_connected)) {
-        // A peer arrives carrying the Epic account id its key derives -- the one Presence and the
-        // rest of the SDK trust -- so a joining peer becomes a friend under an id it cannot forge.
+        // The router derives this id from the peer's key, so nobody can become a friend under another's id.
         const std::string epic(message.payload.begin(), message.payload.end());
         if (epic.empty() || epic == settings_.epic_account_id() || is_friend(epic)) {
             return true;
@@ -319,8 +312,7 @@ bool sdk_friends::on_network_message(const net_envelope& message) {
         return true;
     }
     if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
-        // The disconnect carries no epic id -- the peer is gone from the router by the time it fires
-        // -- so we drop the friend we recorded under this product user id.
+        // A disconnect names only the product user id.
         std::map<std::string, std::string>::iterator it = friend_by_peer_.find(message.source_id);
         if (it == friend_by_peer_.end()) {
             return true;

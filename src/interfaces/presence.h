@@ -26,11 +26,7 @@ class sdk_settings;
 class callback_manager;
 class message_router;
 
-// The Presence interface: the status line a game shows next to a friend's name, and the opaque
-// "join" string that lets you drop into whatever they are playing. Each peer knows its own presence
-// and tells the others; a query is a question answered by whoever owns that account.
-// Presence is keyed by Epic account id (the Auth identity), not the product user id.
-// Spec: EOSSDK_Presence (wiki/developers/internals/presence.qmd), presence protocol (wiki/developers/internals/protocol.qmd)
+// Each peer tells its own presence, and a query is answered by the owner. Keyed by Epic account id.
 class sdk_presence : public i_run_callback, public i_run_network, public i_join_route {
 public:
     sdk_presence(sdk_settings& settings, callback_manager& callbacks, message_router& network,
@@ -43,7 +39,7 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // --- Presence ---
+    // Presence
     void query_presence(const EOS_Presence_QueryPresenceOptions* options, void* client_data,
                         EOS_Presence_OnQueryPresenceCompleteCallback delegate);
     EOS_Bool has_presence(const EOS_Presence_HasPresenceOptions* options) const;
@@ -70,7 +66,7 @@ public:
     u64 begin_room_list(const std::set<std::string>& peers) override;
     join_requests& requests() override { return requests_; }
 
-    // --- PresenceModification sub-handle ---
+    // PresenceModification sub-handle
     EOS_EResult modification_set_status(void* handle,
                                         const EOS_PresenceModification_SetStatusOptions* options);
     EOS_EResult modification_set_raw_rich_text(
@@ -87,7 +83,7 @@ public:
         void* handle, const EOS_PresenceModification_SetTemplateDataOptions* options);
     void modification_release(void* handle);
 
-    // --- i_run_callback ---
+    // i_run_callback
     bool cb_run_frame() override;
     bool run_callbacks(frame_result& result) override;
     void free_callback(frame_result& result) override;
@@ -95,12 +91,11 @@ public:
     // Diagnostics used by the callback-retention coupling regression.
     std::size_t pending_query_count() const;
 
-    // --- i_run_network ---
+    // i_run_network
     bool on_network_message(const net_envelope& message) override;
 
 private:
-    // A staged set of changes to our own presence, applied all at once by SetPresence. Each field
-    // is only touched if the game asked for it, so applying one change does not blank the rest.
+    // Applied at once by SetPresence; fields that the game did not touch stay.
     struct modification_object {
         bool set_status;
         i32 status;
@@ -132,18 +127,14 @@ private:
     // Every account we know a presence for, our own included, keyed by Epic account id.
     std::map<std::string, presence_info> presences_;
 
-    // Which mesh peer (product user id) owns each Epic account id, learned from the first peer to
-    // announce it. A later announcement from anyone else is refused, so no peer can speak for an
-    // account it does not own.
+    // Which peer (product user id) owns each Epic account id.
     std::map<std::string, std::string> epic_owner_;
-    // The epic account id each peer's key derives, learned when the peer joined the mesh. It is the
-    // only account that peer may speak for, and it is not a claim it made.
+    // The account that each peer's key derives, and the only one it may speak for.
     std::map<std::string, std::string> peer_epic_;
 
     handle_store<modification_object> modifications_;
 
-    // A QueryPresence waiting on the owning peer's answer, keyed by the result the callback manager
-    // owns so the tick can time it out.
+    // Keyed by the result, so the tick can time it out.
     struct pending_query {
         std::string local_id;
         std::string target_id;
@@ -154,9 +145,7 @@ private:
     bool registered_;
 };
 
-// The struct CopyPresence hands the game. It carries no handle, so the game frees it through this,
-// and the object behind it lives outside any one platform. Release it exactly once; a null pointer,
-// or one we never issued, is ignored.
+// The object outlives its platform; an unknown pointer is ignored.
 void release_presence_info(EOS_Presence_Info* info);
 
 } // namespace eosr

@@ -20,19 +20,7 @@ class message_router;
 class sdk_connect;
 struct net_envelope;
 
-// The UserInfo interface: display names and account details for the players you meet.
-//
-// The only account details that exist on a LAN are the ones a peer announces about itself, and it
-// announces exactly one: its display name. So this is a cache keyed by the same key-derived Epic
-// account id the rest of the SDK trusts, holding the name that arrived over the authenticated
-// roster. Our own entry is seeded from the local settings, with the country and language the game
-// configured. There is no service to query, so a query resolves from that cache: a name we hold
-// succeeds, and one we do not is NotFound rather than a wait that never ends.
-//
-// The parts that describe a player's *other* platforms -- their Steam or console identities -- have
-// no source here, so the external-account list is always empty. The best display name is simply the
-// Epic one, because it is the only one there is.
-// Spec: EOSSDK_UserInfo (wiki/developers/internals/userinfo.qmd)
+// Names of the players we meet, by Epic account id; other platforms' accounts are not known here.
 class sdk_userinfo : public i_run_callback, public i_run_network {
 public:
     sdk_userinfo(sdk_settings& settings, callback_manager& callbacks, message_router& network,
@@ -45,7 +33,7 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // --- Flat API surface (called by the trampolines in flat/eos_userinfo_flat.cpp) ---
+    // Flat API surface
 
     void query_user_info(const EOS_UserInfo_QueryUserInfoOptions* options, void* client_data,
                          EOS_UserInfo_OnQueryUserInfoCallback delegate);
@@ -87,8 +75,7 @@ public:
     bool on_network_message(const net_envelope& message) override;
 
 private:
-    // The account details we hold for one Epic account id. Only display_name is ever known for a
-    // remote peer; the rest are ours alone, from settings.
+    // For a peer only display_name is known; the rest is ours, from the settings.
     struct user_record {
         std::string display_name;
         std::string country;
@@ -109,15 +96,12 @@ private:
     message_router& network_;
     sdk_connect& connect_;
 
-    // Meshed peers: their key-derived Epic account id -> the product user id we reach them by. The
-    // name itself lives on the Connect roster, keyed by that product user id, and we resolve through
-    // it so a peer's name is always the authenticated one everyone else sees.
+    // Epic account id to product user id, by which the Connect roster holds the name.
     std::map<std::string, std::string> epic_to_peer_;
     bool registered_;
 };
 
-// Copy-out stores. Each Copy* hands the game a struct whose strings we own; the matching Release
-// erases it. A struct we did not mint, or already released, finds nothing and is a safe no-op.
+// An unknown or released struct is ignored.
 void release_user_info(EOS_UserInfo* info);
 void release_external_user_info(EOS_UserInfo_ExternalUserInfo* info);
 void release_best_display_name(EOS_UserInfo_BestDisplayName* name);

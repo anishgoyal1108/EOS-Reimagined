@@ -20,8 +20,7 @@ const callback_type_id cb_query = 1;
 const callback_type_id cb_query_by_name = 2;
 const callback_type_id cb_query_by_external = 3;
 
-// Our identity is an Epic account, so the local player's platform is Epic. This is what
-// CopyBestDisplayNameWithPlatform is asked about, and the only platform we have an answer for.
+// Our identity is an Epic account, so this is the only platform with a name.
 const EOS_OnlinePlatformType local_platform_type = EOS_OPT_Epic;
 
 EOS_EpicAccountId epic_from(const std::string& id_str) {
@@ -32,8 +31,7 @@ const char* or_null(const std::string& text) {
     return text.empty() ? 0 : text.c_str();
 }
 
-// A copied EOS_UserInfo owns its own strings; the game frees it through EOS_UserInfo_Release. We key
-// the store by the struct pointer we hand out, exactly as Presence does for EOS_Presence_Info.
+// The game frees it through EOS_UserInfo_Release; the store is keyed by the pointer we gave out.
 struct user_info_holder {
     EOS_UserInfo info;
     std::string country;
@@ -223,8 +221,7 @@ void sdk_userinfo::deliver_query(void* client_data, completion_delegate delegate
     callbacks_.add_callback(this, std::move(result));
 }
 
-// A query has nothing to fetch -- what we know, we already know -- so it settles on the next tick:
-// a name we hold succeeds, one we do not is NotFound.
+// Nothing to fetch: a name we hold succeeds on the next tick, another one is NotFound.
 void sdk_userinfo::query_user_info(const EOS_UserInfo_QueryUserInfoOptions* options,
                                    void* client_data,
                                    EOS_UserInfo_OnQueryUserInfoCallback delegate) {
@@ -285,8 +282,7 @@ void sdk_userinfo::query_user_info_by_display_name(
     info->ClientData = client_data;
     info->LocalUserId = epic_from(local);
     info->TargetUserId = epic_from(target);
-    // The header says this pointer is valid only during the callback, so we own the copy and free it
-    // in free_callback once the delegate has run.
+    // Valid only during the callback, and freed in free_callback.
     info->DisplayName = duplicate(name);
     result->set_done(true);
     callbacks_.add_callback(this, std::move(result));
@@ -339,8 +335,7 @@ EOS_EResult sdk_userinfo::copy_user_info(const EOS_UserInfo_CopyUserInfoOptions*
     if (options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // A rejected ApiVersion is an ABI mismatch, not a malformed request: the header names
-    // IncompatibleVersion for it, and a game uses that to pick an older call shape.
+    // The header names IncompatibleVersion, by which a game picks an older call.
     if (!version_ok(options->ApiVersion, EOS_USERINFO_COPYUSERINFO_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
@@ -428,9 +423,7 @@ EOS_EResult sdk_userinfo::copy_best_display_name_with_platform(
         !options->TargetUserId->valid) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // The only display name we hold is the Epic one. Asked for a specific other platform, we have no
-    // linked account to answer from, and returning the Epic bytes relabelled as that platform would
-    // assert an identity we do not have -- so the best name is indeterminate, as the header allows.
+    // No linked account of another platform is known, so the name is indeterminate, as the header allows.
     if (options->TargetPlatformType != local_platform_type) {
         return EOS_EResult::EOS_UserInfo_BestDisplayNameIndeterminate;
     }
@@ -457,8 +450,7 @@ bool sdk_userinfo::run_callbacks(frame_result&) {
     return false;
 }
 
-// The by-name and by-external completions own an echoed string the header says is valid only during
-// the callback. Once the delegate has run, we free it.
+// The strings are valid only during the callback.
 void sdk_userinfo::free_callback(frame_result& result) {
     if (result.type_id() == cb_query_by_name) {
         EOS_UserInfo_QueryUserInfoByDisplayNameCallbackInfo* info =

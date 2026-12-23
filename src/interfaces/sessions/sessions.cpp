@@ -18,9 +18,7 @@ namespace eosr {
 
 namespace {
 
-// The register/unregister callbacks hand the game an array of the players the call actually
-// changed. The ids are interned handles, so the array only holds pointers; it is freed in
-// free_callback when the result is done with.
+// The ids are interned; only the array is freed, in free_callback.
 EOS_ProductUserId* alloc_player_array(const std::vector<std::string>& ids) {
     if (ids.empty()) {
         return 0;
@@ -77,8 +75,7 @@ void remove_from(std::vector<std::string>& list, const std::string& value) {
 
 } // namespace
 
-// The header defines open connections as the public capacity minus the players actually
-// registered — not minus everyone present, which is what the reference emulator used.
+// By the header: the public capacity less the registered players, not less all who are present.
 u32 open_slots_of(const session_infos& infos) {
     const std::size_t taken = infos.registered_players.size();
     return (taken >= infos.max_players) ? 0 : infos.max_players - static_cast<u32>(taken);
@@ -221,8 +218,7 @@ EOS_NotificationId sdk_sessions::add_stub_notification(void* client_data,
     }
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(cb_notification, info_size, delegate);
-    // Every notification info begins with ClientData; the rest is filled at the event, which for
-    // the invite path does not happen yet.
+    // Every info begins with ClientData; the event fills the rest.
     void** client = static_cast<void**>(payload);
     *client = client_data;
     return callbacks_.add_notification(this, std::move(result), event);
@@ -232,7 +228,7 @@ void sdk_sessions::remove_notification(EOS_NotificationId id) {
     callbacks_.remove_notification(this, id);
 }
 
-// --- Session lifecycle ---
+// Session lifecycle
 
 void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* options,
                                   void* client_data, EOS_Sessions_OnUpdateSessionCallback delegate) {
@@ -261,8 +257,7 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
         if (entry != 0) {
             code = EOS_EResult::EOS_Sessions_SessionAlreadyExists;
         } else if (new_id.empty()) {
-            // The platform RNG failed us; better to fail the create than to seat a session under an
-            // empty id that would alias every other id-less lookup.
+            // Without random bytes: an empty id would match every other session that has none.
             code = EOS_EResult::EOS_UnexpectedError;
         } else {
             candidate.infos = object->infos;
@@ -271,8 +266,7 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
             candidate.infos.session_id = new_id;
             candidate.infos.owner_id = object->local_user;
             candidate.infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
-            // The host is in its own session, and registered, which is what lets it later answer
-            // a join and register others.
+            // The host is registered in its own session, so it can answer joins.
             candidate.infos.registered_players.push_back(object->local_user);
             candidate.infos.open_slots = open_slots_of(candidate.infos);
             commit = true;
@@ -280,8 +274,7 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
     } else if (entry == 0) {
         code = EOS_EResult::EOS_NotFound;
     } else {
-        // Build the replacement off to the side. The id, state, and roster belong to the live
-        // session and cannot be rewritten by staging a modification.
+        // Id, state and roster belong to the live session and are not staged.
         candidate = *entry;
         const std::string keep_id = entry->infos.session_id;
         const i32 keep_state = entry->infos.state;
@@ -348,9 +341,7 @@ void sdk_sessions::destroy_session(const EOS_Sessions_DestroySessionOptions* opt
         return;
     }
 
-    // Destroying a session we host ends it for everyone. Destroying one we merely joined is us
-    // leaving, so we give the seat back instead — otherwise the host holds it for a player who
-    // is standing in the menu, and a few rounds of joining and quitting fill the game with ghosts.
+    // In a session we only joined this gives our seat back; otherwise the host would keep it.
     byte_writer writer;
     if (entry->local_state == session::hosting) {
         session_destroy notice;
@@ -612,7 +603,7 @@ EOS_EResult sdk_sessions::dump_session_state(
     return EOS_EResult::EOS_Success;
 }
 
-// --- The engine hooks ---
+// The engine hooks
 
 bool sdk_sessions::run_callbacks(frame_result& result) {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
@@ -663,9 +654,7 @@ void sdk_sessions::free_callback(frame_result& result) {
     pending_finds_.erase(&result);
     pending_joins_.erase(&result);
 
-    // These callbacks hand the game heap of their own: the update its session strings, and
-    // register/unregister the arrays of players they changed. A null (an error path never filled
-    // them) deletes safely.
+    // These callbacks carry memory of their own; a null pointer is fine here.
     if (result.type_id() == cb_update) {
         EOS_Sessions_UpdateSessionCallbackInfo* info =
             result.get_callback<EOS_Sessions_UpdateSessionCallbackInfo>();
@@ -697,7 +686,7 @@ bool sdk_sessions::cb_run_frame() {
     return false;
 }
 
-// --- The network ---
+// The network
 
 bool sdk_sessions::on_network_message(const net_envelope& message) {
     if (message.source_id.empty() || message.source_id == settings_.product_user_id()) {
@@ -784,9 +773,7 @@ bool sdk_sessions::on_session_members(const net_envelope& message) {
     }
     const bool adding = message.type_tag == static_cast<u16>(message_type::session_register);
     const bool from_owner = message.source_id == entry->infos.owner_id;
-    // The host manages the whole roster; anyone else may only take itself out (leaving). A
-    // register from a non-host, or an unregister of anyone but the sender, is refused -- else
-    // a participant could evict the host, drop other players, or pad the roster with ghosts.
+    // Only the host manages the roster; anyone else may only take itself out.
     if (!from_owner) {
         if (adding) {
             return true;

@@ -34,17 +34,7 @@ u64 generate_lobby_incarnation() {
     return value;
 }
 
-// The ApiVersion at which each EOS_Lobby_CreateLobbyOptions field arrived. A game built against an
-// older SDK passes a *shorter* struct, so reading a field it does not have reads the game's own
-// memory -- and BucketId and LobbyId are pointers we would then build a std::string from.
-//
-// Epic's current headers carry only _API_LATEST, so these come from the struct as it stood in the
-// SDKs that shipped each version: 4 fields at v1 and 5 at v2 (the numbered structs, which stop at
-// SDK 1.8), 11 at v7, and 13 at v8. That pins every field we read.
-//
-// Note v6 added *two* fields at once (bEnableRTCRoom and its LocalRTCOptions), which is why the
-// count and the version part ways from there -- and why guessing a cutoff from a field's position
-// gets LobbyId and bEnableJoinById wrong by one.
+// The versions that added the fields: an older game passes a shorter struct, and reading on is unsafe.
 const i32 createlobby_with_allow_invites = 3;          // field 6
 const i32 createlobby_with_presence = 2;               // field 5
 const i32 createlobby_with_bucket_id = 4;              // field 7
@@ -53,9 +43,7 @@ const i32 createlobby_with_rtc_room = 6;               // fields 9 and 10
 const i32 createlobby_with_lobby_id = 7;               // field 11
 const i32 createlobby_with_join_by_id = 8;             // fields 12 and 13
 
-// Who inherits a lobby when its owner leaves: the smallest remaining member id. Every member runs
-// the same rule on the same roster, so they all agree on the heir without a round trip. Empty when
-// no one is left to take it.
+// The smallest id, so every member finds the same heir without asking.
 std::string elect_owner(const std::vector<lobby_member>& members, const std::string& leaving) {
     std::string chosen;
     for (std::size_t i = 0; i < members.size(); i++) {
@@ -248,9 +236,7 @@ void sdk_lobby::close_hosted_lobby(lobby& entry, bool permit_migration) {
     std::string heir = permit_migration ? heir_of(entry) : std::string();
     if (!heir.empty()) {
         candidate = handed_to(entry.infos, heir);
-        // Internal cleanup paths have no caller to retry a rejected handoff. If the bounded
-        // publication outbox cannot retain every failed recipient, close the lobby instead of
-        // creating a successor that might never learn it owns the lobby.
+        // Without room to tell every member the lobby closes, or its new owner might never know.
         if (!can_retain_snapshot_for_members(candidate, std::string())) {
             heir.clear();
             candidate = entry.infos;
@@ -281,8 +267,7 @@ void sdk_lobby::close_hosted_lobby(lobby& entry, bool permit_migration) {
         broadcast_to_members(entry, message_type::lobby_destroy, writer, std::string());
         return;
     }
-    // Migrate: name the heir, drop ourselves, and broadcast the new state as the outgoing owner --
-    // recipients accept it because we are still the owner they know, and the heir becomes the host.
+    // Sent while we are still the owner that the members know, so they accept the heir.
     refresh_cached_join_verdicts(entry, false);
     broadcast_lobby(entry);
 }
@@ -301,8 +286,7 @@ bool sdk_lobby::deliver_id(callback_type_id type, std::size_t info_size,
     return callbacks_.add_callback(this, std::move(result));
 }
 
-// A completion that carries only the common prefix and no LobbyId -- the LobbySearch Find callback,
-// whose struct has no id field. Writing an id past its two fields would overflow it.
+// The Find callback has no LobbyId, and writing one would go past the struct.
 void sdk_lobby::deliver_result(callback_type_id type, std::size_t info_size,
                                completion_delegate delegate, void* client_data, EOS_EResult code) {
     if (delegate == 0) {
@@ -317,7 +301,7 @@ void sdk_lobby::deliver_result(callback_type_id type, std::size_t info_size,
     callbacks_.add_callback(this, std::move(result));
 }
 
-// --- Lobby lifecycle ---
+// Lobby lifecycle
 
 void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* client_data,
                              EOS_Lobby_OnCreateLobbyCallback delegate) {
@@ -346,9 +330,7 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
         complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
-    // Every field past the first four is read only once the caller's version says it is there. The
-    // fallbacks are what the SDK did before each field existed, so an older game gets the behavior
-    // its own SDK would have given it.
+    // Read only from the version that has the field; the fallback is what the older SDK did.
     const i32 version = options->ApiVersion;
     const char* requested_id =
         (version >= createlobby_with_lobby_id) ? options->LobbyId : 0;
@@ -389,15 +371,13 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
     }
     created.infos.permission_level = static_cast<i32>(options->PermissionLevel);
     created.infos.max_members = options->MaxLobbyMembers;
-    // Invites were allowed before a game could say otherwise, and migration was not something a
-    // game could turn off, so an older struct means both stay on.
+    // Always on before the game could choose.
     created.infos.allow_invites = (version < createlobby_with_allow_invites) ||
                                   (options->bAllowInvites == EOS_TRUE);
     created.infos.allow_host_migration =
         (version < createlobby_with_disable_host_migration) ||
         (options->bDisableHostMigration != EOS_TRUE);
-    // RTC rooms and join-by-id did not exist at all before their fields did, so an older struct
-    // means off.
+    // These did not exist before their fields, so off.
     created.infos.allow_join_by_id = (version >= createlobby_with_join_by_id) &&
                                      (options->bEnableJoinById == EOS_TRUE);
     created.infos.rtc_enabled = (version >= createlobby_with_rtc_room) &&
@@ -439,15 +419,12 @@ void sdk_lobby::destroy_lobby(const EOS_Lobby_DestroyLobbyOptions* options, void
         complete(EOS_EResult::EOS_NotFound, lobby_id);
         return;
     }
-    // Only the owner may destroy a lobby. A joined member must use LeaveLobby; do not translate a
-    // mistaken destroy into a leave because the caller needs the ownership error and its membership
-    // must remain intact.
+    // Only the owner may destroy; a member gets the error and stays in.
     if (entry->local_state == lobby::hosting) {
         if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
             return;
         }
-        // Destroy is an explicit terminal operation. Host migration applies only when the owner
-        // leaves or disconnects; otherwise DestroyLobby would silently keep the lobby alive.
+        // No heir: a lobby that is destroyed must not live on.
         close_hosted_lobby(*entry, false);
         lobbies_.erase(lobby_id);
         return;
@@ -481,8 +458,7 @@ void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* cl
     }
     if (entry->local_state == lobby::hosting) {
         if (has_provisional_join(*entry)) {
-            // A graceful handoff cannot transfer the host-local admission token safely. Wait for
-            // the request-bound ACK or bounded lease expiry; explicit Destroy remains terminal.
+            // An heir cannot confirm the seat, so the owner waits for the ACK or the lease to end.
             complete(EOS_EResult::EOS_AlreadyPending, lobby_id);
             return;
         }
@@ -502,10 +478,7 @@ void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* cl
         const std::string corr = global_tracer().pending_corr();
         close_hosted_lobby(*entry, true);
         const std::size_t erased = lobbies_.erase(lobby_id);
-        // A sole owner leaving without an heir is equivalent to terminal removal, but that fact is
-        // useful as evidence only after both the network close and authoritative local erase have
-        // committed. Bind the redacted signal to the enclosing Leave operation; never emit it for
-        // a migration handoff or from an uncorrelated internal call.
+        // Traced only when both the close and the erase are done, and never for a handover.
         if (sole_owner && heir.empty() && erased == 1 && !corr.empty()) {
             std::vector<trace_field> fields;
             fields.push_back(make_field(
@@ -625,18 +598,14 @@ void sdk_lobby::request_member_update(const lobby& entry, const lobby_member& se
                                       const modification_object& object,
                                       const std::vector<session_attribute>& public_member,
                                       completion_delegate delegate, void* client_data) {
-    // A member's own change goes to the host, which is the source of truth and rebroadcasts.
-    // Keep our installed snapshot unchanged until that authenticated echo arrives. Otherwise
-    // the diff sees the optimistic copy as already current and suppresses the member-update
-    // notification the caller is waiting for.
+    // Our copy changes only with the host's answer, or the member's update would not be noticed.
     lobby_member_update update;
     update.request_id = allocate_request_id();
     update.lobby_id = entry.infos.lobby_id;
     update.incarnation = entry.infos.incarnation;
     update.expected_lobby_revision = entry.infos.revision;
     update.member = self;
-    // The host receives a complete replacement of this member's public record. Private deltas
-    // remain local and are committed only after the authenticated success response below.
+    // The whole public record; the private changes follow after the host's success.
     update.member.attributes = public_attributes(public_member);
     byte_writer writer;
     serialize(writer, update);
@@ -697,9 +666,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         complete(EOS_EResult::EOS_NotFound, object->lobby_id);
         return;
     }
-    // Only the host may change lobby-wide settings; anyone may change their own member attributes.
-    // A modification handle can outlive the snapshot from which it was created, so ownership and
-    // validation are evaluated against current state plus this handle's explicit deltas.
+    // Against the state of now, because the handle may be older than it.
     const bool is_owner = entry->infos.owner_id == settings_.product_user_id();
     const bool has_lobby_wide_delta =
         object->bucket_id_dirty || object->permission_level_dirty ||
@@ -719,10 +686,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         if (!pending->first->done() && pending->second.kind == pending_mutation::updating &&
             pending->second.lobby_id == entry->infos.lobby_id &&
             pending->second.local_membership_epoch == entry->local_membership_epoch) {
-            // Public/private visibility changes are one ordered member record. Serializing local
-            // proposals prevents an older PUBLIC write from overtaking a newer PRIVATE move at
-            // the authority. Keep the guard after promotion too: an old remote response must not
-            // overwrite a newer synchronous owner edit.
+            // One change at a time, so an older public write cannot overtake a newer private one.
             complete(EOS_EResult::EOS_AlreadyPending, object->lobby_id);
             return;
         }
@@ -736,17 +700,14 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
 
     const lobby_member* self = find_member(entry->infos, settings_.product_user_id());
     if (is_owner) {
-        // Prepare the next snapshot without exposing it. A full callback queue rejects the whole
-        // operation, including its revision change and member/lobby attributes.
+        // Built aside, so a refused completion changes nothing.
         const lobby candidate = updated_by_owner(*entry, *object, projected);
         if (!complete(EOS_EResult::EOS_Success, candidate.infos.lobby_id)) {
             return;
         }
         *entry = candidate;
         broadcast_lobby(*entry);
-        // The authoritative local snapshot changed synchronously once the success completion was
-        // admitted. Genuine EOS also queues one local LobbyUpdateReceived for this owner update;
-        // RoR2 uses it to re-read the retained details handle on a later Tick.
+        // The owner hears of its own update too, as with Epic's SDK; Risk of Rain 2 needs it.
         fire_lobby_update(callbacks_, this, entry->infos.lobby_id);
     } else if (self == 0 || self->revision == 0) {
         complete(EOS_EResult::EOS_NotFound, entry->infos.lobby_id);
@@ -787,8 +748,7 @@ void sdk_lobby::promote_member(const EOS_Lobby_PromoteMemberOptions* options, vo
     }
     const std::string target = options->TargetUserId->id_str;
     if (target == settings_.product_user_id()) {
-        // Promoting the current owner cannot change ownership. Treat it as an invalid request
-        // instead of converting our local state to joined and leaving the lobby with no host.
+        // The owner is promoted already; going on would leave the lobby without a host.
         complete(EOS_EResult::EOS_InvalidParameters, lobby_id);
         return;
     }
@@ -932,7 +892,7 @@ EOS_EResult sdk_lobby::is_rtc_room_connected(
     return EOS_EResult::EOS_Success; // voice rooms are not carried, so the output remains false
 }
 
-// --- network ---
+// network
 
 bool sdk_lobby::on_network_message(const net_envelope& message) {
     if (message.source_id.empty() || message.source_id == settings_.product_user_id()) {
@@ -976,8 +936,7 @@ bool sdk_lobby::on_network_message(const net_envelope& message) {
 }
 
 bool sdk_lobby::on_peer_connected(const net_envelope& message) {
-    // A connection lifecycle boundary starts a new authenticated generation. Never carry an
-    // authoritative publication queued for an older socket into it.
+    // Nothing meant for the old connection may go out on a new one.
     purge_publications_for_peer(message.source_id);
     retiring_publication_peers_.erase(message.source_id);
     connected_peers_.insert(message.source_id);
@@ -1010,8 +969,7 @@ bool sdk_lobby::on_peer_connected(const net_envelope& message) {
 }
 
 void sdk_lobby::forget_peer_requests(const std::string& peer) {
-    // A disconnected identity cannot reuse an old request cache entry after reconnecting. This
-    // also releases its bounded share immediately rather than waiting for global FIFO eviction.
+    // A peer that comes back starts with no cached answers.
     std::deque<join_cache_key>::iterator order = join_response_order_.begin();
     while (order != join_response_order_.end()) {
         if (order->first == peer) {
@@ -1069,19 +1027,13 @@ std::vector<frame_result*> sdk_lobby::release_joins_from_peer(const std::string&
                         : pending.target_authority) == peer &&
                    !pending_join_it->first->done()) {
             if (pending.cleaning_after_ack_timeout) {
-                // A predecessor may already have handed the lobby to a successor whose signed
-                // handoff was lost on this link. Its disconnect alone therefore proves neither
-                // absence nor authority; the bounded cleanup will quarantine if no proof lands.
+                // The lobby may have a new owner whose handover we missed, so the disconnect proves nothing.
                 continue;
             } else if (pending.awaiting_ack && prepare_join_cleanup(pending)) {
-                // The ACK may already have reached this authority and enabled a graceful
-                // handoff whose echo/snapshot was lost to us. Convert the hidden admission to
-                // the same proof-seeking cleanup path; owner loss alone cannot erase it.
+                // The host may have confirmed the seat and the echo got lost, so the cleanup has to find out.
                 continue;
             } else {
-                // A handoff containing our PUID may describe an older membership and is not
-                // proof that this exact join request was admitted. Fail the pending operation;
-                // the host's provisional-admission lease retires any unacknowledged seat.
+                // A handover with our id may mean an older membership, so it does not prove this join.
                 complete_pending_join(*pending_join_it->first,
                                       EOS_EResult::EOS_TimedOut, 0,
                                       std::string());
@@ -1092,10 +1044,7 @@ std::vector<frame_result*> sdk_lobby::release_joins_from_peer(const std::string&
 }
 
 void sdk_lobby::release_memberships_of_peer(const std::string& peer) {
-    // A peer that leaves takes its membership with it. If it owned a lobby we are in, that
-    // lobby is gone; if it was a member of one we host, we drop it and tell the rest. We work
-    // from a snapshot of the lobby ids and re-look-up each, because a notification fired here
-    // may re-enter and change the lobby map, which would invalidate a live iterator.
+    // By a copy of the ids, because a notification may change the map.
     std::vector<std::string> ids;
     ids.reserve(lobbies_.size());
     std::map<std::string, lobby>::const_iterator scan = lobbies_.begin();
@@ -1123,14 +1072,10 @@ void sdk_lobby::release_memberships_of_peer(const std::string& peer) {
                     pending->second.local_membership_epoch == entry->local_membership_epoch;
             }
             if (cleanup_waits_for_proof) {
-                // The disconnected identity may be only the predecessor we still know. Keep
-                // the exact hidden membership until portable authority/absence proof arrives.
+                // The one who left may be a former owner, so the hidden membership stays until proof comes.
                 continue;
             }
-            // Abrupt loss has no signed cutover/ack. Independent survivors may have different
-            // rosters and would elect different heirs, creating split-brain authorities and
-            // zombie seats. Fail closed; graceful LeaveLobby/PromoteMember still performs the
-            // explicit owner-signed migration path.
+            // Without a signed handover the survivors could choose different heirs, so the lobby ends.
             erase_pending_join_ack(ids[k], entry->local_membership_epoch,
                                    entry->infos.incarnation);
             lobbies_.erase(ids[k]);
@@ -1184,7 +1129,7 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
     return true;
 }
 
-// --- i_run_callback ---
+// i_run_callback
 
 void sdk_lobby::retry_join_acks(std::chrono::steady_clock::time_point now) {
     std::vector<std::string> retry_acks;
@@ -1262,8 +1207,7 @@ void sdk_lobby::retry_quarantined_cleanups(std::chrono::steady_clock::time_point
 }
 
 bool sdk_lobby::cb_run_frame() {
-    // Deliver any minted join-accepted events on the tick, matching how the UI interface re-fires a
-    // stored notification from its own frame rather than from inside network dispatch.
+    // On the tick and never from inside the network dispatch.
     requests_.run_frame([this](EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
         return fire_join_lobby_accepted(local_user, ui_event);
     });
@@ -1280,8 +1224,7 @@ bool sdk_lobby::search_ready(frame_result& result, void* handle,
     search_object* object = searches_.find(handle);
     if (object == 0) {
         global_tracer().record_search("lobby_cancelled", std::string(), 0);
-        // Releasing a search is cancellation. Keep the pending mapping until this Tick frees
-        // its retained slot, but replace the game's original delegate with a no-op.
+        // A release cancels: the entry stays until its slot is freed, but the game is not called.
         result.create_callback(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo), 0);
         result.set_done(true);
         return true;
@@ -1316,9 +1259,7 @@ bool sdk_lobby::join_ready(frame_result& result, pending_join& pending,
             return true;
         }
         if (now > pending.deadline) {
-            // The retry window is bounded, but absence is not inferred from silence. Move the
-            // exact membership into the hidden, same-ID-blocking quarantine so a successor's
-            // committed seat remains locally accountable until late proof resolves it.
+            // Silence proves nothing, so the membership is kept hidden and still blocks its id.
             complete_join_cleanup(result, false);
             return true;
         }
@@ -1334,9 +1275,7 @@ bool sdk_lobby::join_ready(frame_result& result, pending_join& pending,
         }
         if (pending.awaiting_ack) {
             if (prepare_join_cleanup(pending)) {
-                // The ACK may have committed the seat even though every echo was lost. Switch
-                // to a real retrying Leave transaction; the join callback stays pending until
-                // authenticated convergence rather than reporting a potentially false timeout.
+                // The seat may be confirmed although no echo came, so we leave it properly first.
                 send_pending_join_cleanup(pending);
             } else {
                 lobby* current = find_lobby(pending.request.lobby_id);
@@ -1443,8 +1382,7 @@ void sdk_lobby::free_callback(frame_result& result) {
         info->LobbyId = 0;
     }
     if (publish_join_update) {
-        // free_callback runs only after the Join delegate returns, so this event is queued behind
-        // the established JOINED -> Join callback prefix even when the ACK arrived before any Tick.
+        // Runs after the join delegate has returned, so the update comes behind it.
         fire_lobby_update(callbacks_, this, joined_lobby_id);
     }
 }

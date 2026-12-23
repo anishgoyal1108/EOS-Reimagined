@@ -36,14 +36,10 @@ const callback_type_id cb_query_nat = 6;
 const u16 default_port = 7777;
 const u16 default_additional_ports = 99;
 
-// The widest channel the API can express: EOS_P2P_SendPacketOptions::Channel is a uint8_t, so a
-// wire channel outside this range is malformed and must not be narrowed into it.
+// The API's channel is a uint8_t, so anything above is malformed.
 const i32 max_channel = 255;
 
-// An EOS queue size of zero is intentionally reported back as unlimited, but no process-owned
-// queue may actually retain unbounded memory. Four MiB accommodates thousands of maximum-size EOS
-// packets, while the packet ceiling closes the zero-byte/tiny-packet bypass. Event records are
-// independently bounded because dropped traffic must not merely move the growth into overflows_.
+// A size of zero is reported as unlimited, but no queue may grow without end; these limits always hold.
 const u64 hard_queue_bytes = 4u * 1024u * 1024u;
 const std::size_t hard_queue_packets = 4096;
 const std::size_t hard_pending_connection_events = 4096;
@@ -64,8 +60,7 @@ bool exceeds_byte_limit(u64 held, u64 arriving, u64 limit) {
     return held > limit || arriving > limit - held;
 }
 
-// Bounded string length, since the socket name is a fixed-size buffer that a hostile peer or a
-// careless caller may leave unterminated. We avoid strnlen, which is not standard C++11.
+// The socket name may come without its end; strnlen is not in C++11.
 std::size_t bounded_length(const char* text, std::size_t max_length) {
     std::size_t length = 0;
     while (length < max_length && text[length] != '\0') {
@@ -74,8 +69,7 @@ std::size_t bounded_length(const char* text, std::size_t max_length) {
     return length;
 }
 
-// A socket name is 1-32 characters drawn from a restricted alphabet. Anything else is malformed,
-// whether it came from the game or off the wire.
+// 1 to 32 characters of a small alphabet; checked for the game's names and the peers'.
 bool socket_name_is_valid(const std::string& name) {
     if (name.empty() || name.size() > EOS_P2P_SOCKETID_SOCKETNAME_SIZE - 1) {
         return false;
@@ -118,25 +112,18 @@ void write_socket_id(EOS_P2P_SocketId* out, const std::string& name) {
     std::memcpy(out->SocketName, name.data(), copy);
 }
 
-// An EOS option struct only ever gains fields, so a field is present exactly when the caller's
-// ApiVersion is at least the version that introduced it. A game built against an older SDK passes a
-// *shorter* struct, so reading a newer field reads whatever happens to sit after it in the game's
-// memory -- and for a pointer field we would then dereference that. These are the cutoffs; the
-// struct histories are in the SDK's versioned headers.
+// The versions that added the fields: an older game passes a shorter struct, and reading on is unsafe.
 const i32 sendpacket_with_reliability = 2;
 const i32 sendpacket_with_disable_auto_accept = 3;
 const i32 receivepacket_with_requested_channel = 2;
 const i32 packet_size_with_requested_channel = 2;
 
-// The channel a caller is asking for, or none when its struct is too old to have said. Never read
-// from a struct that does not have the field.
+// Null when the caller's struct is too old to have the field.
 const u8* requested_channel_of(i32 version, i32 introduced, const u8* field) {
     return (version >= introduced) ? field : 0;
 }
 
-// Whether a packet has to arrive. A struct older than the reliability field is from a game that
-// never had the option, so it never asked us to drop anything: we treat it as reliable, which can
-// only ever deliver more than was promised.
+// A game older than the field never asked for loss, so its packets are reliable.
 bool packet_must_arrive(const EOS_P2P_SendPacketOptions* options) {
     if (options->ApiVersion < sendpacket_with_reliability) {
         return true;
@@ -144,9 +131,7 @@ bool packet_must_arrive(const EOS_P2P_SendPacketOptions* options) {
     return options->Reliability != EOS_EPacketReliability::EOS_PR_UnreliableUnordered;
 }
 
-// Packet bodies can contain credentials or arbitrary game data, so diagnostics record only the
-// bounded routing metadata needed to explain traffic. Peer and socket values go through the same
-// per-run pseudonymizer as every other network record.
+// Never the packet's body, which may hold anything; the peer and the socket are pseudonyms.
 void trace_packet(const char* event, const std::string& peer, const std::string& socket,
                   u8 channel, std::size_t bytes, bool include_reliability, bool reliable) {
     tracer& trace = global_tracer();
@@ -255,8 +240,7 @@ std::size_t sdk_p2p::last_notification_attempt_count() const {
 }
 
 bool sdk_p2p::can_create_connection(const std::string& peer) const {
-    // The router authenticates/stamps source ids and admits at most peer_capacity() live peers.
-    // Keep a second aggregate guard here so this class stays bounded even when exercised directly.
+    // The router limits its peers too; this keeps the map finite without it.
     const std::size_t per_peer = static_cast<std::size_t>(EOS_P2P_MAX_CONNECTIONS);
     if (connections_.size() >= message_router::peer_capacity() * per_peer) {
         return false;
@@ -284,8 +268,7 @@ void sdk_p2p::remember_filter(EOS_NotificationId id, const EOS_P2P_SocketId* soc
 void sdk_p2p::queue_event(pending_event::kind type, const std::string& peer,
                           const std::string& socket, EOS_EConnectionClosedReason reason,
                           bool reconnected) {
-    // Drop newest deterministically. Retaining a notification about every hostile connect/close
-    // cycle would otherwise leave the connection map bounded while moving the leak here.
+    // The newest goes, or many short connections would fill this list instead of the map.
     if (pending_events_.size() >= hard_pending_connection_events) {
         return;
     }
@@ -325,8 +308,7 @@ void sdk_p2p::queue_event(pending_event::kind type, const std::string& peer,
     trace.record_net(net_event, fields, type == pending_event::interrupted);
 }
 
-// An empty peer or socket means every one of them, so this is both "drop what this peer sent" and
-// "drop everything the game asked us to clear".
+// An empty peer or socket means all of them.
 void sdk_p2p::flush_packets(const std::string& peer, const std::string& socket) {
     std::deque<received_packet>::iterator it = receive_queue_.begin();
     while (it != receive_queue_.end()) {
@@ -374,8 +356,7 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
         (options->ApiVersion >= sendpacket_with_disable_auto_accept) &&
         (options->bDisableAutoAcceptConnection == EOS_TRUE);
 
-    // This result is defined by connection state, not queue pressure. Keep it ahead of delayed
-    // admission so a full queue cannot turn an explicit no-auto-accept request into LimitExceeded.
+    // Before the queue limits, so a full queue cannot change this answer into LimitExceeded.
     const bool request_waits = it != connections_.end() && it->second.state == connection_requested;
     const bool none = it == connections_.end() || it->second.state == connection_closed;
     if (disable_auto_accept && (none || request_waits)) {
@@ -396,9 +377,7 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     const bool may_wait = options->bAllowDelayedDelivery == EOS_TRUE ||
                           (reliable && it != connections_.end() && it->second.interrupted);
 
-    // Admission is transactional: a rejected delayed packet must not create a connection or send
-    // its request first. The configured value remains EOS-visible, while the effective value is
-    // always finite and the packet count handles empty payloads.
+    // Checked before anything changes: a refused packet must not leave a connection or a request behind.
     if (will_wait && may_wait) {
         const u64 held = outgoing_queued_bytes();
         const u64 limit = effective_queue_bytes(outgoing_queue_max_bytes_);
@@ -417,8 +396,7 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     }
 
     if (it->second.state != connection_open) {
-        // The peer has not agreed yet. Delayed delivery means holding the packet until it does;
-        // without it the packet is dropped, which is what the API promises.
+        // Delayed delivery holds the packet until the peer agrees; without it the packet is dropped.
         if (!may_wait) {
             return EOS_EResult::EOS_Success;
         }
@@ -618,14 +596,7 @@ bool sdk_p2p::send_p2p(message_type type, const std::string& peer, const std::st
     byte_writer writer;
     serialize(writer, payload);
 
-    // A game that asked for an unreliable packet is not only saying it can live without this one --
-    // it is saying it does not want the *next* one stuck behind it. A reliable stream cannot promise
-    // that: one lost segment there holds up every packet after it, including the ones that arrived
-    // perfectly well. So this goes as a datagram, and if it is lost it is lost.
-    //
-    // The mesh still carries it when the datagram path cannot yet -- we have met the peer but it has
-    // not told us where its datagrams go. Arriving reliably when unreliable was asked for is a
-    // promise kept too well, never one broken, so the fallback is always safe.
+    // A lost datagram holds up nothing after it. Until the peer's port is known, the mesh carries it.
     if (!reliable && type == message_type::p2p_data &&
         network_.send_datagram(peer, writer.data())) {
         return true;
@@ -678,8 +649,7 @@ EOS_EResult sdk_p2p::receive_packet(const EOS_P2P_ReceivePacketOptions* options,
         if (requested != 0 && it->channel != *requested) {
             continue;
         }
-        // A buffer smaller than the packet truncates it rather than failing; the caller sizes the
-        // buffer with GetNextReceivedPacketSize to avoid losing data. Either way it is consumed.
+        // A small buffer cuts the packet; it is used up either way.
         const std::size_t copied = (it->data.size() < options->MaxDataSizeBytes)
                                        ? it->data.size()
                                        : static_cast<std::size_t>(options->MaxDataSizeBytes);
@@ -716,8 +686,7 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
     }
 
     if (it != connections_.end() && it->second.state == connection_requested) {
-        // The peer asked and the game has now said yes, so both sides have agreed: the connection
-        // is open, and telling the peer completes it on its side too.
+        // Both sides have agreed now, and the answer opens it on the peer's side too.
         accept_request(key, it->second);
         return EOS_EResult::EOS_Success;
     }
@@ -793,8 +762,6 @@ EOS_EResult sdk_p2p::close_connections(const EOS_P2P_CloseConnectionsOptions* op
 
 namespace {
 
-// Every connection notification is registered the same way: validate the local user and the
-// optional socket filter, then stash the payload the event loop fills in.
 template <class info_type, class delegate_type>
 EOS_NotificationId register_connection_notify(callback_manager& callbacks, i_run_callback* owner,
                                               callback_type_id type, void* client_data,
@@ -867,8 +834,7 @@ EOS_NotificationId sdk_p2p::add_notify_incoming_packet_queue_full(
     if (delegate == 0) {
         return EOS_INVALID_NOTIFICATIONID;
     }
-    // The incoming queue is only bounded once a game sets a limit; until a packet would overflow
-    // that limit this notification stays registered and silent.
+    // Silent until the game sets a limit and a packet goes over it.
     return register_connection_notify<EOS_P2P_OnIncomingPacketQueueFullInfo>(
         callbacks_, this, cb_packet_queue_full, client_data, delegate,
         "P2PIncomingPacketQueueFull");
@@ -971,9 +937,7 @@ u64 sdk_p2p::incoming_queued_bytes() const {
     return total;
 }
 
-// A packet we are holding for a peer that has not agreed to the connection yet is a packet we have
-// not sent. That is the only outgoing queue we own -- once a connection is open, a packet goes
-// straight out and the mesh's own backpressure takes over.
+// Only packets for peers that have not agreed yet; on an open connection nothing waits here.
 u64 sdk_p2p::outgoing_queued_bytes() const {
     u64 total = 0;
     std::map<connection_key, connection>::const_iterator it = connections_.begin();
@@ -1021,17 +985,11 @@ EOS_EResult sdk_p2p::clear_packet_queue(const EOS_P2P_ClearPacketQueueOptions* o
         !id_registry::instance().owns_product_user_id(options->RemoteUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // Null means every socket by contract. A non-null malformed id must not be normalized to an
-    // empty string, because empty is our internal wildcard and would clear substantially more than
-    // the caller named.
+    // Null means every socket. A malformed id must not turn into that.
     if (options->SocketId != 0 && !socket_id_is_valid(options->SocketId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // Both queues go. The packets we are holding for the game to receive, and the ones we are
-    // holding to send once a peer agrees -- a game that clears its queues and then watches an
-    // obsolete packet go out anyway has not cleared the thing it was worried about.
-    //
-    // No peer named means every peer, and no socket named means every socket.
+    // Received packets and waiting ones both go. No peer means every peer, and no socket every socket.
     const std::string peer =
         (options->RemoteUserId != 0) ? options->RemoteUserId->id_str : std::string();
     const std::string socket =
@@ -1072,10 +1030,7 @@ void sdk_p2p::fire_connection_notifications(const notification_batch& batch,
         EOS_P2P_SocketId socket;
         write_socket_id(&socket, event.socket);
 
-        // Each event owns a clone of the persistent registration and a copy of its SocketId, so
-        // delivery can occur after this frame returns and RemoveNotify can be quiescent. Counting
-        // happens before filtering/cloning so mismatched filters and retiring registrations cannot
-        // turn into unbounded work.
+        // Counted before the filter, so many registrations that do not match cannot make unbounded work.
         for (std::size_t n = 0;
              n < ids->size() && attempts < hard_notification_attempts_per_frame; n++) {
             ++attempts;
@@ -1127,8 +1082,7 @@ void sdk_p2p::fire_connection_notifications(const notification_batch& batch,
     }
 }
 
-// The queue-full notification is not filtered by socket -- it is about the queue, not a connection --
-// so it does not go through fire_connection_notifications.
+// It is about the queue and no connection, so no socket filter applies.
 void sdk_p2p::fire_queue_full_notifications(const std::vector<EOS_NotificationId>& ids,
                                             std::size_t& attempts) {
     std::vector<overflow_packet> dropped;
@@ -1151,9 +1105,7 @@ void sdk_p2p::fire_queue_full_notifications(const std::vector<EOS_NotificationId
             }
             EOS_P2P_OnIncomingPacketQueueFullInfo* info =
                 note->get_callback<EOS_P2P_OnIncomingPacketQueueFullInfo>();
-            // The limit that turned this packet away, not whatever the limit is by the time the
-            // game hears about it -- a game that raised it in between would otherwise be handed an
-            // event describing a packet that would have fit.
+            // The limit of that moment; the game may have changed it since.
             info->PacketQueueMaxSizeBytes = dropped[i].queue_max_bytes;
             info->PacketQueueCurrentSizeBytes = dropped[i].queue_size_bytes;
             info->OverflowPacketLocalUserId = local;
@@ -1176,8 +1128,7 @@ bool sdk_p2p::cb_run_frame() {
     }
 
     notification_batch batch;
-    // At most five registration-table scans occur in a frame, regardless of event count. Skip
-    // whole families that have no retained events.
+    // One lookup per type and frame, and none for types without an event.
     if (!pending_events_.empty()) {
         batch.requests = callbacks_.notification_ids(this, cb_connection_request);
         batch.established = callbacks_.notification_ids(this, cb_connection_established);
@@ -1193,8 +1144,7 @@ bool sdk_p2p::cb_run_frame() {
         fire_connection_notifications(batch, attempts);
     }
     if (!overflows_.empty()) {
-        // Call even after the shared budget is exhausted so the already-retained records are
-        // dropped this frame instead of becoming an attacker-controlled permanent backlog.
+        // Also with no budget left, so that the records are dropped in this frame.
         fire_queue_full_notifications(batch.queue_full, attempts);
     }
     last_notification_attempts_ = attempts;
@@ -1208,8 +1158,7 @@ bool sdk_p2p::run_callbacks(frame_result&) {
 }
 
 void sdk_p2p::free_callback(frame_result& result) {
-    // Persistent registrations keep SocketId null. Each cloned connection event owns its copy and
-    // reaches this hook whether it fires, is removed before delivery, or is rejected while retiring.
+    // Each copied event owns its SocketId; the registrations keep a null one.
     if (result.type_id() == cb_connection_request) {
         EOS_P2P_OnIncomingConnectionRequestInfo* info =
             result.get_callback<EOS_P2P_OnIncomingConnectionRequestInfo>();
@@ -1235,8 +1184,7 @@ void sdk_p2p::free_callback(frame_result& result) {
 
 void sdk_p2p::remember_overflow(u8 channel, u32 packet_size, u64 queue_size,
                                 u64 queue_max) {
-    // The packet itself is already dropped. Once the finite event budget is full, later records
-    // are dropped too; otherwise a queue cap could be bypassed by flooding its notification list.
+    // The packet is gone already; the list of losses must stay finite too.
     if (overflows_.size() >= hard_pending_overflow_events) {
         return;
     }
@@ -1249,8 +1197,7 @@ void sdk_p2p::remember_overflow(u8 channel, u32 packet_size, u64 queue_size,
 }
 
 bool sdk_p2p::on_network_message(const net_envelope& message) {
-    // A peer whose connection to us went away takes its connections with it. The mesh tells us
-    // through these synthetic events, which is the only warning the game will get.
+    // The mesh's peer events are the only sign that a connection has gone.
     if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
         lose_peer(message.source_id);
         return true;
@@ -1260,9 +1207,7 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
         return true;
     }
 
-    // A peer controls every byte of this envelope, so nothing here is trusted. We drop our own
-    // looped-back messages, anything addressed to someone else, and anything malformed, before it
-    // can reach the packet queue or fire a notification.
+    // A peer controls every byte here, so ours, misaddressed and malformed messages go first.
     if (message.source_id.empty() || message.source_id == settings_.product_user_id()) {
         return true;
     }
@@ -1296,16 +1241,14 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
     }
 
     if (message.type_tag == static_cast<u16>(message_type::p2p_data)) {
-        // The wire channel is wider than the API's uint8_t, so an out-of-range channel is
-        // malformed rather than something to narrow into a valid one.
+        // Wider on the wire than in the API.
         if (payload.channel < 0 || payload.channel > max_channel) {
             return true;
         }
         if (payload.data.size() > EOS_P2P_MAX_PACKET_SIZE) {
             return true;
         }
-        // Data only reaches the game on a connection it agreed to. A peer that sends before we
-        // accept is asking to connect, so we surface that instead of handing over its bytes.
+        // Before we accept, data is only a request to connect.
         if (it == connections_.end()) {
             if (!can_create_connection(key.peer)) {
                 return true;
@@ -1321,9 +1264,7 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
             return true;
         }
 
-        // The game asked us to hold no more than this much. Taking the packet anyway would let a
-        // peer grow the queue without bound, and the game would never learn it was happening -- so
-        // we turn the packet away and tell it which one it lost.
+        // Over the game's limit the packet is refused, and the game is told which one it lost.
         const u64 held = incoming_queued_bytes();
         const u64 arriving = static_cast<u64>(payload.data.size());
         const u64 limit = effective_queue_bytes(incoming_queue_max_bytes_);
@@ -1356,8 +1297,7 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
             return true;
         }
         if (it->second.state == connection_pending) {
-            // We both reached for the connection at once. Each side already wants it, so agreeing
-            // is all that is left.
+            // Both sides asked at the same time, so both agree.
             accept_request(key, it->second);
             return true;
         }
@@ -1370,8 +1310,7 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
     }
 
     if (message.type_tag == static_cast<u16>(message_type::p2p_connect_response)) {
-        // Only a connection we asked for can be established by a response; an unsolicited one is a
-        // peer trying to open a connection we never agreed to.
+        // An answer opens only a connection that we asked for.
         if (it != connections_.end() && it->second.state == connection_pending) {
             establish(key, it->second);
         }

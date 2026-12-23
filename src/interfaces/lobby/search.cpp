@@ -58,9 +58,7 @@ bool valid_wire_search(const lobby_search& query) {
 }
 
 bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& query) const {
-    // Invite and presence authorization are not implemented. No search by a game may disclose a
-    // restricted lobby: exact-id probes are currently fanned out to authenticated LAN peers, so
-    // treating possession as a secret bearer would be unsafe.
+    // Invites cannot be checked yet, so no game's search shows a restricted lobby.
     if (!open_without_invite(infos, query.by_accept)) {
         return false;
     }
@@ -291,14 +289,11 @@ void sdk_lobby::search_find(void* handle, const EOS_LobbySearch_FindOptions* opt
         return;
     }
 
-    // Prepare the next search entirely off-object. A completed result set remains readable until
-    // the new Find has actually secured a callback slot; callback backpressure must reject the
-    // operation, not erase the caller's last successful results.
+    // Built aside, so a refused callback leaves the last results as they are.
     lobby_search query = object->query;
     query.search_id = std::to_string(next_search_id_);
     std::vector<lobby_infos> results = hosted_search_results(query);
-    // A target user may be an ordinary member; only the lobby authority advertises it. Query every
-    // connected authority candidate and let each host apply the roster predicate.
+    // The target may be a plain member, so every host is asked and looks into its own roster.
     std::set<std::string> awaiting = connected_peers_;
     byte_writer request_payload;
     if (!awaiting.empty()) {
@@ -318,8 +313,7 @@ void sdk_lobby::search_find(void* handle, const EOS_LobbySearch_FindOptions* opt
         return;
     }
 
-    // A dropped completion must not leave a search running or put an unobservable request on the
-    // wire. Only an operation with a retained callback transitions to searching and contacts peers.
+    // Only once the completion is accepted.
     ++next_search_id_;
     object->active_query = std::move(query);
     object->request_payload = std::move(request_payload);
@@ -450,8 +444,7 @@ bool sdk_lobby::on_lobby_search_response(const net_envelope& message) {
         global_tracer().record_search("lobby_response", message.source_id,
                                       answer.lobbies.size());
         object->awaiting.erase(peer);
-        // Each authority supplies one accepted reply; only rows in this reply can share
-        // both owner and lobby ID. Keep arrival order for CopySearchResultByIndex.
+        // In order of arrival, by which CopySearchResultByIndex counts.
         std::map<std::string, std::size_t> positions;
         for (lobby_infos& row : answer.lobbies) {
             if (object->results.size() >= object->active_query.max_results) {

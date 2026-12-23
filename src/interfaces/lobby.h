@@ -28,11 +28,7 @@ class callback_manager;
 class message_router;
 class sdk_connect;
 
-// The Lobby interface: persistent, owner-run groups a player joins and stays in, with a member list
-// and per-member attributes. Structurally the Sessions interface plus members and an owner who has
-// authority over the roster -- authority that now rests on the connection-bound source id, so only
-// the real host can promote, kick, or admit. RTC voice rooms are named but not carried.
-// Spec: EOSSDK_Lobby (wiki/developers/internals/lobby.qmd), lobby protocol (wiki/developers/internals/protocol.qmd)
+// Lobbies: a roster with attributes, run by an owner whose word counts by its proven id. No voice.
 class sdk_lobby : public i_run_callback, public i_run_network, public i_join_route {
 public:
     sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,
@@ -45,7 +41,7 @@ public:
     void emu_init();
     void emu_deinit();
 
-    // --- Lobby ---
+    // Lobby
     void create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* client_data,
                       EOS_Lobby_OnCreateLobbyCallback delegate);
     void destroy_lobby(const EOS_Lobby_DestroyLobbyOptions* options, void* client_data,
@@ -100,17 +96,13 @@ public:
         options.ApiVersion = EOS_LOBBY_ADDNOTIFYLOBBYMEMBERSTATUSRECEIVED_API_LATEST;
         return add_notify_lobby_member_status_received(&options, client_data, delegate);
     }
-    // Promoted out of the generic stub: the join-accepted notification actually fires now, driven by
-    // the local control broker. A dedicated callback type id keeps it distinguishable from the other
-    // registrations so fire_join_lobby_accepted can find exactly these payloads.
+    // Fired by the control broker; its own type id lets fire_join_lobby_accepted find it.
     EOS_NotificationId add_notify_join_lobby_accepted(
         const EOS_Lobby_AddNotifyJoinLobbyAcceptedOptions* options, void* client_data,
         EOS_Lobby_OnJoinLobbyAcceptedCallback delegate);
     void remove_notify(EOS_NotificationId id);
 
-    // --- Companion join path (wiki/developers/internals/companion-client.qmd) ---
-    // Resolve a details handle for an accepted UI event from its immutable lobby snapshot, exactly as
-    // a search result would -- so the game's own EOS_Lobby_JoinLobby completes the join over the mesh.
+    // Gives details from the event's snapshot, as a search would, so the game's own JoinLobby does the join.
     EOS_EResult copy_lobby_details_by_ui_event(
         const EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions* options, EOS_HLobbyDetails* out);
     // Queue one copy of each live join-accepted notification; false when none was queued.
@@ -121,15 +113,14 @@ public:
     u64 begin_room_list(const std::set<std::string>& peers) override;
     join_requests& requests() override { return requests_; }
 
-    // Register a notification that never fires (invites, RTC, overlay -- deferred), so a game that
-    // subscribes still gets a valid id and does not break.
+    // For notifications that never fire here; the game still gets a valid id to remove.
     EOS_NotificationId add_stub_notification(void* client_data, completion_delegate delegate,
                                              std::size_t info_size, const char* event);
     // Report a stubbed async completion (invites, RTC) as EOS_NotImplemented.
     void queue_stub_result(void* client_data, completion_delegate delegate, std::size_t info_size,
                            EOS_EResult code = EOS_EResult::EOS_NotImplemented);
 
-    // --- LobbyModification sub-handle ---
+    // LobbyModification sub-handle
     EOS_EResult modification_set_bucket_id(void* handle,
                                            const EOS_LobbyModification_SetBucketIdOptions* options);
     EOS_EResult modification_set_permission_level(
@@ -150,7 +141,7 @@ public:
         void* handle, const EOS_LobbyModification_RemoveMemberAttributeOptions* options);
     void modification_release(void* handle);
 
-    // --- LobbySearch sub-handle ---
+    // LobbySearch sub-handle
     EOS_EResult search_set_lobby_id(void* handle, const EOS_LobbySearch_SetLobbyIdOptions* options);
     EOS_EResult search_set_target_user(void* handle,
                                        const EOS_LobbySearch_SetTargetUserIdOptions* options);
@@ -174,7 +165,7 @@ public:
                                    EOS_HLobbyDetails* out);
     void search_release(void* handle);
 
-    // --- LobbyDetails sub-handle ---
+    // LobbyDetails sub-handle
     EOS_EResult details_copy_info(void* handle, const EOS_LobbyDetails_CopyInfoOptions* options,
                                   EOS_LobbyDetails_Info** out);
     EOS_EResult details_copy_info(void* handle, EOS_LobbyDetails_Info** out) {
@@ -213,7 +204,7 @@ public:
         EOS_Lobby_Attribute** out);
     void details_release(void* handle);
 
-    // --- i_run_callback ---
+    // i_run_callback
     bool cb_run_frame() override;
     bool run_callbacks(frame_result& result) override;
     void free_callback(frame_result& result) override;
@@ -247,40 +238,31 @@ public:
         max_quarantine_retries_per_frame_ = limit;
     }
 
-    // --- i_run_network ---
+    // i_run_network
     bool on_network_message(const net_envelope& message) override;
 
 private:
     // A lobby we host or joined. One map for both; which it is shows in `local_state`.
     struct lobby {
         enum local_state_kind { hosting, joining, admitting, joined, quarantined };
-        // `infos` is always safe to serialize: private attributes are process-local overlays and
-        // never enter the authoritative/network snapshot.
+        // Safe to send: private attributes are kept apart and never enter it.
         lobby_infos infos;
         std::vector<session_attribute> private_lobby_attributes;
         std::vector<session_attribute> private_member_attributes;
-        // Remote private-only mutations may complete out of order. The newest successful request
-        // for each key wins, independently of callback/packet arrival order.
+        // The newest successful request for a key wins, in whatever order the answers come.
         std::map<std::string, u64> private_member_committed_request_ids;
-        // A signed transition from a future owner can overtake the predecessor's handoff. Several
-        // mutually inconsistent revisions may arrive before that source gains authority, so retain
-        // a bounded revision set and validate newest-to-oldest once the chain reaches it.
+        // Records of a future owner that came before the handover, checked from the newest down.
         std::map<std::string, std::map<u64, lobby_infos> > deferred_authority_snapshots;
-        // If the bounded candidate set overflows, do not guess which discarded branch was valid.
-        // The source must later send a directly-authoritative record beyond this high watermark.
+        // After an overflow the source has to send a record newer than this one.
         std::map<std::string, u64> deferred_authority_snapshot_overflow_revisions;
         std::map<std::string, lobby_destroy> deferred_authority_terminals;
         std::string local_user;
         local_state_kind local_state;
-        // Admission is game-visible after commit, but Lobby-update notifications remain behind the
-        // established JOINED -> join callback barrier until that callback has actually returned.
+        // The game hears LobbyUpdate only after its join callback has returned.
         bool suppress_notifications_until_join_callback;
-        // Process-local identity of this particular membership. It changes on every create/join so
-        // delayed callbacks and modification handles cannot cross a leave/destroy + same-LobbyId rejoin.
+        // New on every create and join, so an old callback or handle never touches a later membership.
         u64 local_membership_epoch;
-        // First authoritative revision of the current local host tenure. A Leave prepared before
-        // ownership moved away must not become executable if ownership later cycles back while the
-        // member revision happens to remain unchanged.
+        // A Leave from before the ownership went away and came back must not count again.
         u64 host_tenure_start_revision;
         lobby()
             : local_state(joining), suppress_notifications_until_join_callback(false),
@@ -292,9 +274,7 @@ private:
         std::string local_user;
         u64 local_membership_epoch;
         lobby_infos infos;
-        // Lobby-wide setters are deltas, not a replacement snapshot. Multiple handles may be
-        // based on different revisions, so UpdateLobby must apply only the fields/keys that the
-        // caller actually touched to the current authoritative state.
+        // Setters are deltas: UpdateLobby applies only what the caller touched to the current state.
         bool bucket_id_dirty;
         bool permission_level_dirty;
         bool max_members_dirty;
@@ -312,8 +292,7 @@ private:
     };
 
     struct search_object {
-        // Setters configure the next Find even while one is pending. The admitted request owns a
-        // deep snapshot so later setter calls cannot change response validation or retry bytes.
+        // For the next Find; a running one has a copy of its own.
         lobby_search query;
         lobby_search active_query;
         byte_writer request_payload;
@@ -392,8 +371,7 @@ private:
                                          const std::string& except) const;
     std::string heir_of(const lobby& entry) const;
     lobby_infos handed_to(const lobby_infos& infos, const std::string& heir) const;
-    // Retire a lobby we host. LeaveLobby may hand it to a survivor when migration is enabled;
-    // DestroyLobby always closes it for every member. Does not erase our own copy; the caller does.
+    // The caller erases our own copy. With `permit_migration` the lobby may go to a survivor instead.
     void close_hosted_lobby(lobby& entry, bool permit_migration);
     void send_accept_search(const std::string& search_id, const std::string& peer);
     bool lobby_matches(const lobby_infos& infos, const lobby_search& query) const;
@@ -489,8 +467,7 @@ private:
                                const std::vector<session_attribute>& public_member,
                                completion_delegate delegate, void* client_data);
 
-    // True only when the completion was retained. Stateful async calls use this as their
-    // admission point and do not commit local state or put anything on the wire when it fails.
+    // False when the completion was refused; then nothing may change or be sent.
     bool deliver_id(callback_type_id type, std::size_t info_size, completion_delegate delegate,
                     void* client_data, EOS_EResult code, const std::string& lobby_id);
     void deliver_result(callback_type_id type, std::size_t info_size, completion_delegate delegate,
@@ -525,9 +502,7 @@ private:
         lobby_leave_request cleanup_leave;
         std::string cleanup_target_authority;
         std::vector<u8> cleanup_request_payload;
-        // Authorities to which a cleanup Leave actually entered the transport. Success must not
-        // become visible while one of these identities still owns the lobby: that in-flight Leave
-        // could remove the exact seat immediately after the callback.
+        // Hosts that got our cleanup Leave: it could still take the seat after a success was reported.
         std::set<std::string> cleanup_contacted_authorities;
         EOS_EResult best_error;
         std::chrono::steady_clock::time_point next_retry;
@@ -541,9 +516,7 @@ private:
               best_error(EOS_EResult::EOS_NotFound) {}
     };
     std::map<frame_result*, pending_join> pending_joins_;
-    // A proof timeout is game-invisible but cannot erase a possibly committed successor seat.
-    // Retain a bounded, exact-incarnation quarantine that can still consume late terminal/absence
-    // proof or retarget its Leave after a predecessor-authenticated handoff.
+    // Memberships whose fate is unknown after a timeout; the game sees none of them.
     std::map<std::string, pending_join> quarantined_join_cleanups_;
     std::string quarantine_retry_cursor_;
 
@@ -597,8 +570,7 @@ private:
 
     typedef std::pair<std::string, u64> join_cache_key;
     struct join_cache_entry {
-        // Keep the exact authenticated request bytes. A hash alone would make an idempotency
-        // decision depend on collision resistance even though requests are small and bounded.
+        // The bytes and no hash, so whether two requests are the same rests on no hash function.
         std::vector<u8> request_payload;
         lobby_join_response response;
     };
@@ -619,9 +591,7 @@ private:
 
         request_replay_window() : high_watermark(0) {}
     };
-    // Request IDs are process-global at the sender. A bounded per-connection sliding window admits
-    // modest cross-operation reordering without retaining one permanent key per historical
-    // operation; IDs below the floor remain stale after exact Join/mutation cache eviction.
+    // Recent request ids of each peer, so an old request is not run again after its cache entry has gone.
     std::map<std::string, request_replay_window> request_replay_windows_;
 
     struct mutation_cache_entry {
@@ -689,9 +659,7 @@ private:
     bool registered_;
 };
 
-// The structs CopyInfo / CopyMemberInfo / CopyAttribute hand the game, freed through these.
-// Shared with the flat RTC-room shim so every Lobby entry point applies the same nested-version
-// rule. A null override selects EOS defaults and is therefore compatible.
+// The flat RTC functions use this too. A null pointer means the defaults.
 bool lobby_local_rtc_options_version_ok(const EOS_Lobby_LocalRTCOptions* options);
 void release_lobby_details_info(EOS_LobbyDetails_Info* info);
 void release_lobby_details_member_info(EOS_LobbyDetails_MemberInfo* info);

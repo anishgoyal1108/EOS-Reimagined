@@ -64,8 +64,7 @@ EOS_EResult sdk_lobby::copy_lobby_details_by_ui_event(
     if (event == 0) {
         return EOS_EResult::EOS_NotFound;
     }
-    // A snapshot handle, exactly like search_copy_result: the details follow the immutable snapshot
-    // the event was accepted against, and a later JoinLobby with it meets the host over the mesh.
+    // From the event's snapshot, like search_copy_result; a later JoinLobby then asks the host.
     std::unique_ptr<details_object> copy(new details_object());
     copy->infos = event->infos;
     copy->by_accept = true;

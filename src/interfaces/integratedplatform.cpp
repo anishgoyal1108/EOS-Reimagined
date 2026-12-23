@@ -16,10 +16,7 @@ namespace {
 
 const callback_type_id cb_login_status_changed = 1;
 
-// The containers a game currently holds. Global because a container is created before any platform
-// exists -- it is what a platform is created *from*. Guarded because Create/Add/Release are bare C
-// entry points a game may call from any thread, like the other free-function registries. Handles are
-// process-unique tokens (handle_store), so a released one never aliases a live container.
+// Global, because a container is made before any platform exists; locked, as any thread may call.
 std::mutex g_container_mutex;
 handle_store<integrated_platform_container> g_containers;
 
@@ -39,8 +36,7 @@ char* duplicate_text(const std::string& value) {
     return out;
 }
 
-// The flag that says the *application* owns this platform's identity, and so may tell us a user's
-// login status. Without it, SetUserLoginStatus is not a call the game is allowed to make.
+// Without this flag the game may not call SetUserLoginStatus.
 bool application_manages_identity(EOS_EIntegratedPlatformManagementFlags flags) {
     const i32 value = static_cast<i32>(flags);
     const i32 managed = static_cast<i32>(
@@ -65,8 +61,7 @@ EOS_EResult integrated_platform_container::add(
     if (type.empty()) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // One entry per platform. A second one for the same platform is not a refinement of the first,
-    // it is two answers to one question, and the SDK has a word for that.
+    // A platform can have only one entry.
     for (std::size_t i = 0; i < entries_.size(); i++) {
         if (entries_[i].type == type) {
             return EOS_EResult::EOS_DuplicateNotAllowed;
@@ -122,8 +117,7 @@ bool find_integrated_platform_container(EOS_HIntegratedPlatformOptionsContainer 
     return g_containers.find(handle) != 0;
 }
 
-// A handle we did not mint, or already released, is not ours to free. Because handles are unique
-// tokens, a released one is found by nothing, so a stale or double release changes nothing.
+// Handles are never used twice, so a stale or second release finds nothing.
 void release_integrated_platform_container(EOS_HIntegratedPlatformOptionsContainer handle) {
     std::lock_guard<std::mutex> lock(g_container_mutex);
     g_containers.release(handle);
@@ -173,9 +167,7 @@ const integrated_platform_entry* sdk_integrated_platform::find_entry(
     return 0;
 }
 
-// This one runs the way we can actually honour: the game tells us what an integrated-platform user's
-// login status now is, and we remember it and tell whoever registered. Nothing about that needs
-// Steam -- it needs somewhere to keep the answer.
+// The game tells us the status; we keep it and tell whoever registered.
 EOS_EResult sdk_integrated_platform::set_user_login_status(
     const EOS_IntegratedPlatform_SetUserLoginStatusOptions* options) {
     if (options == 0 ||
@@ -204,8 +196,7 @@ EOS_EResult sdk_integrated_platform::set_user_login_status(
         if (statuses_[i].type != type || statuses_[i].platform_user != user) {
             continue;
         }
-        // The header is explicit: an unchanged status does nothing, succeeds, and does not fire the
-        // notification.
+        // The header asks for success and no notification when nothing changed.
         if (statuses_[i].current == options->CurrentLoginStatus) {
             return EOS_EResult::EOS_Success;
         }
@@ -232,9 +223,7 @@ EOS_EResult sdk_integrated_platform::set_user_login_status(
     return EOS_EResult::EOS_Success;
 }
 
-// A deferred logout is one we started because an integrated platform told us a user signed out. No
-// platform ever tells us anything, so there is never one waiting, and the header already has the
-// word for a finalize with nothing to finalize.
+// No platform ever reports a logout, so none is waiting to be finalized.
 EOS_EResult sdk_integrated_platform::finalize_deferred_user_logout(
     const EOS_IntegratedPlatform_FinalizeDeferredUserLogoutOptions* options) {
     if (options == 0 ||
@@ -274,8 +263,7 @@ EOS_NotificationId sdk_integrated_platform::add_notify_user_login_status_changed
     info->ProductUserId = 0;
     info->PreviousLoginStatus = EOS_ELoginStatus::EOS_LS_NotLoggedIn;
     info->CurrentLoginStatus = EOS_ELoginStatus::EOS_LS_NotLoggedIn;
-    // Unlike the overlay's notifications, this one carries no promise of an initial call, so we do
-    // not invent one.
+    // The header promises no initial call here.
     return callbacks_.add_notification(this, std::move(result),
                                        "IntegratedPlatformUserLoginStatusChanged");
 }
@@ -284,9 +272,7 @@ void sdk_integrated_platform::remove_notify_user_login_status_changed(EOS_Notifi
     callbacks_.remove_notification(this, id);
 }
 
-// The handler exists to let a game veto a logout an integrated platform has told us about. Nothing
-// ever tells us about one, so it binds, it unbinds, and it never fires -- but the binding itself is
-// real, and a second one is refused, because the header says there can only ever be one.
+// Never fires, because no platform reports a logout. The header allows only one handler.
 EOS_EResult sdk_integrated_platform::set_user_pre_logout_callback(
     const EOS_IntegratedPlatform_SetUserPreLogoutCallbackOptions* options, void* client_data,
     EOS_IntegratedPlatform_OnUserPreLogoutCallback delegate) {
@@ -321,8 +307,7 @@ bool sdk_integrated_platform::cb_run_frame() {
     changes.swap(pending_changes_);
     for (std::size_t i = 0; i < changes.size(); i++) {
         const status_change& change = changes[i];
-        // Clone the registration and deep-copy its strings: delivery occurs after this frame hook
-        // returns, and its delegate may remove notifications or release the platform re-entrantly.
+        // Copies with strings of their own, so a delegate may remove notifications or release the platform.
         const std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_login_status_changed);
         for (std::size_t n = 0; n < ids.size(); n++) {

@@ -24,12 +24,7 @@ class frame_result;
 struct id_token_claims;
 struct net_envelope;
 
-// The Connect interface: the roster backbone of the SDK. It owns the local logged-in user and
-// the identity everything else keys on, the ProductUserId. Login derives a stable local
-// ProductUserId from the configured user and completes asynchronously; the peer roster is built
-// from Connect messages arriving over the network. Every other networked interface depends on
-// the connect/disconnect fan-out this maintains.
-// Spec: EOSSDK_Connect (wiki/developers/internals/connect.qmd), the roster backbone (wiki/developers/internals/architecture.qmd)
+// The local user and the roster of peers, which every other networked interface builds on.
 class sdk_connect : public i_run_callback, public i_run_network {
 public:
     sdk_connect(sdk_settings& settings, callback_manager& callbacks, message_router& network);
@@ -38,12 +33,11 @@ public:
     sdk_connect(const sdk_connect&) = delete;
     sdk_connect& operator=(const sdk_connect&) = delete;
 
-    // Register with the callback and network layers and start with an empty roster. Paired with
-    // emu_deinit, so a platform create/release cycle re-registers cleanly.
+    // Paired with emu_deinit, so a platform can be created again after a release.
     void emu_init();
     void emu_deinit();
 
-    // --- Flat API surface (called by the trampolines in flat/eos_connect_flat.cpp) ---
+    // Flat API surface
 
     void login(const EOS_Connect_LoginOptions* options, void* client_data,
                EOS_Connect_OnLoginCallback delegate);
@@ -89,45 +83,36 @@ public:
     void verify_id_token(const EOS_Connect_VerifyIdTokenOptions* options, void* client_data,
                          EOS_Connect_OnVerifyIdTokenCallback delegate);
 
-    // The number of remote peers currently in the roster. Peers are learned from inbound Connect
-    // messages; this lets callers (and tests) observe the roster the network path builds.
     std::size_t known_peer_count() const;
 
-    // Whether this player is one we have actually met on the mesh. A host uses this to refuse a
-    // join from someone it has never seen.
+    // A host refuses a join from a player it has never met.
     bool is_known_peer(const std::string& product_user_id) const;
 
-    // The display name a peer announced over the authenticated roster, or empty if unknown. UserInfo
-    // resolves a peer's name through this rather than trusting a name in a payload: the roster is
-    // keyed on the connection-proven product user id, so the name is the one everyone else sees too.
+    // Empty if unknown. Keyed by the proven id, so the name is the one everyone sees.
     std::string peer_display_name(const std::string& product_user_id) const;
 
     EOS_NotificationId add_notify_login_status_changed(
         void* client_data, EOS_Connect_OnLoginStatusChangedCallback delegate);
     void remove_notify_login_status_changed(EOS_NotificationId id);
 
-    // Emu tokens never expire, so this registers a notification that simply never fires; it
-    // exists so a game gets a valid id and can pair a Remove call with it.
+    // Our tokens never expire, so this never fires; the game still gets a valid id to remove.
     EOS_NotificationId add_notify_auth_expiration(
         void* client_data, EOS_Connect_OnAuthExpirationCallback delegate);
     void remove_notify_auth_expiration(EOS_NotificationId id);
 
-    // Queue a stubbed async completion reporting EOS_NotImplemented, for methods not yet built.
-    // `info_size` is the size of the specific EOS_*CallbackInfo the delegate expects; they all
-    // begin with { EOS_EResult ResultCode; void* ClientData; }, which is all we fill.
+    // For methods not built: completes with EOS_NotImplemented. `info_size` is that of the delegate's info.
     void queue_stub_result(void* client_data, completion_delegate delegate, std::size_t info_size);
 
-    // --- i_run_callback ---
+    // i_run_callback
     bool cb_run_frame() override;
     bool run_callbacks(frame_result& result) override;
     void free_callback(frame_result& result) override;
 
-    // --- i_run_network ---
+    // i_run_network
     bool on_network_message(const net_envelope& message) override;
 
 private:
-    // A queued login-status transition, fired to the registered notifications on the next frame
-    // so delivery happens during Tick rather than inside the API call.
+    // Fired on the next frame, so the game hears of it during Tick and not inside its own call.
     struct status_transition {
         EOS_ProductUserId user;
         EOS_ELoginStatus previous;
@@ -156,11 +141,9 @@ private:
     callback_manager& callbacks_;
     message_router& network_;
 
-    // Local logged-in users, self at index 0. Empty means not logged in. Distinct from the peer
-    // roster: EOS_Connect_GetLoggedInUsersCount counts local users only.
+    // Our user at index 0; empty when not logged in. Peers are not counted here.
     std::vector<EOS_ProductUserId> local_users_;
-    // Known remote peers: ProductUserId string -> display name, built from inbound Connect
-    // messages. This is the roster used to resolve id mappings for peers.
+    // ProductUserId to display name.
     std::map<std::string, std::string> peers_;
     std::vector<status_transition> pending_status_changes_;
     // The players of each mapping query that waits for its callback.
@@ -170,8 +153,7 @@ private:
     bool registered_;
 };
 
-// Copy* results outlive the platform that created them and are released through the handle-free C
-// entry point. Unknown, null, or already-released pointers are ignored.
+// For the flat release function: the result outlives its platform, and an unknown pointer is ignored.
 void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info);
 void release_connect_id_token(EOS_Connect_IdToken* token);
 

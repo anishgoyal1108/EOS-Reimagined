@@ -75,9 +75,7 @@ bool open_without_invite(const lobby_infos& infos, bool by_accept) {
 }
 
 bool read_attribute(const EOS_Lobby_AttributeData* data, session_attribute& out) {
-    // Attribute keys travel over the lobby wire and must use the same predicate as deletes and
-    // inbound validation. Accepting a key here that peers later reject would poison every public
-    // snapshot; accepting it only for PRIVATE attributes would make it impossible to remove.
+    // The same rule as for deletes and for peers, or a key could be set that nobody accepts or removes.
     if (data == 0 || data->Key == 0 ||
         !bounded_nonempty_string(data->Key, EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH)) {
         return false;
@@ -360,8 +358,7 @@ bool same_wire_attribute(const session_attribute& a, const session_attribute& b)
     return a.advertisement == b.advertisement && same_attribute_value(a, b);
 }
 
-// Two members carry the same attributes? Compared in order, which is how they are applied, so a
-// spurious extra notification is the worst a reorder could cause.
+// Compared in order; at worst a new order gives one notification too many.
 bool same_member_attributes(const lobby_member& a, const lobby_member& b) {
     if (a.attributes.size() != b.attributes.size()) {
         return false;

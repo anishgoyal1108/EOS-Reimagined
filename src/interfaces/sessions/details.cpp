@@ -11,7 +11,7 @@ namespace eosr {
 
 namespace {
 
-// --- the structs CopyInfo hands the game, and the strings they point at ---
+// the structs CopyInfo hands the game, and the strings they point at
 
 struct details_info_holder {
     EOS_SessionDetails_Info info;
@@ -34,8 +34,7 @@ struct attribute_holder {
     std::string value;
 };
 
-// These are freed through free functions that get no handle, so they outlive any one platform and
-// live here. A pointer we never issued is ignored rather than passed to free().
+// These outlive their platform, and a pointer we never gave out is ignored.
 std::mutex g_info_mutex;
 std::map<void*, std::unique_ptr<details_info_holder> > g_details_infos;
 std::map<void*, std::unique_ptr<active_info_holder> > g_active_infos;
@@ -175,7 +174,7 @@ void sdk_sessions::details_release(void* handle) {
     details_.release(handle);
 }
 
-// --- ActiveSession ---
+// ActiveSession
 
 EOS_EResult sdk_sessions::copy_active_session_handle(
     const EOS_Sessions_CopyActiveSessionHandleOptions* options, EOS_HActiveSession* out) {
@@ -207,8 +206,7 @@ EOS_EResult sdk_sessions::active_copy_info(void* handle, EOS_ActiveSession_Info*
     if (object == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    // The session can end while the game still holds the handle. The header gives us no NotFound
-    // to report here, so the handle simply stops being a usable one.
+    // The session may have ended; the header has no NotFound for this call.
     const session* entry = find_by_name(object->session_name);
     if (entry == 0) {
         return EOS_EResult::EOS_InvalidParameters;
@@ -255,7 +253,7 @@ void sdk_sessions::active_release(void* handle) {
     actives_.release(handle);
 }
 
-// --- The structs the game frees ---
+// The structs the game frees
 
 void release_session_details_info(EOS_SessionDetails_Info* info) {
     if (info == 0) {

@@ -50,9 +50,7 @@ bool sdk_lobby::install_authoritative_snapshot(lobby& entry, const lobby_infos& 
         return false;
     }
     if (infos.revision == entry.infos.revision) {
-        // Equal revisions are idempotent replay only. Accepting changed content here would let an
-        // authenticated but contradictory response claim that a handoff was installed even though
-        // the local snapshot (correctly) remains unchanged.
+        // The same revision with other content is a contradiction and never a proof of a handover.
         if (!same_wire_lobby_snapshot(entry.infos, infos)) {
             return false;
         }
@@ -80,14 +78,10 @@ bool sdk_lobby::install_authoritative_snapshot(lobby& entry, const lobby_infos& 
     if (preserve_hidden_state && infos.owner_id != previous.owner_id) {
         mark_hidden_join_admission_confirmed(entry);
     }
-    // This snapshot has passed all semantic and monotonic validation while its sender was the
-    // current authority. If it is newer than every discarded future-owner candidate, it is the
-    // unambiguous proof required to retire that source's overflow marker.
+    // Checked in full and sent by the authority, so a newer one settles what the overflow left open.
     resolve_deferred_authority_snapshot_overflow(entry, authority, infos.revision);
 
-    // Visibility transitions can arrive as an authoritative broadcast before the matching
-    // mutation response. A key is present in exactly one visibility store, so the public snapshot
-    // immediately dominates any retained process-local PRIVATE copy.
+    // A key is in one of the two stores only, so the public snapshot replaces a private copy.
     for (std::size_t i = 0; i < entry.infos.attributes.size(); ++i) {
         remove_attribute(entry.private_lobby_attributes, entry.infos.attributes[i].key);
     }
@@ -194,8 +188,7 @@ bool sdk_lobby::accept_direct_authority_snapshot_ordering(
 
     resolve_deferred_authority_snapshot_overflow(entry, authority, infos.revision);
     if (changes_owner) {
-        // Every retained source record is now dominated (equal-revision snapshots win the drain's
-        // established tie policy). Retire them before the source ceases to be current authority.
+        // The snapshot is newer than every record kept from this source.
         entry.deferred_authority_snapshots.erase(authority);
         if (matching_terminal && retained_terminal->second.revision <= infos.revision) {
             entry.deferred_authority_terminals.erase(retained_terminal);
@@ -216,9 +209,7 @@ bool sdk_lobby::accept_authoritative_absence_snapshot(
         infos.revision <= deferred_authority_snapshot_high_watermark(entry, authority)) {
         return false;
     }
-    // A semantically valid signed roster that omits us is terminal authority proof. When it also
-    // dominates every discarded candidate, it resolves the overflow before the caller retires the
-    // hidden or visible membership.
+    // A valid roster without us proves that we are out, and may settle an overflow too.
     resolve_deferred_authority_snapshot_overflow(entry, authority, infos.revision);
     return true;
 }
@@ -252,9 +243,7 @@ bool sdk_lobby::drain_deferred_authority_records(lobby& entry, lobby_destroy& te
         std::map<std::string, u64>::iterator overflow =
             entry.deferred_authority_snapshot_overflow_revisions.find(authority);
         if (overflow != entry.deferred_authority_snapshot_overflow_revisions.end()) {
-            // Candidate history from this future owner overflowed before its authority was known.
-            // A retained terminal beyond every discarded candidate is an unambiguous direct proof
-            // once the predecessor chain names this source, even if the terminal arrived first.
+            // A terminal newer than every discarded candidate is proof, even if it came before the handover.
             std::map<std::string, lobby_destroy>::iterator retained_terminal =
                 entry.deferred_authority_terminals.find(authority);
             if (retained_terminal != entry.deferred_authority_terminals.end() &&
@@ -268,8 +257,7 @@ bool sdk_lobby::drain_deferred_authority_records(lobby& entry, lobby_destroy& te
                 entry.deferred_authority_snapshot_overflow_revisions.erase(overflow);
                 return true;
             }
-            // Do not guess which discarded snapshot branch was valid. A later semantically
-            // accepted directly-authoritative snapshot (or newer terminal) is required.
+            // Which discarded snapshot was right is unknown, so a newer one from the authority is needed.
             return false;
         }
 
@@ -324,10 +312,7 @@ bool sdk_lobby::drain_deferred_authority_records(lobby& entry, lobby_destroy& te
                 entry.deferred_authority_snapshots.erase(source_snapshots);
             }
             if (find_member_const(next.members, settings_.product_user_id()) == 0) {
-                // A signed roster from the authority that the predecessor chain has now selected
-                // is portable absence proof even when it arrived before that handoff. Validate
-                // every surviving member transition first; omission of the local member is the
-                // only relaxation from an installable snapshot.
+                // A new authority's roster without us proves absence, even if it came before the handover.
                 if (!accept_authoritative_absence_snapshot(entry, next, authority)) {
                     continue;
                 }
@@ -339,8 +324,7 @@ bool sdk_lobby::drain_deferred_authority_records(lobby& entry, lobby_destroy& te
             }
             // A record that fails validation is dropped, so it cannot hide a proof from that authority.
             install_authoritative_snapshot(entry, next, authority, false);
-            // install_authoritative_snapshot may name a new owner. Loop before considering a
-            // disconnect so an already-authenticated record from that owner wins over later EOF.
+            // The snapshot may name another owner, whose record has to win over a later disconnect.
             continue;
         }
 
@@ -375,9 +359,7 @@ bool sdk_lobby::on_lobby_infos(const net_envelope& message) {
         return true;
     }
     if (entry->local_state == lobby::joining) {
-        // Any authenticated future-owner record may overtake the predecessor handoff. Bind it
-        // to this exact pending incarnation, then defer authority validation until the signed
-        // chain can be drained after the base join response.
+        // A record of a future owner may come first; it is kept until the handovers before it are known.
         std::map<frame_result*, pending_join>::iterator pending = pending_joins_.begin();
         for (; pending != pending_joins_.end(); ++pending) {
             if (pending->second.request.lobby_id != infos.lobby_id ||
@@ -396,13 +378,11 @@ bool sdk_lobby::on_lobby_infos(const net_envelope& message) {
     if (entry->infos.owner_id == message.source_id &&
         infos.revision == entry->infos.revision) {
         if (same_wire_lobby_snapshot(entry->infos, infos)) {
-            // An exact idempotent replay is also a valid direct proof if it happens to be
-            // newer than every candidate seen before this source gained authority.
+            // A replay counts as proof too when it is newer than every candidate seen before.
             resolve_deferred_authority_snapshot_overflow(*entry, message.source_id,
                                                          infos.revision);
         } else {
-            // Equal-revision authenticated content disagreement is equivocation, not a stale
-            // replay. Keep the membership hidden until a later direct record dominates it.
+            // One revision with two contents: the membership stays hidden until a newer record settles it.
             entry->deferred_authority_snapshot_overflow_revisions[message.source_id] =
                 std::max(deferred_authority_snapshot_high_watermark(
                              *entry, message.source_id),
@@ -421,21 +401,16 @@ bool sdk_lobby::on_lobby_infos(const net_envelope& message) {
         const bool local_absent =
             find_member_const(infos.members, settings_.product_user_id()) == 0;
         if (local_absent) {
-            // Absence is a terminal transition rather than an install, but it must satisfy
-            // the same monotonic checks for every surviving member before it can resolve the
-            // discarded candidate history.
+            // An absence has to pass the same checks for every member that stays.
             if (!accept_authoritative_absence_snapshot(*entry, infos,
                                                        message.source_id)) {
-                // Preserve equivocation evidence: a different snapshot at this same revision
-                // must not later clear the ambiguity merely because this first one was
-                // semantically invalid.
+                // Kept, so that another snapshot of this revision cannot settle the matter later.
                 retain_deferred_authority_snapshot(*entry, message.source_id, infos);
                 return true;
             }
             retain_deferred_authority_snapshot(*entry, message.source_id, infos);
         } else {
-            // Keep the overflow marker until the replacement has passed semantic validation.
-            // A merely wire-valid record must not reopen the hidden commit path.
+            // The marker goes only after the replacement has passed every check.
             if (!install_authoritative_snapshot(*entry, infos, message.source_id, false)) {
                 retain_deferred_authority_snapshot(*entry, message.source_id, infos);
                 return true;
@@ -531,8 +506,7 @@ bool sdk_lobby::on_lobby_destroy(const net_envelope& message) {
         return true;
     }
     if (entry->local_state == lobby::joining) {
-        // Defer any same-incarnation future-owner terminal until the signed handoff chain says
-        // whether this source had authority at that revision.
+        // A terminal of a future owner waits until the handovers say whether it had the authority.
         std::map<frame_result*, pending_join>::iterator pending = pending_joins_.begin();
         for (; pending != pending_joins_.end(); ++pending) {
             if (!pending->second.probing_by_id &&

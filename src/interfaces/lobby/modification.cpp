@@ -246,9 +246,7 @@ EOS_EResult sdk_lobby::modification_add_member_attribute(
     if (entry != 0 &&
         (!is_game_visible(*entry) || object->local_membership_epoch == 0 ||
          object->local_membership_epoch != entry->local_membership_epoch)) {
-        // A retained handle may outlive its membership and collide with a hidden or replacement
-        // same-ID record. Keep validating its staged deltas against its own immutable snapshot;
-        // UpdateLobby will reject the stale epoch without observing the replacement.
+        // The lobby of this id may be another one now; the handle keeps to its own snapshot.
         entry = 0;
     }
     const std::vector<lobby_member>& effective_members =
