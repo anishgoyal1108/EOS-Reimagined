@@ -424,6 +424,8 @@ private:
     void confirm_provisional_join(const std::string& peer, const std::string& lobby_id,
                                   u64 incarnation, u64 member_revision);
     void reap_provisional_joins(std::chrono::steady_clock::time_point now, bool force);
+    void retry_join_acks(std::chrono::steady_clock::time_point now);
+    void retry_quarantined_cleanups(std::chrono::steady_clock::time_point now);
     void send_pending_mutation(pending_mutation& pending);
     void begin_remote_leave(lobby& entry, callback_type_id type, std::size_t info_size,
                             completion_delegate delegate, void* client_data);

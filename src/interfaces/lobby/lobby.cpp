@@ -1187,16 +1187,7 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
 
 // --- i_run_callback ---
 
-bool sdk_lobby::cb_run_frame() {
-    // Deliver any minted join-accepted events on the tick, matching how the UI interface re-fires a
-    // stored notification from its own frame rather than from inside network dispatch.
-    requests_.run_frame([this](EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
-        return fire_join_lobby_accepted(local_user, ui_event);
-    });
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    retry_publications(now);
-    reap_provisional_joins(now, false);
-
+void sdk_lobby::retry_join_acks(std::chrono::steady_clock::time_point now) {
     std::vector<std::string> retry_acks;
     std::map<std::string, pending_join_ack>::iterator acknowledgement =
         pending_join_acks_.begin();
@@ -1217,7 +1208,9 @@ bool sdk_lobby::cb_run_frame() {
     for (std::size_t i = 0; i < retry_acks.size(); ++i) {
         send_pending_join_ack(retry_acks[i]);
     }
+}
 
+void sdk_lobby::retry_quarantined_cleanups(std::chrono::steady_clock::time_point now) {
     std::vector<std::string> quarantined_ids;
     quarantined_ids.reserve(quarantined_join_cleanups_.size());
     std::map<std::string, pending_join>::const_iterator retry_start =
@@ -1267,6 +1260,19 @@ bool sdk_lobby::cb_run_frame() {
     if (quarantined_join_cleanups_.empty()) {
         quarantine_retry_cursor_.clear();
     }
+}
+
+bool sdk_lobby::cb_run_frame() {
+    // Deliver any minted join-accepted events on the tick, matching how the UI interface re-fires a
+    // stored notification from its own frame rather than from inside network dispatch.
+    requests_.run_frame([this](EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
+        return fire_join_lobby_accepted(local_user, ui_event);
+    });
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    retry_publications(now);
+    reap_provisional_joins(now, false);
+    retry_join_acks(now);
+    retry_quarantined_cleanups(now);
     return true;
 }
 
