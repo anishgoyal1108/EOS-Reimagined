@@ -67,41 +67,9 @@ bool id_registry::get_product_user_ids(const std::vector<std::string>& id_string
     }
 
     out_ids.reserve(id_strings.size());
-    std::vector<std::pair<std::string, std::unique_ptr<EOS_ProductUserIdDetails> > > pending;
-    pending.reserve(missing.size());
-    for (std::set<std::string>::const_iterator it = missing.begin(); it != missing.end(); ++it) {
-        std::unique_ptr<EOS_ProductUserIdDetails> details(new EOS_ProductUserIdDetails());
-        details->id_str = *it;
-        details->valid = true;
-        pending.push_back(std::make_pair(*it, std::move(details)));
-    }
-    std::vector<std::string> committed;
-    committed.reserve(pending.size());
-    try {
-        for (std::size_t i = 0; i < pending.size(); ++i) {
-            EOS_ProductUserIdDetails* handle = pending[i].second.get();
-            product_ids_.emplace(pending[i].first, std::move(pending[i].second));
-            try {
-                product_handles_.insert(handle);
-            } catch (...) {
-                product_ids_.erase(pending[i].first);
-                throw;
-            }
-            committed.push_back(pending[i].first);
-        }
-    } catch (...) {
-        for (std::size_t i = 0; i < committed.size(); ++i) {
-            std::map<std::string, std::unique_ptr<EOS_ProductUserIdDetails>>::iterator inserted =
-                product_ids_.find(committed[i]);
-            if (inserted != product_ids_.end()) {
-                product_handles_.erase(inserted->second.get());
-                product_ids_.erase(inserted);
-            }
-        }
-        return false;
-    }
     for (std::size_t i = 0; i < id_strings.size(); ++i) {
-        out_ids.push_back(product_ids_.find(id_strings[i])->second.get());
+        out_ids.push_back(
+            intern_locked(product_ids_, product_handles_, id_strings[i], product_id_limit_));
     }
     return true;
 }
