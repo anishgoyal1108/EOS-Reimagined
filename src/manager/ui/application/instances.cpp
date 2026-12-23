@@ -162,12 +162,6 @@ bool manager_window::load_instance_configuration(const managed_instance& instanc
     return true;
 }
 
-bool manager_window::edit_configuration(manager_configuration& configuration, bool malformed,
-                                        bool& replace_confirmed) {
-    replace_confirmed = false;
-    return configuration_dialog(configuration, malformed, replace_confirmed);
-}
-
 bool manager_window::save_instance_configuration(
     stored_game& game, managed_instance& instance, const manager_configuration& configuration,
     const std::string& expected_sha256, bool malformed, bool replace_confirmed) {
@@ -232,7 +226,7 @@ void manager_window::configure_instance() {
     }
     configuration.instance_label = instance->slug;
     bool replace_confirmed = false;
-    if (!edit_configuration(configuration, malformed, replace_confirmed)) return;
+    if (!configuration_dialog(configuration, malformed, replace_confirmed)) return;
     configuration.instance_label = instance->slug;
     const std::string expected = sha256_hex(bytes);
     if (save_instance_configuration(*game, *instance, configuration, expected, malformed,

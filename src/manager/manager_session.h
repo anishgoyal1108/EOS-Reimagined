@@ -162,12 +162,11 @@ private:
     struct send_state {
         bool offered;
         bool accepted;
-        bool declined;
         bool complete;
         std::size_t sent;   // bytes of the current share already streamed to this peer
         u32 content_id;     // the share this state tracks; a stale id is ignored
 
-        send_state() : offered(false), accepted(false), declined(false), complete(false), sent(0),
+        send_state() : offered(false), accepted(false), complete(false), sent(0),
                        content_id(0) {}
     };
 
@@ -251,7 +250,6 @@ private:
 
     // Build and send the two session messages over the sealed channel.
     void send_hello(peer& entry);
-    void send_state_to(peer& entry);
     void broadcast_state();
     void send_keepalive();
 

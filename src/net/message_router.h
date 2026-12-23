@@ -154,8 +154,6 @@ public:
     std::size_t handshaking_peer_count() const { return handshaking_.size(); }
     std::size_t dialing_peer_count() const { return dialing_.size(); }
     static std::size_t peer_capacity();
-    static std::size_t handshaking_peer_capacity();
-    static std::size_t dialing_peer_capacity();
     static std::size_t aggregate_output_capacity();
     static std::size_t stream_frame_capacity_per_tick();
 

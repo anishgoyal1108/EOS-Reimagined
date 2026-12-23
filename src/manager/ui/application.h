@@ -165,8 +165,6 @@ private:
                                      manager_configuration& configuration,
                                      std::string& bytes, bool& malformed,
                                      std::string& error);
-    bool edit_configuration(manager_configuration& configuration, bool malformed,
-                            bool& replace_confirmed);
     bool save_instance_configuration(stored_game& game, managed_instance& instance,
                                      const manager_configuration& configuration,
                                      const std::string& expected_sha256, bool malformed,

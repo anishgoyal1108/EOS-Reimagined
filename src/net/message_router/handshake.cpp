@@ -21,14 +21,6 @@ bool same_endpoint(const endpoint& a, const endpoint& b) {
 
 } // namespace
 
-std::size_t message_router::handshaking_peer_capacity() {
-    return max_handshaking_peers;
-}
-
-std::size_t message_router::dialing_peer_capacity() {
-    return max_dialing_peers;
-}
-
 void message_router::stop_dialing_directly(const endpoint& address) {
     for (std::size_t i = dialing_.size(); i-- > 0;) {
         if (dialing_[i].expected_id.empty() && same_endpoint(dialing_[i].address, address)) {

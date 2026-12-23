@@ -404,8 +404,6 @@ int choose_target(install_job& job) {
         return fail_phase("target",
             "no unique recommended windows_x86_64 EOS target (" + recommendation.evidence + ")");
     const eos_target& chosen = scan.targets[recommendation.target_index];
-    if (chosen.kind != eos_binary_kind::windows_x86_64)
-        return fail_phase("target", "recommended target is not windows_x86_64");
     job.target = find_target_by_path(job.state, chosen.canonical_path);
     if (job.target == 0) {
         std::string id_error;

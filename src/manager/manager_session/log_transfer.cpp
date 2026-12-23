@@ -224,7 +224,6 @@ void manager_session::on_log_decision(peer& entry, bool accept, byte_reader& rea
     if (accept) {
         entry.send.accepted = true; // streaming begins on the next pump_transfers
     } else {
-        entry.send.declined = true;
         entry.send.complete = true; // nothing more to send this peer
         emit_log(session_event_type::log_declined, entry.member, content_id, 0, share_.label,
                  std::string());

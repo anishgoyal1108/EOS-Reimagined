@@ -118,11 +118,6 @@ bool id_registry::owns_product_user_id(EOS_ProductUserId id) {
     return product_handles_.count(id) != 0;
 }
 
-std::size_t id_registry::epic_account_id_count() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return epic_ids_.size();
-}
-
 std::size_t id_registry::product_user_id_count() {
     std::lock_guard<std::mutex> lock(mutex_);
     return product_ids_.size();

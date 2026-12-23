@@ -58,7 +58,6 @@ public:
 
     bool owns_epic_account_id(EOS_EpicAccountId id);
     bool owns_product_user_id(EOS_ProductUserId id);
-    std::size_t epic_account_id_count();
     std::size_t product_user_id_count();
     std::size_t set_product_user_id_limit_for_testing(std::size_t limit);
 

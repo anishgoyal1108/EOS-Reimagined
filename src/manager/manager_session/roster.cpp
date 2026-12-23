@@ -46,19 +46,6 @@ void manager_session::send_hello(peer& entry) {
     queue_and_flush(entry, framed);
 }
 
-void manager_session::send_state_to(peer& entry) {
-    byte_writer body;
-    body.put_u8(static_cast<u8>(session_msg::state_update));
-    body.put_u8(1);
-    body.put_u8(static_cast<u8>(local_state_));
-    body.put_u16(local_reason_);
-    std::vector<u8> framed;
-    if (!seal_frame(*entry.channel, body.data(), framed)) {
-        return;
-    }
-    queue_and_flush(entry, framed);
-}
-
 void manager_session::broadcast_state() {
     std::vector<std::string> dead;
     std::map<std::string, peer>::iterator it = peers_.begin();
