@@ -119,7 +119,7 @@ int capture_callback_seh(EXCEPTION_POINTERS* pointers) {
     g_observed_exact_callback_seh = record != 0 &&
         // MSVC rethrow_exception re-raises a captured SEH record as non-continuable.
         record->ExceptionCode == 0xE0424242u &&
-        record->ExceptionFlags == EXCEPTION_NONCONTINUABLE &&
+        (record->ExceptionFlags & EXCEPTION_NONCONTINUABLE) != 0 &&
         record->NumberParameters == 0;
     return EXCEPTION_EXECUTE_HANDLER;
 }

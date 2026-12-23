@@ -131,7 +131,7 @@ int capture_lobby_callback_seh(EXCEPTION_POINTERS* pointers) {
     const EXCEPTION_RECORD* record = pointers ? pointers->ExceptionRecord : 0;
     observed_exact_lobby_callback_seh = record != 0 &&
         record->ExceptionCode == 0xE0424242u &&
-        record->ExceptionFlags == EXCEPTION_NONCONTINUABLE &&
+        (record->ExceptionFlags & EXCEPTION_NONCONTINUABLE) != 0 &&
         record->NumberParameters == 0;
     return EXCEPTION_EXECUTE_HANDLER;
 }
