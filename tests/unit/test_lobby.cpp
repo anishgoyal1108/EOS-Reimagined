@@ -5782,6 +5782,75 @@ TEST_CASE("the lobby searches of other machines share the steps of a tick for a 
     check_steps_of_other_machines(fx, EOS_EComparisonOp::EOS_CO_CONTAINS, std::string(8191, 'a') + "!", "a!");
 }
 
+TEST_CASE("the lobby searches of other machines share the steps of a tick for a list") {
+    const std::string list = std::string(8191, ';') + "x";
+    const struct {
+        EOS_EComparisonOp op;
+        std::string mine;
+        std::string theirs;
+    } cases[] = {
+        {EOS_EComparisonOp::EOS_CO_ANYOF, "x", list},
+        {EOS_EComparisonOp::EOS_CO_NOTANYOF, "y", list},
+    };
+    for (const auto& one : cases) {
+        lobby_fixture fx;
+        check_steps_of_other_machines(fx, one.op, one.mine, one.theirs);
+    }
+}
+
+TEST_CASE("a lobby search has the steps of a tick for each answer") {
+    const std::string list = std::string(8191, ';') + "x";
+    const struct {
+        EOS_EComparisonOp op;
+        std::string mine;
+        std::string theirs;
+    } cases[] = {
+        {EOS_EComparisonOp::EOS_CO_ANYOF, "x", list},
+        {EOS_EComparisonOp::EOS_CO_NOTANYOF, "y", list},
+        {EOS_EComparisonOp::EOS_CO_CONTAINS, std::string(8191, 'a') + "!", "a!"},
+    };
+    const std::string peer(32, '8');
+    for (const auto& one : cases) {
+        CAPTURE(static_cast<i32>(one.op));
+        lobby_fixture fx;
+        connect_lifecycle(fx, peer);
+        lobby_search_response answer;
+        for (int i = 0; i < 115; ++i) {
+            answer.lobbies.push_back(public_score_summary("theirs" + std::to_string(i), peer, 1));
+            session_attribute& attribute = answer.lobbies.back().attributes[0];
+            attribute.key = "mode";
+            attribute.value_type = attribute_string;
+            attribute.as_string = one.mine;
+        }
+        u32 searches = 0;
+        // A host with as many steps answers no more than 114 of them, so 115 are not an honest answer.
+        for (const std::size_t rows : {115, 114, 114}) {
+            answer.lobbies.resize(rows);
+            answer.search_id = std::to_string(++searches);
+            EOS_Lobby_CreateLobbySearchOptions create = {};
+            create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+            create.MaxResults = 200;
+            EOS_HLobbySearch search = 0;
+            REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+            const EOS_Lobby_AttributeData wanted = string_attr("mode", one.theirs.c_str());
+            EOS_LobbySearch_SetParameterOptions parameter = {};
+            parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+            parameter.Parameter = &wanted;
+            parameter.ComparisonOp = one.op;
+            REQUIRE(fx.lobby.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+            EOS_LobbySearch_FindOptions find = {};
+            find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+            find.LocalUserId = fx.me();
+            fx.lobby.search_find(search, &find, 0, on_find);
+            inject_message(fx, message_type::lobby_search_response, peer, answer);
+            lobby_search_response empty;
+            empty.search_id = answer.search_id;
+            inject_message(fx, message_type::lobby_search_response, peer, empty);
+            CHECK(finish_search(fx, search).size() == (rows == 115 ? 0 : rows));
+        }
+    }
+}
+
 TEST_CASE("a lobby search tests an answer by every construct of its pattern") {
     lobby_fixture fx;
     const std::string peer(32, '8');

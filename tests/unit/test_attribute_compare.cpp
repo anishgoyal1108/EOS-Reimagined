@@ -76,3 +76,56 @@ TEST_CASE("a comparison for a part takes steps for the text and for each place i
     CHECK(steps_taken(op, "a", std::string(1000000, 'a')) == 1);
     check_fewer_steps(op, "aaaaaaaaaaaaaaaaaaaaaaaaaab", "aab");
 }
+
+TEST_CASE("a comparison finds an item wherever it stands in a list") {
+    for (const EOS_EComparisonOp op : {EOS_EComparisonOp::EOS_CO_ANYOF, EOS_EComparisonOp::EOS_CO_ONEOF}) {
+        const bool any = op == EOS_EComparisonOp::EOS_CO_ANYOF;
+        const EOS_EComparisonOp none = any ? EOS_EComparisonOp::EOS_CO_NOTANYOF
+                                           : EOS_EComparisonOp::EOS_CO_NOTONEOF;
+        CAPTURE(any);
+        struct {
+            std::string list;
+            std::string item;
+            bool has;
+        } cases[] = {
+            {"red;blue", "red", true}, {"red;blue", "blue", true}, {"red;blue", "re", false},
+            {"red;blue", "lue", false}, {"red;blue", "red;blue", false}, {"red", "red", true},
+            {"red", "", false}, {"red;", "", true}, {";red", "", true}, {"", "", true}, {"", "red", false},
+        };
+        for (const auto& one : cases) {
+            CAPTURE(one.list);
+            CAPTURE(one.item);
+            const std::string& mine = any ? one.item : one.list;
+            const std::string& theirs = any ? one.list : one.item;
+            CHECK(matches(op, mine, theirs) == one.has);
+            CHECK(matches(none, mine, theirs) == !one.has);
+        }
+    }
+}
+
+TEST_CASE("a comparison with a list takes steps for its text and for each item") {
+    const std::string list(8191, ';');
+    CHECK(steps_taken(EOS_EComparisonOp::EOS_CO_ANYOF, "x", list) == 1 + 511 + 8192);
+    CHECK(steps_taken(EOS_EComparisonOp::EOS_CO_NOTANYOF, "x", list) == 1 + 511 + 8192);
+    CHECK(steps_taken(EOS_EComparisonOp::EOS_CO_ONEOF, list, "x") == 1 + 511 + 8192);
+    CHECK(steps_taken(EOS_EComparisonOp::EOS_CO_NOTONEOF, list, "x") == 1 + 511 + 8192);
+    CHECK(steps_taken(EOS_EComparisonOp::EOS_CO_ANYOF, "x", std::string(8192, 'z')) == 1 + 512 + 1);
+    CHECK(steps_taken(EOS_EComparisonOp::EOS_CO_ANYOF, "red", "red;blue") == 1 + 1);
+}
+
+TEST_CASE("a list that the steps do not suffice for matches neither operator") {
+    const std::string list = "red;green;blue;black;white;grey;pink;brown";
+    check_fewer_steps(EOS_EComparisonOp::EOS_CO_ANYOF, "brown", list);
+    check_fewer_steps(EOS_EComparisonOp::EOS_CO_NOTANYOF, "violet", list);
+    check_fewer_steps(EOS_EComparisonOp::EOS_CO_ONEOF, list, "brown");
+    check_fewer_steps(EOS_EComparisonOp::EOS_CO_NOTONEOF, list, "violet");
+}
+
+TEST_CASE("equality and order and size take no steps") {
+    const std::string text(8192, 'z');
+    for (const EOS_EComparisonOp op : {EOS_EComparisonOp::EOS_CO_EQUAL, EOS_EComparisonOp::EOS_CO_GREATERTHANOREQUAL,
+                                       EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL, EOS_EComparisonOp::EOS_CO_SIZE}) {
+        u64 steps = 0;
+        CHECK(matches(op, text, text, steps));
+    }
+}

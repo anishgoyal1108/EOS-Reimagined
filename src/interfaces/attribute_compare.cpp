@@ -40,9 +40,12 @@ const session_attribute* find_comparable(const std::vector<session_attribute>& a
 }
 
 // Items stand between semicolons and are taken as they are, spaces included.
-bool list_has(const std::string& list, const std::string& item) {
+bool list_has(const std::string& list, const std::string& item, u64& steps) {
+    if (!spend(steps, 1 + list.size() / bytes_per_step)) {
+        return false;
+    }
     std::size_t start = 0;
-    while (true) {
+    while (spend(steps, 1)) {
         const std::size_t end = list.find(';', start);
         if (list.compare(start, end - start, item) == 0) {
             return true;
@@ -52,6 +55,7 @@ bool list_has(const std::string& list, const std::string& item) {
         }
         start = end + 1;
     }
+    return false;
 }
 
 // By hand, because std::string::find can take the product of both lengths and cannot be stopped.
@@ -89,15 +93,16 @@ bool compare_special(f64, f64, i32 op, u64&) {
 }
 
 bool compare_special(const std::string& mine, const std::string& theirs, i32 op, u64& search_steps) {
+    // A list that the steps do not suffice for is neither found nor ruled out.
     switch (static_cast<EOS_EComparisonOp>(op)) {
         case EOS_EComparisonOp::EOS_CO_ANYOF:
-            return list_has(theirs, mine);
+            return list_has(theirs, mine, search_steps);
         case EOS_EComparisonOp::EOS_CO_NOTANYOF:
-            return !list_has(theirs, mine);
+            return !list_has(theirs, mine, search_steps) && search_steps != 0;
         case EOS_EComparisonOp::EOS_CO_ONEOF:
-            return list_has(mine, theirs);
+            return list_has(mine, theirs, search_steps);
         case EOS_EComparisonOp::EOS_CO_NOTONEOF:
-            return !list_has(mine, theirs);
+            return !list_has(mine, theirs, search_steps) && search_steps != 0;
         case EOS_EComparisonOp::EOS_CO_CONTAINS:
             return has_part(mine, theirs, search_steps);
         case EOS_EComparisonOp::EOS_CO_REGEXMATCH:

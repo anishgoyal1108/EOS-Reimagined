@@ -1043,6 +1043,66 @@ TEST_CASE("the session searches of other machines share the steps of a tick for 
     check_steps_of_other_machines(fx, EOS_EComparisonOp::EOS_CO_CONTAINS, std::string(8191, 'a') + "!", "a!");
 }
 
+TEST_CASE("the session searches of other machines share the steps of a tick for a list") {
+    const std::string list = std::string(8191, ';') + "x";
+    const struct {
+        EOS_EComparisonOp op;
+        std::string mine;
+        std::string theirs;
+    } cases[] = {
+        {EOS_EComparisonOp::EOS_CO_ANYOF, "x", list},
+        {EOS_EComparisonOp::EOS_CO_NOTANYOF, "y", list},
+        {EOS_EComparisonOp::EOS_CO_ONEOF, list, "x"},
+        {EOS_EComparisonOp::EOS_CO_NOTONEOF, list, "y"},
+    };
+    for (const auto& one : cases) {
+        sessions_fixture fx;
+        check_steps_of_other_machines(fx, one.op, one.mine, one.theirs);
+    }
+}
+
+TEST_CASE("a session search has the steps of a tick for the sessions of its own game") {
+    const std::string list = std::string(8191, ';') + "x";
+    const struct {
+        EOS_EComparisonOp op;
+        std::string mine;
+        std::string theirs;
+    } cases[] = {
+        {EOS_EComparisonOp::EOS_CO_ANYOF, "x", list},
+        {EOS_EComparisonOp::EOS_CO_NOTANYOF, "y", list},
+        {EOS_EComparisonOp::EOS_CO_ONEOF, list, "x"},
+        {EOS_EComparisonOp::EOS_CO_NOTONEOF, list, "y"},
+        {EOS_EComparisonOp::EOS_CO_CONTAINS, std::string(8191, 'a') + "!", "a!"},
+    };
+    for (const auto& one : cases) {
+        CAPTURE(static_cast<i32>(one.op));
+        sessions_fixture fx;
+        for (int i = 0; i < 115; ++i) {
+            host_with(fx, std::to_string(i).c_str(), {string_attribute("mode", one.mine.c_str())});
+        }
+        EOS_Sessions_CreateSessionSearchOptions create = {};
+        create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+        create.MaxSearchResults = 200;
+        EOS_HSessionSearch search = 0;
+        REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+        const EOS_Sessions_AttributeData wanted = string_attribute("mode", one.theirs.c_str());
+        EOS_SessionSearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &wanted;
+        parameter.ComparisonOp = one.op;
+        REQUIRE(fx.sessions.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+        EOS_SessionSearch_FindOptions find = {};
+        find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+        find.LocalUserId = fx.me();
+        for (int i = 0; i < 2; ++i) {
+            fx.sessions.search_find(search, &find, 0, on_find);
+            fx.callbacks.tick();
+            CHECK(fx.sessions.search_result_count(search) == 114);
+        }
+        fx.sessions.search_release(search);
+    }
+}
+
 TEST_CASE("a session search warns the game once of a pattern that is not supported") {
     sessions_fixture fx;
     host_with(fx, "a", {string_attribute("mode", "a")});
