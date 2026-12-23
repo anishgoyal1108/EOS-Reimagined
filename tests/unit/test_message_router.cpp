@@ -1194,6 +1194,52 @@ TEST_CASE("a throwing peer listener fail-stops and releases the entire cached ba
     platform::net_shutdown();
 }
 
+TEST_CASE("a listener that throws on a disconnect stops the router and leaves no trace of the peer") {
+    REQUIRE(platform::net_init());
+    message_router receiver;
+    message_router sender;
+    throwing_listener throws;
+    capture_listener messages;
+    receiver.register_listener(message_type::emu_infos_response, &messages);
+    int waiting = 0;
+    SUBCASE("told at once") {}
+    SUBCASE("told after the last waiting message") { waiting = 2; }
+
+    REQUIRE(start_router(receiver, 46130, 0xa5));
+    REQUIRE(start_router(sender, 46130, 0xa7));
+    pump_pair(receiver, sender, [&]() {
+        return receiver.peer_count() == 1 && sender.peer_count() == 1;
+    });
+    REQUIRE(receiver.peer_count() == 1);
+    receiver.register_listener(message_type::peer_disconnected, &throws);
+    for (int i = 0; i < waiting; ++i) {
+        net_envelope message = make_envelope(message_type::emu_infos_response, "last");
+        message.dest_id = receiver.product_user_id();
+        message.game_id = "test-game";
+        REQUIRE(sender.send(message));
+    }
+    sender.stop();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    CHECK_THROWS_AS(receiver.cb_run_frame(), std::runtime_error);
+    CHECK(throws.count == 1);
+    CHECK(messages.count == waiting);
+    CHECK_FALSE(receiver.is_running());
+    CHECK(receiver.peer_count() == 0);
+
+    receiver.unregister_listener(message_type::peer_disconnected, &throws);
+    REQUIRE(start_router(receiver, 46130, 0xa5));
+    REQUIRE(start_router(sender, 46130, 0xa7));
+    pump_pair(receiver, sender, [&]() {
+        return receiver.peer_count() == 1 && sender.peer_count() == 1;
+    });
+    CHECK(receiver.peer_count() == 1);
+
+    receiver.stop();
+    sender.stop();
+    platform::net_shutdown();
+}
+
 TEST_CASE("a datagram callback lease defers reentrant disconnect until callback return") {
     REQUIRE(platform::net_init());
     message_router receiver;
