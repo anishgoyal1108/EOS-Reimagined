@@ -417,4 +417,106 @@ void sdk_lobby::search_release(void* handle) {
     searches_.release(handle);
 }
 
+bool sdk_lobby::on_lobby_search(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_search query;
+    if (!deserialize(reader, query) || !reader.at_end() || !valid_wire_search(query)) {
+        return true;
+    }
+    lobby_search_response answer;
+    answer.search_id = query.search_id;
+    answer.lobbies = hosted_search_results(query);
+    // The router refuses a frame that is too large, and the searcher would get no row at all.
+    std::size_t answer_bytes = 0;
+    for (std::size_t i = 0; i < answer.lobbies.size(); ++i) {
+        byte_writer row;
+        serialize(row, answer.lobbies[i]);
+        answer_bytes += row.data().size();
+        if (answer_bytes > max_search_answer_bytes) {
+            answer.lobbies.resize(i);
+            break;
+        }
+    }
+    global_tracer().record_search("lobby_request", message.source_id,
+                                  answer.lobbies.size());
+    byte_writer writer;
+    serialize(writer, answer);
+    send_to(message.source_id, message_type::lobby_search_response, writer);
+    return true;
+}
+
+bool sdk_lobby::on_lobby_search_response(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_search_response answer;
+    if (!deserialize(reader, answer) || !reader.at_end()) {
+        return true;
+    }
+    std::map<frame_result*, void*>::iterator it = pending_finds_.begin();
+    for (; it != pending_finds_.end(); ++it) {
+        search_object* object = searches_.find(it->second);
+        if (object == 0 || !object->searching ||
+            object->active_query.search_id != answer.search_id) {
+            continue;
+        }
+        const auto peer = object->awaiting.find(message.source_id);
+        if (peer == object->awaiting.end()) {
+            global_tracer().record_search("lobby_unexpected_response", message.source_id,
+                                          answer.lobbies.size(), true);
+            continue;
+        }
+        bool valid = true;
+        for (std::size_t l = 0; l < answer.lobbies.size(); ++l) {
+            if (!validate_network_lobby(answer.lobbies[l], true) ||
+                answer.lobbies[l].owner_id != message.source_id ||
+                (object->active_query.target_user_id.empty() &&
+                 !lobby_matches(answer.lobbies[l], object->active_query))) {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid) {
+            global_tracer().record_search("lobby_malformed_response", message.source_id,
+                                          answer.lobbies.size(), true);
+            continue;
+        }
+        global_tracer().record_search("lobby_response", message.source_id,
+                                      answer.lobbies.size());
+        object->awaiting.erase(peer);
+        // Each authority supplies one accepted reply; only rows in this reply can share
+        // both owner and lobby ID. Keep arrival order for CopySearchResultByIndex.
+        std::map<std::string, std::size_t> positions;
+        for (lobby_infos& row : answer.lobbies) {
+            if (object->results.size() >= object->active_query.max_results) {
+                break;
+            }
+            const auto position = positions.emplace(row.lobby_id, object->results.size());
+            if (position.second) {
+                object->results.push_back(std::move(row));
+            } else {
+                lobby_infos& existing = object->results[position.first->second];
+                if (existing.revision < row.revision) {
+                    existing = std::move(row);
+                }
+            }
+        }
+        break;
+    }
+    // For a companion's join only a lobby the responder hosts is a real target.
+    requests_.answer(answer.search_id, message.source_id, answer.lobbies,
+                     [&](const lobby_infos& infos, room_summary& room) {
+        if (infos.owner_id != message.source_id || !validate_network_lobby(infos, true) ||
+            !open_without_invite(infos, true)) {
+            return false;
+        }
+        room.room_id = infos.lobby_id;
+        room.owner_id = infos.owner_id;
+        room.bucket_id = infos.bucket_id;
+        room.permission_level = infos.permission_level;
+        room.players = infos.max_members - infos.available_slots;
+        room.max_players = infos.max_members;
+        return true;
+    });
+    return true;
+}
+
 } // namespace eosr

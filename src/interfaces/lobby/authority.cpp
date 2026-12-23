@@ -4,6 +4,7 @@
 
 #include "core/settings.h"
 #include "interfaces/lobby/shared.h"
+#include "net/wire.h"
 
 namespace eosr {
 
@@ -361,6 +362,228 @@ bool sdk_lobby::drain_deferred_authority_records(lobby& entry, lobby_destroy& te
         }
         return false;
     }
+}
+
+bool sdk_lobby::on_lobby_infos(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_infos infos;
+    if (!deserialize(reader, infos) || !reader.at_end() ||
+        !validate_network_lobby(infos, false)) {
+        return true;
+    }
+    lobby* entry = find_lobby(infos.lobby_id);
+    if (entry == 0 || entry->local_state == lobby::hosting) {
+        return true;
+    }
+    if (connected_peers_.count(message.source_id) == 0) {
+        return true;
+    }
+    if (entry->local_state == lobby::joining) {
+        // Any authenticated future-owner record may overtake the predecessor handoff. Bind it
+        // to this exact pending incarnation, then defer authority validation until the signed
+        // chain can be drained after the base join response.
+        std::map<frame_result*, pending_join>::iterator pending = pending_joins_.begin();
+        for (; pending != pending_joins_.end(); ++pending) {
+            if (pending->second.request.lobby_id != infos.lobby_id ||
+                pending->second.probing_by_id ||
+                pending->second.request.incarnation != infos.incarnation) {
+                continue;
+            }
+            retain_deferred_authority_snapshot(*entry, message.source_id, infos);
+            break;
+        }
+        return true;
+    }
+    if (infos.incarnation != entry->infos.incarnation) {
+        return true;
+    }
+    if (entry->infos.owner_id == message.source_id &&
+        infos.revision == entry->infos.revision) {
+        if (same_wire_lobby_snapshot(entry->infos, infos)) {
+            // An exact idempotent replay is also a valid direct proof if it happens to be
+            // newer than every candidate seen before this source gained authority.
+            resolve_deferred_authority_snapshot_overflow(*entry, message.source_id,
+                                                         infos.revision);
+        } else {
+            // Equal-revision authenticated content disagreement is equivocation, not a stale
+            // replay. Keep the membership hidden until a later direct record dominates it.
+            entry->deferred_authority_snapshot_overflow_revisions[message.source_id] =
+                std::max(deferred_authority_snapshot_high_watermark(
+                             *entry, message.source_id),
+                         infos.revision);
+        }
+        reconsider_hidden_join_after_authority_available(*entry);
+        return true;
+    }
+    const bool current_authority_overflow =
+        entry->infos.owner_id == message.source_id &&
+        entry->deferred_authority_snapshot_overflow_revisions.count(
+            message.source_id) != 0;
+    if (current_authority_overflow &&
+        infos.revision > deferred_authority_snapshot_high_watermark(
+                             *entry, message.source_id)) {
+        const bool local_absent =
+            find_member_const(infos.members, settings_.product_user_id()) == 0;
+        if (local_absent) {
+            // Absence is a terminal transition rather than an install, but it must satisfy
+            // the same monotonic checks for every surviving member before it can resolve the
+            // discarded candidate history.
+            if (!accept_authoritative_absence_snapshot(*entry, infos,
+                                                       message.source_id)) {
+                // Preserve equivocation evidence: a different snapshot at this same revision
+                // must not later clear the ambiguity merely because this first one was
+                // semantically invalid.
+                retain_deferred_authority_snapshot(*entry, message.source_id, infos);
+                return true;
+            }
+            retain_deferred_authority_snapshot(*entry, message.source_id, infos);
+        } else {
+            // Keep the overflow marker until the replacement has passed semantic validation.
+            // A merely wire-valid record must not reopen the hidden commit path.
+            if (!install_authoritative_snapshot(*entry, infos, message.source_id, false)) {
+                retain_deferred_authority_snapshot(*entry, message.source_id, infos);
+                return true;
+            }
+        }
+    } else {
+        retain_deferred_authority_snapshot(*entry, message.source_id, infos);
+    }
+    lobby_destroy terminal;
+    if (drain_deferred_authority_records(*entry, terminal)) {
+        const std::string lobby_id = entry->infos.lobby_id;
+        const u64 incarnation = entry->infos.incarnation;
+        const bool was_hidden = !is_game_visible(*entry);
+        if (was_hidden) {
+            complete_hidden_join_terminal(lobby_id, entry->local_membership_epoch,
+                                          incarnation);
+        }
+        refresh_cached_join_verdicts(*entry, true);
+        erase_pending_join_ack(lobby_id, entry->local_membership_epoch, incarnation);
+        quarantined_join_cleanups_.erase(lobby_id);
+        lobbies_.erase(lobby_id);
+        if (!was_hidden) {
+            fire_member_status(callbacks_, this, lobby_id, settings_.product_user_id(),
+                               static_cast<EOS_ELobbyMemberStatus>(terminal.reason));
+        }
+        return true;
+    }
+    reconsider_hidden_join_after_authority_available(*entry);
+    if (!authority_available(*entry)) {
+        for (std::map<frame_result*, pending_join>::iterator join =
+                 pending_joins_.begin();
+             join != pending_joins_.end(); ++join) {
+            pending_join& pending = join->second;
+            if (join->first->done() ||
+                (!pending.awaiting_ack && !pending.cleaning_after_ack_timeout) ||
+                pending.request.lobby_id != infos.lobby_id ||
+                pending.request.incarnation != infos.incarnation ||
+                pending.local_membership_epoch != entry->local_membership_epoch) {
+                continue;
+            }
+            if (pending.awaiting_ack && pending.acknowledgement_confirmed) {
+                continue;
+            }
+            if (prepare_join_cleanup(pending)) {
+                send_pending_join_cleanup(pending);
+            }
+        }
+        std::map<std::string, pending_join>::iterator unavailable_quarantine =
+            quarantined_join_cleanups_.find(infos.lobby_id);
+        if (unavailable_quarantine != quarantined_join_cleanups_.end() &&
+            unavailable_quarantine->second.local_membership_epoch ==
+                entry->local_membership_epoch &&
+            unavailable_quarantine->second.request.incarnation ==
+                entry->infos.incarnation &&
+            prepare_join_cleanup(unavailable_quarantine->second)) {
+            send_pending_join_cleanup(unavailable_quarantine->second);
+        }
+        return true;
+    }
+    std::map<std::string, pending_join>::iterator quarantine =
+        quarantined_join_cleanups_.find(infos.lobby_id);
+    if (quarantine != quarantined_join_cleanups_.end() &&
+        entry->local_state == lobby::quarantined &&
+        entry->local_membership_epoch == quarantine->second.local_membership_epoch &&
+        entry->infos.incarnation == quarantine->second.request.incarnation &&
+        entry->infos.owner_id != quarantine->second.cleanup_target_authority) {
+        if (entry->infos.owner_id == settings_.product_user_id()) {
+            close_hosted_lobby(*entry, true);
+            lobbies_.erase(infos.lobby_id);
+            quarantined_join_cleanups_.erase(quarantine);
+        } else if (prepare_join_cleanup(quarantine->second)) {
+            quarantine->second.deadline =
+                std::chrono::steady_clock::now() + join_cleanup_timeout;
+            send_pending_join_cleanup(quarantine->second);
+        }
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_destroy(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_destroy notice;
+    if (!deserialize(reader, notice) || !reader.at_end() ||
+        !bounded_nonempty_string(notice.lobby_id, max_wire_lobby_id_length) ||
+        notice.incarnation == 0 || notice.revision == 0 ||
+        (notice.reason != static_cast<i32>(EOS_ELobbyMemberStatus::EOS_LMS_KICKED) &&
+         notice.reason != static_cast<i32>(EOS_ELobbyMemberStatus::EOS_LMS_CLOSED))) {
+        return true;
+    }
+    lobby* entry = find_lobby(notice.lobby_id);
+    if (entry == 0 || entry->local_state == lobby::hosting ||
+        connected_peers_.count(message.source_id) == 0) {
+        return true;
+    }
+    if (entry != 0 && entry->local_state == lobby::joining) {
+        // Defer any same-incarnation future-owner terminal until the signed handoff chain says
+        // whether this source had authority at that revision.
+        std::map<frame_result*, pending_join>::iterator pending = pending_joins_.begin();
+        for (; pending != pending_joins_.end(); ++pending) {
+            if (!pending->second.probing_by_id &&
+                pending->second.request.lobby_id == notice.lobby_id &&
+                pending->second.request.incarnation == notice.incarnation) {
+                std::map<std::string, lobby_destroy>::iterator retained =
+                    entry->deferred_authority_terminals.find(message.source_id);
+                if (retained == entry->deferred_authority_terminals.end() ||
+                    notice.revision > retained->second.revision) {
+                    entry->deferred_authority_terminals[message.source_id] = notice;
+                }
+                return true;
+            }
+        }
+    }
+    if (entry->local_state == lobby::joining ||
+        entry->infos.incarnation != notice.incarnation) {
+        return true;
+    }
+    std::map<std::string, lobby_destroy>::iterator retained =
+        entry->deferred_authority_terminals.find(message.source_id);
+    if (retained == entry->deferred_authority_terminals.end() ||
+        notice.revision > retained->second.revision) {
+        entry->deferred_authority_terminals[message.source_id] = notice;
+    }
+    lobby_destroy terminal;
+    if (drain_deferred_authority_records(*entry, terminal)) {
+        const u64 incarnation = entry->infos.incarnation;
+        const bool was_hidden = !is_game_visible(*entry);
+        if (was_hidden) {
+            complete_hidden_join_terminal(notice.lobby_id,
+                                          entry->local_membership_epoch,
+                                          incarnation);
+        }
+        refresh_cached_join_verdicts(*entry, true);
+        erase_pending_join_ack(notice.lobby_id, entry->local_membership_epoch,
+                               incarnation);
+        quarantined_join_cleanups_.erase(notice.lobby_id);
+        lobbies_.erase(notice.lobby_id);
+        if (!was_hidden) {
+            // The reason on the wire tells us whether this was a kick aimed at us or closure.
+            fire_member_status(callbacks_, this, notice.lobby_id,
+                               settings_.product_user_id(),
+                               static_cast<EOS_ELobbyMemberStatus>(terminal.reason));
+        }
+    }
+    return true;
 }
 
 } // namespace eosr

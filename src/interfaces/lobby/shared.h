@@ -43,6 +43,7 @@ struct common_completion_prefix {
     void* client_data;
 };
 
+bool valid_join_result(i32 value);
 const char* duplicate(const std::string& text);
 bool version_ok(i32 version, i32 latest);
 bool bounded_nonempty_string(const std::string& value, std::size_t maximum);

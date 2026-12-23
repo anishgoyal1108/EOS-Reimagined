@@ -338,6 +338,22 @@ private:
     struct pending_join;
     struct pending_mutation;
 
+    bool on_peer_connected(const net_envelope& message);
+    bool on_peer_disconnected(const net_envelope& message);
+    bool on_lobby_search(const net_envelope& message);
+    bool on_lobby_search_response(const net_envelope& message);
+    bool on_lobby_join_request(const net_envelope& message);
+    bool on_lobby_join_probe_request(const net_envelope& message);
+    bool on_lobby_join_probe_response(const net_envelope& message);
+    bool on_lobby_join_response(const net_envelope& message);
+    bool on_lobby_join_ack(const net_envelope& message);
+    bool on_lobby_join_ack_response(const net_envelope& message);
+    bool on_lobby_infos(const net_envelope& message);
+    bool on_lobby_leave(const net_envelope& message);
+    bool on_lobby_member_update(const net_envelope& message);
+    bool on_lobby_mutation_response(const net_envelope& message);
+    bool on_lobby_destroy(const net_envelope& message);
+
     lobby* find_lobby(const std::string& lobby_id);
     const lobby* find_lobby(const std::string& lobby_id) const;
     bool is_game_visible(const lobby& entry) const;

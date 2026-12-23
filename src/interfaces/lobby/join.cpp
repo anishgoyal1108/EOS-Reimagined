@@ -17,7 +17,48 @@ namespace {
 
 const std::chrono::milliseconds join_timeout(5000);
 const std::chrono::milliseconds join_ack_timeout(6000);
+// The authority starts its lease when it admits the member, while the client cannot start ACK
+// retries until a response arrives (up to join_timeout later). Leave a scheduling margin as well.
+const std::chrono::milliseconds provisional_join_timeout(12000);
 const u64 max_request_replay_window = 256;
+
+} // namespace
+
+bool valid_join_result(i32 value) {
+    const EOS_EResult result = static_cast<EOS_EResult>(value);
+    return result == EOS_EResult::EOS_Success || result == EOS_EResult::EOS_NotFound ||
+           result == EOS_EResult::EOS_InvalidParameters ||
+           result == EOS_EResult::EOS_Lobby_NotAllowed ||
+           result == EOS_EResult::EOS_Lobby_TooManyPlayers ||
+           result == EOS_EResult::EOS_Lobby_NotOwner ||
+           result == EOS_EResult::EOS_Lobby_MemberUpdateOnly ||
+           result == EOS_EResult::EOS_AlreadyPending ||
+           result == EOS_EResult::EOS_TooManyRequests;
+}
+
+namespace {
+
+EOS_EResult preferred_probe_error(EOS_EResult current, EOS_EResult candidate) {
+    // Make the final error independent of response arrival order. Policy/capacity errors are more
+    // useful than NotFound; malformed/not-owner replies are deliberately least authoritative.
+    const EOS_EResult order[] = {
+        EOS_EResult::EOS_Lobby_TooManyPlayers,
+        EOS_EResult::EOS_Lobby_NotAllowed,
+        EOS_EResult::EOS_NotFound,
+        EOS_EResult::EOS_Lobby_NotOwner,
+        EOS_EResult::EOS_InvalidParameters,
+        EOS_EResult::EOS_Lobby_MemberUpdateOnly
+    };
+    for (std::size_t i = 0; i < sizeof(order) / sizeof(order[0]); ++i) {
+        if (current == order[i]) {
+            return current;
+        }
+        if (candidate == order[i]) {
+            return candidate;
+        }
+    }
+    return current;
+}
 
 // JoinLobby v2 ended at bPresenceEnabled; v3 added LocalRTCOptions. JoinLobbyById was introduced
 // with its RTC override already present in v1. These cutoffs are also memory-safety boundaries:
@@ -750,6 +791,340 @@ void sdk_lobby::start_join(lobby_infos target, EOS_ProductUserId local_user,
     }
     lobbies_.emplace(retained->second.request.lobby_id, std::move(joining));
     send_pending_join(retained->second);
+}
+
+bool sdk_lobby::on_lobby_join_request(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_join_request request;
+    if (!deserialize(reader, request) || !reader.at_end() || request.request_id == 0 ||
+        request.incarnation == 0 ||
+        !bounded_nonempty_string(request.lobby_id, max_wire_lobby_id_length) ||
+        !valid_wire_member(request.member, false, true)) {
+        return true;
+    }
+    const join_cache_key cache_key(message.source_id, request.request_id);
+    std::map<join_cache_key, join_cache_entry>::const_iterator cached =
+        join_response_cache_.find(cache_key);
+    lobby_join_response answer;
+    answer.request_id = request.request_id;
+    answer.lobby_id = request.lobby_id;
+    answer.player_id = message.source_id;
+    if (cached != join_response_cache_.end()) {
+        if (cached->second.request_payload == message.payload) {
+            answer = cached->second.response;
+            if (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
+                lobby* current = find_lobby(answer.lobby_id);
+                if (current == 0 || current->local_state != lobby::hosting ||
+                    current->infos.incarnation != request.incarnation ||
+                    find_member(current->infos, message.source_id) == 0) {
+                    // A kick, teardown, or same-id recreation supersedes the old admission.
+                    // Graceful ownership transfer is blocked while an admission is
+                    // provisional, so a former host never needs to relay a lost success.
+                    answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+                    answer.has_infos = false;
+                    answer.infos = lobby_infos();
+                } else if (current->infos.revision > answer.infos.revision) {
+                    // Preserve the cached admission verdict but carry the newest snapshot in
+                    // the response itself. A separate correction could otherwise arrive first
+                    // and be discarded while the receiver is still in its joining state.
+                    answer.infos = public_network_snapshot(current->infos);
+                }
+            }
+        } else {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+        }
+        byte_writer cached_writer;
+        serialize(cached_writer, answer);
+        send_to(message.source_id, message_type::lobby_join_response, cached_writer);
+        return true;
+    }
+
+    // Exact retries are answered from the cache above. Accepted operation IDs remain in a
+    // bounded connection-scoped replay window, so an evicted Join/Leave/update cannot execute
+    // again. Unseen IDs may arrive modestly out of order across operations and lobbies.
+    if (request_id_stale(message.source_id, request.request_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+        byte_writer replay_writer;
+        serialize(replay_writer, answer);
+        send_to(message.source_id, message_type::lobby_join_response, replay_writer);
+        return true;
+    }
+
+    lobby* entry = find_lobby(request.lobby_id);
+    bool added = false;
+    request.member.user_id = message.source_id;
+    const bool known_peer = connect_.is_known_peer(message.source_id);
+    if (!known_peer) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotOwner);
+    } else if (entry == 0 || entry->local_state != lobby::hosting ||
+               entry->infos.incarnation != request.incarnation) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else if (!reserve_request_id(message.source_id, request.request_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+    } else if (request.by_id &&
+               (!entry->infos.allow_join_by_id ||
+                entry->infos.permission_level != static_cast<i32>(
+                    EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED))) {
+        // JoinLobbyById probes currently fan out across authenticated peers. Until an invite or
+        // presence proof binds the request to its intended authority, restricted admission must
+        // fail closed even when the host opted into the public by-id API.
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed);
+    } else if (find_member(entry->infos, message.source_id) != 0) {
+        bool admission_pending = false;
+        const join_cache_key first_for_peer(message.source_id, 0);
+        for (auto provisional = provisional_joins_.lower_bound(first_for_peer);
+             provisional != provisional_joins_.end() &&
+             provisional->first.first == message.source_id; ++provisional) {
+            if (provisional->second.lobby_id == request.lobby_id &&
+                provisional->second.incarnation == request.incarnation) {
+                admission_pending = true;
+                break;
+            }
+        }
+        // An exact retry was answered from its cache above. A different request cannot claim
+        // an unconfirmed seat because its ACK would not prove delivery of the first verdict.
+        if (admission_pending) {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_AlreadyPending);
+        } else {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
+        }
+    } else if (!request.by_id && !open_without_invite(entry->infos, request.by_accept)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed);
+    } else if (entry->infos.members.size() >= entry->infos.max_members) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_TooManyPlayers);
+    } else if (provisional_joins_.size() >= max_join_cache_entries) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_TooManyRequests);
+    } else {
+        request.member.revision = entry->infos.revision + 1;
+        entry->infos.members.push_back(request.member);
+        entry->infos.available_slots = open_slots_of(entry->infos);
+        ++entry->infos.revision;
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
+        added = true;
+    }
+    if (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
+        answer.has_infos = true;
+        answer.infos = public_network_snapshot(entry->infos);
+    }
+
+    bound_join_cache_for_peer(message.source_id);
+    byte_writer writer;
+    serialize(writer, answer);
+    byte_writer snapshot;
+    if (added) {
+        serialize(snapshot, answer.infos);
+    }
+    join_response_cache_.emplace(cache_key, join_cache_entry{message.payload, std::move(answer)});
+    join_response_order_.push_back(cache_key);
+    if (added) {
+        provisional_join admission;
+        admission.lobby_id = request.lobby_id;
+        admission.incarnation = request.incarnation;
+        admission.member_revision = request.member.revision;
+        admission.deadline =
+            std::chrono::steady_clock::now() + provisional_join_timeout;
+        provisional_joins_[cache_key] = std::move(admission);
+    }
+    send_to(message.source_id, message_type::lobby_join_response, writer);
+    if (added) {
+        broadcast_to_members(*entry, message_type::lobby_infos, snapshot, message.source_id);
+        fire_member_status(callbacks_, this, entry->infos.lobby_id, message.source_id,
+                           EOS_ELobbyMemberStatus::EOS_LMS_JOINED);
+        fire_lobby_update(callbacks_, this, entry->infos.lobby_id);
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_join_probe_request(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_join_probe_request probe;
+    if (!deserialize(reader, probe) || !reader.at_end() || probe.request_id == 0 ||
+        !bounded_nonempty_string(probe.lobby_id, max_wire_lobby_id_length) ||
+        !valid_wire_member(probe.member, false, true)) {
+        return true;
+    }
+    lobby_join_probe_response answer;
+    answer.request_id = probe.request_id;
+    lobby* entry = find_lobby(probe.lobby_id);
+    if (!connect_.is_known_peer(message.source_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotOwner);
+    } else if (entry == 0 || entry->local_state != lobby::hosting) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else if (!entry->infos.allow_join_by_id ||
+               entry->infos.permission_level != static_cast<i32>(
+                   EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotAllowed);
+    } else if (entry->infos.members.size() >= entry->infos.max_members &&
+               find_member(entry->infos, message.source_id) == 0) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_TooManyPlayers);
+    } else {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
+        answer.incarnation = entry->infos.incarnation;
+    }
+    byte_writer writer;
+    serialize(writer, answer);
+    send_to(message.source_id, message_type::lobby_join_probe_response, writer);
+    return true;
+}
+
+bool sdk_lobby::on_lobby_join_probe_response(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_join_probe_response answer;
+    if (!deserialize(reader, answer) || !reader.at_end() || answer.request_id == 0 ||
+        !valid_join_result(answer.reason)) {
+        return true;
+    }
+    std::map<frame_result*, pending_join>::iterator it = pending_joins_.begin();
+    for (; it != pending_joins_.end(); ++it) {
+        pending_join& pending = it->second;
+        if (pending.request.request_id != answer.request_id || !pending.probing_by_id ||
+            pending.awaiting_probe_peers.erase(message.source_id) == 0) {
+            continue;
+        }
+        const EOS_EResult reason = static_cast<EOS_EResult>(answer.reason);
+        if (reason == EOS_EResult::EOS_Success && answer.incarnation != 0) {
+            pending.eligible_incarnations.emplace(message.source_id, answer.incarnation);
+        } else if (reason == EOS_EResult::EOS_Success) {
+            pending.best_error = preferred_probe_error(
+                pending.best_error, EOS_EResult::EOS_InvalidParameters);
+        } else {
+            pending.best_error = preferred_probe_error(pending.best_error, reason);
+        }
+        if (pending.awaiting_probe_peers.empty()) {
+            advance_join_probe(*it->first, false);
+        }
+        break;
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_join_response(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_join_response answer;
+    if (!deserialize(reader, answer) || !reader.at_end() || answer.request_id == 0 ||
+        !valid_join_result(answer.reason) ||
+        (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) != answer.has_infos) {
+        return true;
+    }
+    if (!bounded_nonempty_string(answer.lobby_id, max_wire_lobby_id_length) ||
+        answer.player_id != settings_.product_user_id()) {
+        return true;
+    }
+    std::map<frame_result*, pending_join>::iterator it = pending_joins_.begin();
+    for (; it != pending_joins_.end(); ++it) {
+        pending_join& pending = it->second;
+        if (pending.request.request_id != answer.request_id || pending.probing_by_id ||
+            pending.request.lobby_id != answer.lobby_id ||
+            pending.target_authority != message.source_id) {
+            continue;
+        }
+        const EOS_EResult reason = static_cast<EOS_EResult>(answer.reason);
+        complete_pending_join(*it->first, reason, answer.has_infos ? &answer.infos : 0,
+                              message.source_id);
+        break;
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_join_ack(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_join_ack acknowledgement;
+    if (!deserialize(reader, acknowledgement) || !reader.at_end() ||
+        acknowledgement.request_id == 0 || acknowledgement.incarnation == 0 ||
+        !bounded_nonempty_string(acknowledgement.lobby_id,
+                                 max_wire_lobby_id_length) ||
+        !connect_.is_known_peer(message.source_id)) {
+        return true;
+    }
+    const join_cache_key key(message.source_id, acknowledgement.request_id);
+    std::map<join_cache_key, provisional_join>::iterator provisional =
+        provisional_joins_.find(key);
+    bool accepted = false;
+    if (provisional != provisional_joins_.end() &&
+        provisional->second.lobby_id == acknowledgement.lobby_id &&
+        provisional->second.incarnation == acknowledgement.incarnation) {
+        lobby* entry = find_lobby(acknowledgement.lobby_id);
+        lobby_member* member = entry != 0 ? find_member(entry->infos, message.source_id) : 0;
+        if (entry != 0 && entry->local_state == lobby::hosting &&
+            entry->infos.incarnation == acknowledgement.incarnation && member != 0 &&
+            member->revision == provisional->second.member_revision) {
+            provisional_joins_.erase(provisional);
+            accepted = true;
+        }
+    } else {
+        // ACKs are retried until an echo is received. Once the provisional record is gone, an
+        // exact cached success plus the still-present member makes duplicate ACKs idempotent.
+        std::map<join_cache_key, join_cache_entry>::const_iterator cached =
+            join_response_cache_.find(key);
+        lobby* entry = find_lobby(acknowledgement.lobby_id);
+        accepted = cached != join_response_cache_.end() &&
+                   cached->second.response.reason ==
+                       static_cast<i32>(EOS_EResult::EOS_Success) &&
+                   cached->second.response.lobby_id == acknowledgement.lobby_id &&
+                   cached->second.response.infos.incarnation ==
+                       acknowledgement.incarnation &&
+                   entry != 0 && entry->infos.incarnation == acknowledgement.incarnation &&
+                   find_member(entry->infos, message.source_id) != 0;
+    }
+    if (accepted) {
+        byte_writer response;
+        serialize(response, acknowledgement);
+        send_to(message.source_id, message_type::lobby_join_ack_response, response);
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_join_ack_response(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_join_ack acknowledgement;
+    if (!deserialize(reader, acknowledgement) || !reader.at_end() ||
+        acknowledgement.request_id == 0 || acknowledgement.incarnation == 0 ||
+        !bounded_nonempty_string(acknowledgement.lobby_id,
+                                 max_wire_lobby_id_length)) {
+        return true;
+    }
+    std::map<std::string, pending_join_ack>::iterator pending =
+        pending_join_acks_.find(acknowledgement.lobby_id);
+    if (pending != pending_join_acks_.end() &&
+        pending->second.target_authority == message.source_id &&
+        pending->second.ack.request_id == acknowledgement.request_id &&
+        pending->second.ack.incarnation == acknowledgement.incarnation) {
+        const u64 membership_epoch = pending->second.local_membership_epoch;
+        for (std::map<frame_result*, pending_join>::iterator join =
+                 pending_joins_.begin();
+             join != pending_joins_.end(); ++join) {
+            if (!join->second.awaiting_ack || join->first->done() ||
+                join->second.request.request_id != acknowledgement.request_id ||
+                join->second.request.lobby_id != acknowledgement.lobby_id ||
+                join->second.request.incarnation != acknowledgement.incarnation) {
+                continue;
+            }
+            lobby* entry = find_lobby(acknowledgement.lobby_id);
+            if (entry == 0 || entry->local_membership_epoch != membership_epoch ||
+                entry->infos.incarnation != acknowledgement.incarnation ||
+                find_member(entry->infos, settings_.product_user_id()) == 0) {
+                break;
+            }
+            join->second.acknowledgement_confirmed = true;
+            join->second.admission_confirmed = true;
+            erase_pending_join_ack(acknowledgement.lobby_id, membership_epoch,
+                                   acknowledgement.incarnation);
+            if (!complete_hidden_join_if_proven(*join->first, join->second,
+                                                *entry)) {
+                // An ACK echo confirms that the original host committed the seat, but it does
+                // not choose between conflicting signed state at the same or a later revision.
+                // Keep the admission hidden and seek explicit removal/convergence proof.
+                // Retain the confirmed-ACK fact until a dominating direct record arrives or
+                // the ordinary ACK deadline moves this admission into cleanup.
+                if (join->second.cleaning_after_ack_timeout &&
+                    authority_available(*entry)) {
+                    send_pending_join_cleanup(join->second);
+                }
+            }
+            break;
+        }
+    }
+    return true;
 }
 
 } // namespace eosr

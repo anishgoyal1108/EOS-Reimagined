@@ -6,6 +6,7 @@
 
 #include "core/callback_manager.h"
 #include "core/settings.h"
+#include "interfaces/connect.h"
 #include "interfaces/lobby/shared.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -301,6 +302,409 @@ void sdk_lobby::bound_mutation_cache_for_peer(const std::string& peer) {
         mutation_response_cache_.erase(*victim);
         mutation_response_order_.erase(victim);
     }
+}
+
+bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_leave_request request;
+    if (!deserialize(reader, request) || !reader.at_end() || request.request_id == 0 ||
+        request.incarnation == 0 ||
+        request.expected_lobby_revision == 0 || request.expected_member_revision == 0 ||
+        request.expected_member_revision > request.expected_lobby_revision ||
+        !bounded_nonempty_string(request.lobby_id, max_wire_lobby_id_length)) {
+        return true;
+    }
+    const join_cache_key cache_key(message.source_id, request.request_id);
+    std::map<join_cache_key, mutation_cache_entry>::const_iterator cached =
+        mutation_response_cache_.find(cache_key);
+    if (cached != mutation_response_cache_.end()) {
+        net_envelope reply;
+        reply.type_tag = static_cast<u16>(message_type::lobby_leave_response);
+        reply.source_id = settings_.product_user_id();
+        reply.dest_id = message.source_id;
+        reply.game_id = settings_.product_id();
+        if (cached->second.request_type == message_type::lobby_leave &&
+            cached->second.request_payload == message.payload) {
+            reply.type_tag = static_cast<u16>(cached->second.response_type);
+            reply.payload = cached->second.response_payload;
+        } else {
+            lobby_mutation_response conflict;
+            conflict.request_id = request.request_id;
+            conflict.lobby_id = request.lobby_id;
+            conflict.player_id = message.source_id;
+            conflict.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+            byte_writer conflict_writer;
+            serialize(conflict_writer, conflict);
+            reply.payload = conflict_writer.data();
+        }
+        network_.send(reply);
+        return true;
+    }
+
+    lobby_mutation_response answer;
+    answer.request_id = request.request_id;
+    answer.lobby_id = request.lobby_id;
+    answer.player_id = message.source_id;
+    lobby* entry = find_lobby(request.lobby_id);
+    bool removed = false;
+    if (!connect_.is_known_peer(message.source_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotOwner);
+    } else if (entry == 0) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else if (entry->infos.incarnation != request.incarnation) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else if (!reserve_request_id(message.source_id, request.request_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+    } else if (entry->local_state != lobby::hosting) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+        if (entry->infos.owner_id != settings_.product_user_id() &&
+            find_member_const(entry->infos.members, message.source_id) != 0) {
+            // PromoteMember leaves the predecessor's exact signed handoff record locally.
+            // Echo it on a cleanup retry so a client that lost the one-shot broadcast can
+            // validate the authority transition and either commit or retarget safely.
+            answer.has_infos = true;
+            answer.infos = public_network_snapshot(entry->infos);
+        }
+    } else if (entry->host_tenure_start_revision == 0 ||
+               request.expected_lobby_revision <
+                   entry->host_tenure_start_revision) {
+        // The request was prepared before this identity's current host tenure. Even if an
+        // A->B->A owner cycle preserved the member revision, a delayed cleanup from A's old
+        // tenure cannot remove a seat after B already proved and published its admission.
+        answer.reason =
+            static_cast<i32>(EOS_EResult::EOS_Lobby_MemberUpdateOnly);
+        answer.has_infos = true;
+        answer.infos = public_network_snapshot(entry->infos);
+    } else {
+        lobby_member* member = find_member(entry->infos, message.source_id);
+        if (member == 0) {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+            answer.has_infos = true;
+            answer.infos = public_network_snapshot(entry->infos);
+        } else if (member->revision != request.expected_member_revision) {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_MemberUpdateOnly);
+            answer.has_infos = true;
+            answer.infos = public_network_snapshot(entry->infos);
+        } else {
+            erase_provisional_join(message.source_id, request.lobby_id,
+                                   request.incarnation);
+            for (std::size_t i = 0; i < entry->infos.members.size(); ++i) {
+                if (entry->infos.members[i].user_id == message.source_id) {
+                    entry->infos.members.erase(entry->infos.members.begin() + i);
+                    break;
+                }
+            }
+            entry->infos.available_slots = open_slots_of(entry->infos);
+            ++entry->infos.revision;
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
+            removed = true;
+        }
+    }
+
+    byte_writer answer_writer;
+    serialize(answer_writer, answer);
+    bound_mutation_cache_for_peer(message.source_id);
+    mutation_cache_entry cache_entry;
+    cache_entry.request_type = message_type::lobby_leave;
+    cache_entry.request_payload = message.payload;
+    cache_entry.response_type = message_type::lobby_leave_response;
+    cache_entry.response_payload = answer_writer.data();
+    mutation_response_cache_[cache_key] = cache_entry;
+    mutation_response_order_.push_back(cache_key);
+    send_to(message.source_id, message_type::lobby_leave_response, answer_writer);
+    if (removed) {
+        broadcast_lobby(*entry);
+        fire_member_status(callbacks_, this, entry->infos.lobby_id, message.source_id,
+                           EOS_ELobbyMemberStatus::EOS_LMS_LEFT);
+        fire_lobby_update(callbacks_, this, entry->infos.lobby_id);
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_member_update(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_member_update request;
+    if (!deserialize(reader, request) || !reader.at_end() || request.request_id == 0 ||
+        request.incarnation == 0 ||
+        request.expected_lobby_revision == 0 ||
+        request.member.revision > request.expected_lobby_revision ||
+        !bounded_nonempty_string(request.lobby_id, max_wire_lobby_id_length) ||
+        !valid_wire_member(request.member, true, true)) {
+        return true;
+    }
+    const join_cache_key cache_key(message.source_id, request.request_id);
+    std::map<join_cache_key, mutation_cache_entry>::const_iterator cached =
+        mutation_response_cache_.find(cache_key);
+    if (cached != mutation_response_cache_.end()) {
+        net_envelope reply;
+        reply.type_tag = static_cast<u16>(message_type::lobby_member_update_response);
+        reply.source_id = settings_.product_user_id();
+        reply.dest_id = message.source_id;
+        reply.game_id = settings_.product_id();
+        if (cached->second.request_type == message_type::lobby_member_update &&
+            cached->second.request_payload == message.payload) {
+            reply.type_tag = static_cast<u16>(cached->second.response_type);
+            reply.payload = cached->second.response_payload;
+        } else {
+            lobby_mutation_response conflict;
+            conflict.request_id = request.request_id;
+            conflict.lobby_id = request.lobby_id;
+            conflict.player_id = message.source_id;
+            conflict.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+            byte_writer conflict_writer;
+            serialize(conflict_writer, conflict);
+            reply.payload = conflict_writer.data();
+        }
+        network_.send(reply);
+        return true;
+    }
+
+    lobby_mutation_response answer;
+    answer.request_id = request.request_id;
+    answer.lobby_id = request.lobby_id;
+    answer.player_id = message.source_id;
+    lobby* entry = find_lobby(request.lobby_id);
+    bool changed = false;
+    if (!connect_.is_known_peer(message.source_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotOwner);
+    } else if (entry == 0) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else if (entry->infos.incarnation != request.incarnation) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else if (!reserve_request_id(message.source_id, request.request_id)) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+    } else if (entry->local_state != lobby::hosting) {
+        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+    } else {
+        lobby_member* member = find_member(entry->infos, message.source_id);
+        if (member == 0) {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
+        } else if (member->revision != request.member.revision) {
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_MemberUpdateOnly);
+            answer.has_infos = true;
+            answer.infos = public_network_snapshot(entry->infos);
+        } else {
+            confirm_provisional_join(message.source_id, request.lobby_id,
+                                     request.incarnation, request.member.revision);
+            lobby_member accepted = request.member;
+            accepted.user_id = message.source_id;
+            if (!same_member_attributes(*member, accepted) ||
+                member->platform != accepted.platform) {
+                ++entry->infos.revision;
+                accepted.revision = entry->infos.revision;
+                *member = accepted;
+                changed = true;
+            }
+            answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
+            answer.has_infos = true;
+            answer.infos = public_network_snapshot(entry->infos);
+        }
+    }
+
+    byte_writer answer_writer;
+    serialize(answer_writer, answer);
+    bound_mutation_cache_for_peer(message.source_id);
+    mutation_cache_entry cache_entry;
+    cache_entry.request_type = message_type::lobby_member_update;
+    cache_entry.request_payload = message.payload;
+    cache_entry.response_type = message_type::lobby_member_update_response;
+    cache_entry.response_payload = answer_writer.data();
+    mutation_response_cache_[cache_key] = cache_entry;
+    mutation_response_order_.push_back(cache_key);
+    send_to(message.source_id, message_type::lobby_member_update_response, answer_writer);
+    if (changed) {
+        broadcast_lobby(*entry);
+        fire_member_update(callbacks_, this, entry->infos.lobby_id, message.source_id);
+        fire_lobby_update(callbacks_, this, entry->infos.lobby_id);
+    }
+    return true;
+}
+
+bool sdk_lobby::on_lobby_mutation_response(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    lobby_mutation_response answer;
+    if (!deserialize(reader, answer) || !reader.at_end() || answer.request_id == 0 ||
+        !valid_join_result(answer.reason) ||
+        !bounded_nonempty_string(answer.lobby_id, max_wire_lobby_id_length) ||
+        answer.player_id != settings_.product_user_id() ||
+        (answer.has_infos && !validate_network_lobby(answer.infos, false))) {
+        return true;
+    }
+    if (message.type_tag == static_cast<u16>(message_type::lobby_leave_response)) {
+        for (std::map<frame_result*, pending_join>::iterator join =
+                 pending_joins_.begin();
+             join != pending_joins_.end(); ++join) {
+            pending_join& pending = join->second;
+            if (!pending.cleaning_after_ack_timeout || join->first->done() ||
+                pending.cleanup_leave.request_id != answer.request_id ||
+                pending.cleanup_leave.lobby_id != answer.lobby_id ||
+                pending.cleanup_target_authority != message.source_id) {
+                continue;
+            }
+            lobby* entry = find_lobby(answer.lobby_id);
+            const bool same_membership =
+                entry != 0 &&
+                entry->local_membership_epoch == pending.local_membership_epoch &&
+                entry->infos.incarnation == pending.cleanup_leave.incarnation;
+            const bool predecessor_handoff =
+                same_membership && answer.has_infos &&
+                answer.infos.lobby_id == pending.cleanup_leave.lobby_id &&
+                answer.infos.incarnation == pending.cleanup_leave.incarnation &&
+                entry->infos.owner_id == message.source_id &&
+                answer.infos.revision > entry->infos.revision &&
+                answer.infos.owner_id != message.source_id &&
+                find_member_const(answer.infos.members,
+                                  settings_.product_user_id()) != 0 &&
+                install_authoritative_snapshot(*entry, answer.infos,
+                                               message.source_id, true);
+            if (predecessor_handoff) {
+                // Graceful migration is blocked until the predecessor has committed this exact
+                // seat. Its authenticated handoff therefore proves the lost ACK echo even when
+                // cleanup already began; an earlier Leave cannot succeed after authority moved.
+                lobby_destroy terminal;
+                if (drain_deferred_authority_records(*entry, terminal)) {
+                    const u64 incarnation = entry->infos.incarnation;
+                    complete_hidden_join_terminal(answer.lobby_id,
+                                                  entry->local_membership_epoch,
+                                                  incarnation);
+                    refresh_cached_join_verdicts(*entry, true);
+                    erase_pending_join_ack(answer.lobby_id,
+                                           entry->local_membership_epoch,
+                                           incarnation);
+                    quarantined_join_cleanups_.erase(answer.lobby_id);
+                    lobbies_.erase(answer.lobby_id);
+                    return true;
+                }
+                reconsider_hidden_join_after_authority_available(*entry);
+                if (!join->first->done() && prepare_join_cleanup(pending)) {
+                    send_pending_join_cleanup(pending);
+                }
+                return true;
+            }
+            if (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
+                // This exact authenticated cleanup request removed the seat. Only now may the
+                // timed-out join forget its local copy.
+                complete_join_cleanup(*join->first, true);
+                return true;
+            }
+            const bool authoritative_absence =
+                same_membership && answer.has_infos &&
+                answer.reason == static_cast<i32>(EOS_EResult::EOS_NotFound) &&
+                answer.infos.lobby_id == pending.cleanup_leave.lobby_id &&
+                answer.infos.incarnation == pending.cleanup_leave.incarnation &&
+                answer.infos.owner_id == message.source_id &&
+                entry->infos.owner_id == message.source_id &&
+                accept_authoritative_absence_snapshot(*entry, answer.infos,
+                                                      message.source_id);
+            if (authoritative_absence) {
+                complete_join_cleanup(*join->first, true);
+                return true;
+            }
+            if (same_membership && answer.has_infos &&
+                answer.infos.owner_id == message.source_id &&
+                find_member_const(answer.infos.members,
+                                  settings_.product_user_id()) != 0 &&
+                install_authoritative_snapshot(*entry, answer.infos,
+                                               message.source_id, true)) {
+                reconsider_hidden_join_after_authority_available(*entry);
+                if (!join->first->done() && prepare_join_cleanup(pending)) {
+                    // A changed member revision makes the old cached leave permanently stale.
+                    // Start a new idempotent leave from the corrected authoritative snapshot.
+                    send_pending_join_cleanup(pending);
+                }
+            }
+            return true;
+        }
+        std::map<std::string, pending_join>::iterator quarantine =
+            quarantined_join_cleanups_.find(answer.lobby_id);
+        if (quarantine != quarantined_join_cleanups_.end()) {
+            pending_join& pending = quarantine->second;
+            if (pending.cleanup_leave.request_id == answer.request_id &&
+                pending.cleanup_target_authority == message.source_id) {
+                lobby* entry = find_lobby(answer.lobby_id);
+                const bool same_membership =
+                    entry != 0 && entry->local_state == lobby::quarantined &&
+                    entry->local_membership_epoch == pending.local_membership_epoch &&
+                    entry->infos.incarnation == pending.request.incarnation;
+                if (same_membership &&
+                    answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
+                    lobbies_.erase(answer.lobby_id);
+                    quarantined_join_cleanups_.erase(quarantine);
+                    return true;
+                }
+                const bool authoritative_absence =
+                    same_membership && answer.has_infos &&
+                    answer.reason == static_cast<i32>(EOS_EResult::EOS_NotFound) &&
+                    answer.infos.lobby_id == pending.request.lobby_id &&
+                    answer.infos.incarnation == pending.request.incarnation &&
+                    entry->infos.owner_id == message.source_id &&
+                    answer.infos.owner_id == message.source_id &&
+                    accept_authoritative_absence_snapshot(*entry, answer.infos,
+                                                          message.source_id);
+                if (authoritative_absence) {
+                    lobbies_.erase(answer.lobby_id);
+                    quarantined_join_cleanups_.erase(quarantine);
+                    return true;
+                }
+                if (same_membership && answer.has_infos &&
+                    entry->infos.owner_id == message.source_id &&
+                    find_member_const(answer.infos.members,
+                                      settings_.product_user_id()) != 0 &&
+                    install_authoritative_snapshot(*entry, answer.infos,
+                                                   message.source_id, true)) {
+                    lobby_destroy terminal;
+                    if (drain_deferred_authority_records(*entry, terminal)) {
+                        const u64 incarnation = entry->infos.incarnation;
+                        refresh_cached_join_verdicts(*entry, true);
+                        erase_pending_join_ack(answer.lobby_id,
+                                               entry->local_membership_epoch,
+                                               incarnation);
+                        lobbies_.erase(answer.lobby_id);
+                        quarantined_join_cleanups_.erase(quarantine);
+                        return true;
+                    }
+                    if (entry->infos.owner_id == settings_.product_user_id()) {
+                        // A late self-promotion cannot be surfaced after TimedOut. Execute the
+                        // equivalent owner Leave internally so peers receive a signed
+                        // migration/closure and the quarantined seat converges.
+                        close_hosted_lobby(*entry, true);
+                        lobbies_.erase(answer.lobby_id);
+                        quarantined_join_cleanups_.erase(quarantine);
+                        return true;
+                    }
+                    if (prepare_join_cleanup(pending)) {
+                        pending.deadline =
+                            std::chrono::steady_clock::now() + join_cleanup_timeout;
+                        send_pending_join_cleanup(pending);
+                    }
+                }
+                return true;
+            }
+        }
+    }
+    const pending_mutation::kind_type kind =
+        message.type_tag == static_cast<u16>(message_type::lobby_leave_response)
+            ? pending_mutation::leaving
+            : pending_mutation::updating;
+    std::map<frame_result*, pending_mutation>::iterator it = pending_mutations_.begin();
+    for (; it != pending_mutations_.end(); ++it) {
+        pending_mutation& pending = it->second;
+        if (pending.kind != kind || pending.request_id != answer.request_id ||
+            pending.lobby_id != answer.lobby_id ||
+            pending.target_authority != message.source_id) {
+            continue;
+        }
+        if (kind == pending_mutation::updating &&
+            answer.reason == static_cast<i32>(EOS_EResult::EOS_Success) &&
+            !answer.has_infos) {
+            return true;
+        }
+        complete_pending_mutation(*it->first, static_cast<EOS_EResult>(answer.reason),
+                                  answer.has_infos ? &answer.infos : 0,
+                                  message.source_id);
+        break;
+    }
+    return true;
 }
 
 } // namespace eosr
