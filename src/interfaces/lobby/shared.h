@@ -26,9 +26,12 @@ const callback_type_id cb_notify_member_status = 13;
 const callback_type_id cb_notify_join_accepted = 14;
 
 const std::chrono::milliseconds retry_interval(250);
+const std::chrono::milliseconds mutation_timeout(5000);
 const std::size_t max_wire_user_id_length = EOS_PRODUCTUSERID_MAX_LENGTH;
 const std::size_t max_wire_lobby_id_length = EOS_LOBBY_MAX_LOBBYIDOVERRIDE_LENGTH;
 const std::size_t max_wire_bucket_length = EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH;
+const std::size_t max_join_cache_entries = 256;
+const std::size_t max_join_cache_entries_per_peer = 32;
 // String values of one attribute set together, so that a lobby of 64 full members fits one frame.
 const std::size_t max_lobby_value_bytes = 128 * 1024;
 const std::size_t max_member_value_bytes = 32 * 1024;
