@@ -38,6 +38,7 @@ const std::size_t max_peer_id_length = 128;
 const std::size_t max_discovery_ports = 64;
 const std::size_t max_discovery_targets = 64;
 
+bool peer_id_is_valid(const std::string& id);
 bool is_wire_transport_control(u16 type_tag);
 void write_be32(u8 out[4], u32 value);
 
