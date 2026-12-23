@@ -1,6 +1,7 @@
 #ifndef EOSR_FLAT_SHARED_H
 #define EOSR_FLAT_SHARED_H
 
+#include "common/eos_names.h"
 #include "common/types.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
@@ -28,6 +29,19 @@ public:
     async_call(const char* name, const options_type* options)
         : trace_scope(global_tracer(), name, api_version(options), call_mode::async) {}
 };
+
+inline EOS_EResult traced_out_result(trace_scope& scope, tracer& trace,
+                                     EOS_EResult result, const void* out, field_id field,
+                                     label_kind kind) {
+    trace_return value =
+        return_result(static_cast<i32>(result), result_name(result));
+    if (result == EOS_EResult::EOS_Success && out != 0) {
+        value.out.push_back(make_field(
+            field, tv_label(trace.label_pointer(kind, out))));
+    }
+    scope.returns(value);
+    return result;
+}
 
 } // namespace eosr
 
