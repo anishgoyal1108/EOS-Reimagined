@@ -52,6 +52,9 @@ Envelope `kSession` + `kSessionsSearch`. Sub `Session_Message_pb{ sessions_reque
     - `EOS_CO_ANYOF` and `EOS_CO_NOTANYOF` take the list as one string with semicolons, `"red;blue"`. Strings only.
     - `EOS_CO_ONEOF` and `EOS_CO_NOTONEOF` ask whether the value is an item of such a list in the attribute. Sessions only: `EOS_LobbySearch_SetParameter` answers `EOS_InvalidParameters`, as the header keeps them to a session search.
     - `EOS_CO_CONTAINS` finds the value anywhere in the attribute, case included. Strings only.
-    - `EOS_CO_REGEXMATCH` matches nothing. The pattern would come from another machine and run inside the host's tick, where a short one can hold `std::regex` for minutes.
+    - `EOS_CO_REGEXMATCH` finds a pattern in any part of the attribute; `^...$` asks for the whole of it. Strings only, case included.
+        - Taken: characters, `.`, classes such as `[a-z]` and `[^,;]`, `\d` `\w` `\s` and their opposites (ASCII), `\t` `\n` `\r` `\f` `\v`, a backslash before punctuation, `^` and `$` for the ends of the value, `*` `+` `?` `{n}` `{n,}` `{n,m}`, `|`, `(...)` and `(?:...)`. `.` and a class take a whole UTF-8 character.
+        - Refused: backreferences, lookaround, flags, `\b`, possessive repeats and named classes. Such a pattern matches nothing, as does one over 512 bytes or over 1,000 parts with its repeats written out.
+        - The matcher is our own and never backtracks. The searches of other machines share a fixed number of steps for each tick, one for Sessions and one for Lobby; once it is used up, a pattern of theirs matches nothing until the next tick. A game's own search has as many steps for itself.
     - `EOS_CO_SIZE` matches an attribute with as many bytes as the value. Strings only.
 - Follow-ups: `SendSessionNativeInviteRequested` (overlay/native invite integration).

@@ -33,6 +33,7 @@
 #include "platform/socket.h"
 
 #include "fixed_profile.h"
+#include "regex_cases.h"
 
 using namespace eosr;
 
@@ -2389,6 +2390,69 @@ TEST_CASE("a session search takes a row only from the host that owns it") {
     release_session_details_info(info);
     guest.sessions.details_release(details);
     guest.sessions.search_release(search);
+    guest.stop();
+    peer.stop();
+    platform::net_shutdown();
+}
+
+TEST_CASE("a session search tests an answer by every construct of its pattern") {
+    REQUIRE(platform::net_init());
+    mesh_node peer;
+    mesh_node guest;
+    peer.start("mesh-pattern", 45820);
+    guest.start("mesh-pattern", 45820);
+    pump(peer.net, guest.net, [&]() { return guest.connect.known_peer_count() == 1; });
+    REQUIRE(guest.connect.known_peer_count() == 1);
+
+    u32 searches = 0;
+    for (const test::regex_case& one : test::regex_cases()) {
+        CAPTURE(one.pattern);
+        CAPTURE(one.text);
+        EOS_Sessions_CreateSessionSearchOptions create = {};
+        create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+        create.MaxSearchResults = 10;
+        EOS_HSessionSearch search = 0;
+        REQUIRE(guest.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+        EOS_Sessions_AttributeData wanted = {};
+        wanted.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+        wanted.Key = "mode";
+        wanted.ValueType = EOS_EAttributeType::EOS_AT_STRING;
+        wanted.Value.AsUtf8 = one.pattern;
+        EOS_SessionSearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &wanted;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_REGEXMATCH;
+        REQUIRE(guest.sessions.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+        EOS_SessionSearch_FindOptions find = {};
+        find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+        find.LocalUserId = guest.id();
+        g_found = false;
+        guest.sessions.search_find(search, &find, 0, on_found);
+
+        session_search_response answer;
+        answer.search_id = std::to_string(++searches);
+        answer.sessions.resize(1);
+        session_infos& row = answer.sessions[0];
+        row.session_id = "theirs";
+        row.owner_id = peer.settings.product_user_id();
+        row.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+        row.attributes.resize(1);
+        row.attributes[0].key = "mode";
+        row.attributes[0].value_type = attribute_string;
+        row.attributes[0].as_string = one.text;
+        byte_writer writer;
+        serialize(writer, answer);
+        net_envelope envelope;
+        envelope.type_tag = static_cast<u16>(message_type::session_search_response);
+        envelope.source_id = peer.settings.product_user_id();
+        envelope.game_id = guest.settings.product_id();
+        envelope.payload = writer.data();
+        guest.sessions.on_network_message(envelope);
+        guest.cb.tick();
+        CHECK(g_found);
+        CHECK(guest.sessions.search_result_count(search) == (one.matches ? 1u : 0u));
+        guest.sessions.search_release(search);
+    }
     guest.stop();
     peer.stop();
     platform::net_shutdown();

@@ -4,6 +4,8 @@
 #include <limits>
 #include <string>
 
+#include "interfaces/regex_match.h"
+
 namespace eosr {
 
 namespace {
@@ -52,19 +54,19 @@ bool list_has(const std::string& list, const std::string& item) {
 
 } // namespace
 
-bool compare_special(bool, bool, i32) {
+bool compare_special(bool, bool, i32, u64&) {
     return false;
 }
 
-bool compare_special(i64, i64, i32 op) {
+bool compare_special(i64, i64, i32 op, u64&) {
     return op == distance_op;
 }
 
-bool compare_special(f64, f64, i32 op) {
+bool compare_special(f64, f64, i32 op, u64&) {
     return op == distance_op;
 }
 
-bool compare_special(const std::string& mine, const std::string& theirs, i32 op) {
+bool compare_special(const std::string& mine, const std::string& theirs, i32 op, u64& regex_steps) {
     switch (static_cast<EOS_EComparisonOp>(op)) {
         case EOS_EComparisonOp::EOS_CO_ANYOF:
             return list_has(theirs, mine);
@@ -76,9 +78,8 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op)
             return !list_has(mine, theirs);
         case EOS_EComparisonOp::EOS_CO_CONTAINS:
             return mine.find(theirs) != std::string::npos;
-        // A peer writes the pattern, and a short one can hold std::regex for minutes.
         case EOS_EComparisonOp::EOS_CO_REGEXMATCH:
-            return false;
+            return regex_match(theirs, mine, regex_steps);
         case EOS_EComparisonOp::EOS_CO_SIZE:
             return mine.size() == theirs.size();
         default:
@@ -87,20 +88,23 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op)
 }
 
 bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op,
-                       bool unknown_op_matches) {
+                       bool unknown_op_matches, u64& regex_steps) {
     if (mine.value_type != theirs.value_type) {
         return false; // a type mismatch is not a comparison, it is a different question
     }
     switch (mine.value_type) {
         case attribute_bool:
-            return compare_ordered<bool>(mine.as_bool, theirs.as_bool, op, unknown_op_matches);
+            return compare_ordered<bool>(mine.as_bool, theirs.as_bool, op, unknown_op_matches,
+                                         regex_steps);
         case attribute_int64:
-            return compare_ordered<i64>(mine.as_int64, theirs.as_int64, op, unknown_op_matches);
+            return compare_ordered<i64>(mine.as_int64, theirs.as_int64, op, unknown_op_matches,
+                                        regex_steps);
         case attribute_double:
-            return compare_ordered<f64>(mine.as_double, theirs.as_double, op, unknown_op_matches);
+            return compare_ordered<f64>(mine.as_double, theirs.as_double, op, unknown_op_matches,
+                                        regex_steps);
         default:
             return compare_ordered<std::string>(mine.as_string, theirs.as_string, op,
-                                                unknown_op_matches);
+                                                unknown_op_matches, regex_steps);
     }
 }
 

@@ -1207,6 +1207,7 @@ void sdk_lobby::retry_quarantined_cleanups(std::chrono::steady_clock::time_point
 }
 
 bool sdk_lobby::cb_run_frame() {
+    regex_steps_ = regex_steps_per_tick;
     // On the tick and never from inside the network dispatch.
     requests_.run_frame([this](EOS_ProductUserId local_user, EOS_UI_EventId ui_event) {
         return fire_join_lobby_accepted(local_user, ui_event);

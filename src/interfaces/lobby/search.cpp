@@ -64,7 +64,8 @@ bool valid_wire_search(const lobby_search& query) {
     return true;
 }
 
-bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& query) const {
+bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& query,
+                              u64& regex_steps) const {
     // Invites cannot be checked yet, so no game's search shows a restricted lobby.
     if (!open_without_invite(infos, query.by_accept)) {
         return false;
@@ -82,7 +83,7 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
         if (key == key_bucket) {
             if (parameter.attribute.value_type != attribute_string ||
                 !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op,
-                                              unknown_op_matches)) {
+                                              unknown_op_matches, regex_steps)) {
                 return false;
             }
             continue;
@@ -92,7 +93,7 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
                 infos.max_members - std::min(infos.max_members, infos.available_slots);
             if (parameter.attribute.value_type != attribute_int64 ||
                 !compare_ordered<i64>(count, parameter.attribute.as_int64, minimum_op(op),
-                                      unknown_op_matches)) {
+                                      unknown_op_matches, regex_steps)) {
                 return false;
             }
             continue;
@@ -100,18 +101,20 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
 
         const session_attribute* attribute = find_attribute(infos.attributes, key);
         if (attribute == 0 ||
-            !compare_attribute(*attribute, parameter.attribute, op, unknown_op_matches)) {
+            !compare_attribute(*attribute, parameter.attribute, op, unknown_op_matches, regex_steps)) {
             return false;
         }
     }
     return true;
 }
 
-std::vector<lobby_infos> sdk_lobby::hosted_search_results(const lobby_search& query) const {
+std::vector<lobby_infos> sdk_lobby::hosted_search_results(const lobby_search& query,
+                                                          u64& regex_steps) const {
     std::vector<lobby_infos> results;
     if (!query.lobby_id.empty()) {
         const lobby* entry = find_lobby(query.lobby_id);
-        if (entry && entry->local_state == lobby::hosting && lobby_matches(entry->infos, query)) {
+        if (entry && entry->local_state == lobby::hosting &&
+            lobby_matches(entry->infos, query, regex_steps)) {
             results.push_back(public_search_summary(entry->infos));
         }
         return results;
@@ -119,7 +122,7 @@ std::vector<lobby_infos> sdk_lobby::hosted_search_results(const lobby_search& qu
     const bool by_distance = prefers_distance(query.parameters);
     for (const auto& item : lobbies_) {
         const lobby& entry = item.second;
-        if (entry.local_state == lobby::hosting && lobby_matches(entry.infos, query)) {
+        if (entry.local_state == lobby::hosting && lobby_matches(entry.infos, query, regex_steps)) {
             results.push_back(public_search_summary(entry.infos));
             if (!by_distance && results.size() == query.max_results) {
                 break;
@@ -302,7 +305,8 @@ void sdk_lobby::search_find(void* handle, const EOS_LobbySearch_FindOptions* opt
     // Built aside, so a refused callback leaves the last results as they are.
     lobby_search query = object->query;
     query.search_id = std::to_string(next_search_id_);
-    std::vector<lobby_infos> results = hosted_search_results(query);
+    u64 regex_steps = regex_steps_per_tick;
+    std::vector<lobby_infos> results = hosted_search_results(query, regex_steps);
     // The target may be a plain member, so every host is asked and looks into its own roster.
     std::set<std::string> awaiting = connected_peers_;
     byte_writer request_payload;
@@ -397,7 +401,7 @@ bool sdk_lobby::on_lobby_search(const net_envelope& message) {
     }
     lobby_search_response answer;
     answer.search_id = query.search_id;
-    answer.lobbies = hosted_search_results(query);
+    answer.lobbies = hosted_search_results(query, regex_steps_);
     // The router refuses a frame that is too large, and the searcher would get no row at all.
     std::size_t answer_bytes = 0;
     for (std::size_t i = 0; i < answer.lobbies.size(); ++i) {
@@ -436,12 +440,14 @@ bool sdk_lobby::on_lobby_search_response(const net_envelope& message) {
                                           answer.lobbies.size(), true);
             continue;
         }
+        // Its host tested these rows with no more steps than this.
+        u64 regex_steps = regex_steps_per_tick;
         bool valid = true;
         for (std::size_t l = 0; l < answer.lobbies.size(); ++l) {
             if (!validate_network_lobby(answer.lobbies[l], true) ||
                 answer.lobbies[l].owner_id != message.source_id ||
                 (object->active_query.target_user_id.empty() &&
-                 !lobby_matches(answer.lobbies[l], object->active_query))) {
+                 !lobby_matches(answer.lobbies[l], object->active_query, regex_steps))) {
                 valid = false;
                 break;
             }

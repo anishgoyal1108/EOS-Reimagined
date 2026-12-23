@@ -21,6 +21,7 @@
 #include "net/message_router.h"
 #include "net/messages.h"
 #include "net/wire.h"
+#include "regex_cases.h"
 
 using namespace eosr;
 
@@ -5636,13 +5637,157 @@ TEST_CASE("a lobby search for a pattern") {
     CHECK(find_attribute_count(fx, string_attr("mode", "("),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, string_attr("mode", "a"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "^a{30}!$"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attr("absent", "a*"),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
-    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Coop"),
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "^Co{2}p$"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "^Co{3}p$"),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, int64_attr("level", 5), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, bool_attr("open", true), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+}
+
+namespace {
+
+lobby_search pattern_query(const std::string& key, const std::string& pattern) {
+    lobby_search query;
+    query.search_id = "from-a-peer";
+    query.max_results = 10;
+    query.parameters.resize(1);
+    query.parameters[0].attribute.key = key;
+    query.parameters[0].attribute.value_type = attribute_string;
+    query.parameters[0].attribute.as_string = pattern;
+    query.parameters[0].comparison_op = static_cast<i32>(EOS_EComparisonOp::EOS_CO_REGEXMATCH);
+    return query;
+}
+
+// The rows that the host sends to a peer that asks.
+std::size_t answered_rows(lobby_fixture& fx, const lobby_search& query) {
+    std::size_t rows = 0;
+    bool answered = false;
+    fx.network.set_test_outbound_transport([&](const net_envelope& envelope, const std::vector<u8>&) {
+        byte_reader reader(envelope.payload.data(), envelope.payload.size());
+        lobby_search_response answer;
+        answered = envelope.type_tag == static_cast<u16>(message_type::lobby_search_response) &&
+                   deserialize(reader, answer);
+        rows = answer.lobbies.size();
+        return true;
+    });
+    byte_writer writer;
+    serialize(writer, query);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::lobby_search);
+    envelope.source_id = std::string(32, 'a');
+    envelope.game_id = fx.settings.product_id();
+    envelope.payload = writer.data();
+    fx.lobby.on_network_message(envelope);
+    fx.network.set_test_outbound_transport(message_router::test_outbound_transport());
+    REQUIRE(answered);
+    return rows;
+}
+
+} // namespace
+
+TEST_CASE("a lobby search takes every construct of a pattern on the host") {
+    const std::vector<test::regex_case>& cases = test::regex_cases();
+    const std::size_t per_lobby = 50;
+    for (std::size_t from = 0; from < cases.size(); from += per_lobby) {
+        lobby_fixture fx;
+        std::vector<std::string> keys;
+        for (std::size_t i = 0; i < per_lobby; ++i) {
+            keys.push_back("text" + std::to_string(i));
+        }
+        std::vector<EOS_Lobby_AttributeData> texts;
+        for (std::size_t i = from; i < cases.size() && i < from + per_lobby; ++i) {
+            texts.push_back(string_attr(keys[i - from].c_str(), cases[i].text));
+        }
+        host_with(fx, texts);
+        for (std::size_t i = 0; i < texts.size(); ++i) {
+            const test::regex_case& one = cases[from + i];
+            CAPTURE(one.pattern);
+            CAPTURE(one.text);
+            const std::size_t expected = one.matches ? 1 : 0;
+            CHECK(find_attribute_count(fx, string_attr(keys[i].c_str(), one.pattern),
+                                       EOS_EComparisonOp::EOS_CO_REGEXMATCH) == expected);
+            CHECK(answered_rows(fx, pattern_query(keys[i], one.pattern)) == expected);
+        }
+    }
+}
+
+TEST_CASE("a lobby search by a pattern that is not supported finds nothing") {
+    lobby_fixture fx;
+    host_with(fx, {string_attr("mode", "a")});
+    CHECK(answered_rows(fx, pattern_query("mode", "a")) == 1);
+    std::vector<std::string> patterns = test::refused_patterns();
+    patterns.push_back(std::string(513, 'a'));
+    patterns.push_back("a{1001}");
+    patterns.push_back("(((a?){99}){99}){99}");
+    for (const std::string& pattern : patterns) {
+        CAPTURE(pattern);
+        CHECK(find_attribute_count(fx, string_attr("mode", pattern.c_str()),
+                                   EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+        CHECK(answered_rows(fx, pattern_query("mode", pattern)) == 0);
+    }
+}
+
+TEST_CASE("the lobby searches of other machines cannot hold a tick with patterns") {
+    lobby_fixture fx;
+    const std::string letters = std::string(8191, 'a') + "!";
+    host_with(fx, {string_attr("mode", letters.c_str())});
+    REQUIRE(answered_rows(fx, pattern_query("mode", "^a")) == 1);
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 1000; ++i) {
+        CHECK(answered_rows(fx, pattern_query("mode", "(a?){300}a{300}$")) == 0);
+    }
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    CHECK(answered_rows(fx, pattern_query("mode", "^a")) == 0);
+    // The game's own search has steps of its own, and the next tick brings new ones for the others.
+    CHECK(find_attribute_count(fx, string_attr("mode", "^a"), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(answered_rows(fx, pattern_query("mode", "^a")) == 1);
+}
+
+TEST_CASE("a lobby search tests an answer by every construct of its pattern") {
+    lobby_fixture fx;
+    const std::string peer(32, '8');
+    connect_lifecycle(fx, peer);
+    u32 searches = 0;
+    for (const test::regex_case& one : test::regex_cases()) {
+        CAPTURE(one.pattern);
+        CAPTURE(one.text);
+        EOS_Lobby_CreateLobbySearchOptions create = {};
+        create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+        create.MaxResults = 10;
+        EOS_HLobbySearch search = 0;
+        REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+        const EOS_Lobby_AttributeData wanted = string_attr("mode", one.pattern);
+        EOS_LobbySearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &wanted;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_REGEXMATCH;
+        REQUIRE(fx.lobby.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+        EOS_LobbySearch_FindOptions find = {};
+        find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+        find.LocalUserId = fx.me();
+        fx.lobby.search_find(search, &find, 0, on_find);
+
+        lobby_search_response answer;
+        answer.search_id = std::to_string(++searches);
+        answer.lobbies.push_back(public_score_summary("theirs", peer, 1));
+        session_attribute& attribute = answer.lobbies[0].attributes[0];
+        attribute.key = "mode";
+        attribute.value_type = attribute_string;
+        attribute.as_string = one.text;
+        inject_message(fx, message_type::lobby_search_response, peer, answer);
+        // An answer that does not match is not taken, so the search still waits for this one.
+        answer.lobbies.clear();
+        inject_message(fx, message_type::lobby_search_response, peer, answer);
+        CHECK(finish_search(fx, search).size() == (one.matches ? 1u : 0u));
+    }
 }
 
 TEST_CASE("a lobby search for a size") {

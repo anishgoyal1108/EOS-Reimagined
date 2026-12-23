@@ -21,6 +21,7 @@
 #include "net/message_router.h"
 #include "net/messages.h"
 #include "net/wire.h"
+#include "regex_cases.h"
 
 using namespace eosr;
 
@@ -886,13 +887,119 @@ TEST_CASE("a session search for a pattern") {
     CHECK(find_attribute_count(fx, string_attribute("mode", "("),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, string_attribute("mode", "a"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "^a{30}!$"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("absent", "a*"),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
-    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Coop"),
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "^Co{2}p$"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "^Co{3}p$"),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, int_attribute("level", 5), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, bool_attribute("open", true), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
     CHECK(find_attribute_count(fx, int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 1),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+}
+
+namespace {
+
+session_search pattern_query(const std::string& key, const std::string& pattern) {
+    session_search query;
+    query.search_id = "from-a-peer";
+    query.max_results = 10;
+    query.parameters.resize(1);
+    query.parameters[0].attribute.key = key;
+    query.parameters[0].attribute.value_type = attribute_string;
+    query.parameters[0].attribute.as_string = pattern;
+    query.parameters[0].comparison_op = static_cast<i32>(EOS_EComparisonOp::EOS_CO_REGEXMATCH);
+    return query;
+}
+
+// The rows that the host sends to a peer that asks.
+std::size_t answered_rows(sessions_fixture& fx, const session_search& query) {
+    std::size_t rows = 0;
+    bool answered = false;
+    fx.network.set_test_outbound_transport([&](const net_envelope& envelope, const std::vector<u8>&) {
+        byte_reader reader(envelope.payload.data(), envelope.payload.size());
+        session_search_response answer;
+        answered = envelope.type_tag == static_cast<u16>(message_type::session_search_response) &&
+                   deserialize(reader, answer);
+        rows = answer.sessions.size();
+        return true;
+    });
+    byte_writer writer;
+    serialize(writer, query);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::session_search);
+    envelope.source_id = std::string(32, 'a');
+    envelope.game_id = fx.settings.product_id();
+    envelope.payload = writer.data();
+    fx.sessions.on_network_message(envelope);
+    fx.network.set_test_outbound_transport(message_router::test_outbound_transport());
+    REQUIRE(answered);
+    return rows;
+}
+
+} // namespace
+
+TEST_CASE("a session search takes every construct of a pattern on the host") {
+    const std::vector<test::regex_case>& cases = test::regex_cases();
+    const std::size_t per_session = 50;
+    for (std::size_t from = 0; from < cases.size(); from += per_session) {
+        sessions_fixture fx;
+        std::vector<std::string> keys;
+        for (std::size_t i = 0; i < per_session; ++i) {
+            keys.push_back("text" + std::to_string(i));
+        }
+        std::vector<EOS_Sessions_AttributeData> texts;
+        for (std::size_t i = from; i < cases.size() && i < from + per_session; ++i) {
+            texts.push_back(string_attribute(keys[i - from].c_str(), cases[i].text));
+        }
+        host_with(fx, "a", texts);
+        for (std::size_t i = 0; i < texts.size(); ++i) {
+            const test::regex_case& one = cases[from + i];
+            CAPTURE(one.pattern);
+            CAPTURE(one.text);
+            const std::size_t expected = one.matches ? 1 : 0;
+            CHECK(find_attribute_count(fx, string_attribute(keys[i].c_str(), one.pattern),
+                                       EOS_EComparisonOp::EOS_CO_REGEXMATCH) == expected);
+            CHECK(answered_rows(fx, pattern_query(keys[i], one.pattern)) == expected);
+        }
+    }
+}
+
+TEST_CASE("a session search by a pattern that is not supported finds nothing") {
+    sessions_fixture fx;
+    host_with(fx, "a", {string_attribute("mode", "a")});
+    CHECK(answered_rows(fx, pattern_query("mode", "a")) == 1);
+    std::vector<std::string> patterns = test::refused_patterns();
+    patterns.push_back(std::string(513, 'a'));
+    patterns.push_back("a{1001}");
+    patterns.push_back("(((a?){99}){99}){99}");
+    for (const std::string& pattern : patterns) {
+        CAPTURE(pattern);
+        CHECK(find_attribute_count(fx, string_attribute("mode", pattern.c_str()),
+                                   EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+        CHECK(answered_rows(fx, pattern_query("mode", pattern)) == 0);
+    }
+}
+
+TEST_CASE("the session searches of other machines cannot hold a tick with patterns") {
+    sessions_fixture fx;
+    const std::string letters = std::string(8191, 'a') + "!";
+    host_with(fx, "a", {string_attribute("mode", letters.c_str())});
+    REQUIRE(answered_rows(fx, pattern_query("mode", "^a")) == 1);
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 1000; ++i) {
+        CHECK(answered_rows(fx, pattern_query("mode", "(a?){300}a{300}$")) == 0);
+    }
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
+    CHECK(answered_rows(fx, pattern_query("mode", "^a")) == 0);
+    // The game's own search has steps of its own, and the next tick brings new ones for the others.
+    CHECK(find_attribute_count(fx, string_attribute("mode", "^a"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(answered_rows(fx, pattern_query("mode", "^a")) == 1);
 }
 
 TEST_CASE("a session search for a size") {
