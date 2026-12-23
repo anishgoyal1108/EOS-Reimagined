@@ -431,6 +431,35 @@ void sdk_sessions::end_session(const EOS_Sessions_EndSessionOptions* options, vo
     broadcast_session(*entry);
 }
 
+EOS_EResult sdk_sessions::may_change_players(const char* session_name,
+                                            const EOS_ProductUserId* players, u32 count,
+                                            session*& entry) {
+    for (u32 i = 0; i < count; ++i) {
+        if (players[i] != 0 && !id_registry::instance().owns_product_user_id(players[i])) {
+            return EOS_EResult::EOS_InvalidParameters;
+        }
+    }
+    entry = find_by_name(session_name);
+    if (entry == 0) {
+        return EOS_EResult::EOS_NotFound;
+    }
+    // Only someone the session has registered may register anyone else.
+    if (!contains(entry->infos.registered_players, settings_.product_user_id())) {
+        return EOS_EResult::EOS_Sessions_NotAllowed;
+    }
+    return EOS_EResult::EOS_Success;
+}
+
+void sdk_sessions::announce_players(const session& entry, const std::vector<std::string>& changed,
+                                    message_type type) {
+    session_members notice;
+    notice.session_id = entry.infos.session_id;
+    notice.player_ids = changed;
+    byte_writer writer;
+    serialize(writer, notice);
+    send_to_members(entry, type, writer, std::string());
+}
+
 void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* options,
                                     void* client_data,
                                     EOS_Sessions_OnRegisterPlayersCallback delegate) {
@@ -447,21 +476,11 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
         complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
-    for (u32 i = 0; i < options->PlayersToRegisterCount; ++i) {
-        const EOS_ProductUserId player = options->PlayersToRegister[i];
-        if (player != 0 && !id_registry::instance().owns_product_user_id(player)) {
-            complete(EOS_EResult::EOS_InvalidParameters);
-            return;
-        }
-    }
-    session* entry = find_by_name(options->SessionName);
-    if (entry == 0) {
-        complete(EOS_EResult::EOS_NotFound);
-        return;
-    }
-    // Only someone the session has registered may register anyone else.
-    if (!contains(entry->infos.registered_players, settings_.product_user_id())) {
-        complete(EOS_EResult::EOS_Sessions_NotAllowed);
+    session* entry = 0;
+    const EOS_EResult allowed = may_change_players(options->SessionName, options->PlayersToRegister,
+                                                   options->PlayersToRegisterCount, entry);
+    if (allowed != EOS_EResult::EOS_Success) {
+        complete(allowed);
         return;
     }
 
@@ -497,12 +516,7 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
 
     if (!changed.empty()) {
         *entry = candidate;
-        session_members notice;
-        notice.session_id = entry->infos.session_id;
-        notice.player_ids = changed;
-        byte_writer writer;
-        serialize(writer, notice);
-        send_to_members(*entry, message_type::session_register, writer, std::string());
+        announce_players(*entry, changed, message_type::session_register);
     }
 }
 
@@ -523,20 +537,11 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
         complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
-    for (u32 i = 0; i < options->PlayersToUnregisterCount; ++i) {
-        const EOS_ProductUserId player = options->PlayersToUnregister[i];
-        if (player != 0 && !id_registry::instance().owns_product_user_id(player)) {
-            complete(EOS_EResult::EOS_InvalidParameters);
-            return;
-        }
-    }
-    session* entry = find_by_name(options->SessionName);
-    if (entry == 0) {
-        complete(EOS_EResult::EOS_NotFound);
-        return;
-    }
-    if (!contains(entry->infos.registered_players, settings_.product_user_id())) {
-        complete(EOS_EResult::EOS_Sessions_NotAllowed);
+    session* entry = 0;
+    const EOS_EResult allowed = may_change_players(options->SessionName, options->PlayersToUnregister,
+                                                   options->PlayersToUnregisterCount, entry);
+    if (allowed != EOS_EResult::EOS_Success) {
+        complete(allowed);
         return;
     }
 
@@ -573,12 +578,7 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
 
     if (!changed.empty()) {
         *entry = candidate;
-        session_members notice;
-        notice.session_id = entry->infos.session_id;
-        notice.player_ids = changed;
-        byte_writer writer;
-        serialize(writer, notice);
-        send_to_members(*entry, message_type::session_unregister, writer, std::string());
+        announce_players(*entry, changed, message_type::session_unregister);
     }
 }
 

@@ -207,6 +207,11 @@ private:
     const session* find_by_id(const std::string& session_id) const;
 
     void send_to(const std::string& peer, message_type type, const byte_writer& payload);
+    // Why the players of a session may not change, or Success and the session.
+    EOS_EResult may_change_players(const char* session_name, const EOS_ProductUserId* players,
+                                   u32 count, session*& entry);
+    void announce_players(const session& entry, const std::vector<std::string>& changed,
+                          message_type type);
     void send_to_members(const session& entry, message_type type, const byte_writer& payload,
                          const std::string& except);
     void broadcast_session(const session& entry);
