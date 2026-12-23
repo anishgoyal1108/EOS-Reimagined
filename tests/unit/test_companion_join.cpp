@@ -803,9 +803,16 @@ TEST_CASE("a malformed room list or join body is refused") {
     pair p;
     p.guest.listen_for_lobbies();
     p.host.host_lobby(4, lobby_public);
+    companion refused_rooms(p.guest, p.host);
+    refused_rooms.send(control::cmd_rooms, std::vector<u8>(1, 7));
+    const reply error = refused_rooms.wait(p.guest, p.host);
+    CHECK(error.arrived);
+    CHECK(error.command == control::cmd_error);
+    CHECK(run(p.guest, p.host, [&]() {
+        u8 byte = 0;
+        return refused_rooms.sock.recv(&byte, 1) == 0;
+    }, 1000));
     companion c(p.guest, p.host);
-    c.send(control::cmd_rooms, std::vector<u8>(1, 7));
-    CHECK(c.wait(p.guest, p.host).command == control::cmd_error);
     byte_writer writer;
     writer.put_string(c.candidate(p.guest, p.host));
     writer.put_u8(7);

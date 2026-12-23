@@ -72,7 +72,7 @@ private:
     // Asks the lobby, the session, then the join string, until one raised the join in the game.
     void advance_join(connection& c);
     i_join_route& route_of(u8 route);
-    void begin_rooms(connection& c, const std::vector<u8>& body);
+    bool begin_rooms(connection& c, const std::vector<u8>& body);
     void advance_rooms(connection& c);
     void finish_join(connection& c, join_outcome outcome);
     void add_peer(connection& c, const std::vector<u8>& body);

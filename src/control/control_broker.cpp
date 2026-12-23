@@ -213,8 +213,7 @@ bool control_broker::handle_frame(connection& c, const control::frame& frame) {
     }
 
     if (frame.command == control::cmd_rooms) {
-        begin_rooms(c, frame.body);
-        return true;
+        return begin_rooms(c, frame.body);
     }
 
     if (frame.command == control::cmd_add_peer) {
@@ -336,12 +335,12 @@ void control_broker::advance_join(connection& c) {
     ask_route(c, static_cast<u8>(route + 1));
 }
 
-void control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
+bool control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
     if (!body.empty()) {
         byte_writer writer;
         writer.put_string("malformed rooms");
         control::encode_frame(c.outbuf, control::cmd_error, nonce_, writer.data());
-        return;
+        return false;
     }
     const std::vector<std::string> connected = network_.peer_ids();
     const std::set<std::string> peers(connected.begin(), connected.end());
@@ -349,6 +348,7 @@ void control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
     for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
         c.requests[r] = route_of(r).begin_room_list(peers);
     }
+    return true;
 }
 
 void control_broker::advance_rooms(connection& c) {
