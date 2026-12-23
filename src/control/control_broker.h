@@ -8,6 +8,7 @@
 
 #include "common/types.h"
 #include "control/control_protocol.h"
+#include "core/i_join_route.h"
 #include "core/join_requests.h"
 #include "platform/socket.h"
 
@@ -16,9 +17,6 @@ namespace eosr {
 class sdk_settings;
 class message_router;
 class sdk_connect;
-class sdk_lobby;
-class sdk_sessions;
-class sdk_presence;
 
 // The SDK side of the local control channel. It binds a loopback-only TCP listener on the first free
 // port in a small range and, polled from EOS_Platform_Tick, accepts a companion connection, validates
@@ -33,7 +31,7 @@ class sdk_presence;
 class control_broker {
 public:
     control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
-                   sdk_lobby& lobby, sdk_sessions& sessions, sdk_presence& presence);
+                   i_join_route& lobby, i_join_route& sessions, i_join_route& presence);
     ~control_broker();
 
     control_broker(const control_broker&) = delete;
@@ -84,7 +82,7 @@ private:
     void ask_route(connection& c, u8 route);
     // Asks the lobby, the session, then the join string, until one raised the join in the game.
     void advance_join(connection& c);
-    join_requests& requests_of(u8 route);
+    i_join_route& route_of(u8 route);
     void begin_rooms(connection& c, const std::vector<u8>& body);
     void advance_rooms(connection& c);
     void finish_join(connection& c, join_outcome outcome);
@@ -103,9 +101,9 @@ private:
     sdk_settings& settings_;
     message_router& network_;
     sdk_connect& connect_;
-    sdk_lobby& lobby_;
-    sdk_sessions& sessions_;
-    sdk_presence& presence_;
+    i_join_route& lobby_;
+    i_join_route& sessions_;
+    i_join_route& presence_;
 
     platform::socket listener_;
     u16 port_;

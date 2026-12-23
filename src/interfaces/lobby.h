@@ -15,6 +15,7 @@
 #include "common/handle_store.h"
 #include "common/types.h"
 #include "core/frame_result.h"
+#include "core/i_join_route.h"
 #include "core/i_run_callback.h"
 #include "core/i_run_network.h"
 #include "core/join_requests.h"
@@ -32,7 +33,7 @@ class sdk_connect;
 // authority over the roster -- authority that now rests on the connection-bound source id, so only
 // the real host can promote, kick, or admit. RTC voice rooms are named but not carried.
 // Spec: EOSSDK_Lobby (wiki/developers/internals/lobby.qmd), lobby protocol (wiki/developers/internals/protocol.qmd)
-class sdk_lobby : public i_run_callback, public i_run_network {
+class sdk_lobby : public i_run_callback, public i_run_network, public i_join_route {
 public:
     sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,
               sdk_connect& connect, ui_event_store& ui_events);

@@ -14,6 +14,7 @@
 #include "common/handle_store.h"
 #include "common/types.h"
 #include "core/frame_result.h"
+#include "core/i_join_route.h"
 #include "core/i_run_callback.h"
 #include "core/i_run_network.h"
 #include "core/join_requests.h"
@@ -30,7 +31,7 @@ class message_router;
 // and tells the others; a query is a question answered by whoever owns that account.
 // Presence is keyed by Epic account id (the Auth identity), not the product user id.
 // Spec: EOSSDK_Presence (wiki/developers/internals/presence.qmd), presence protocol (wiki/developers/internals/protocol.qmd)
-class sdk_presence : public i_run_callback, public i_run_network {
+class sdk_presence : public i_run_callback, public i_run_network, public i_join_route {
 public:
     sdk_presence(sdk_settings& settings, callback_manager& callbacks, message_router& network,
                  ui_event_store& ui_events);

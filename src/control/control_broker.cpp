@@ -6,9 +6,6 @@
 #include "core/config.h"
 #include "core/settings.h"
 #include "interfaces/connect.h"
-#include "interfaces/lobby.h"
-#include "interfaces/presence.h"
-#include "interfaces/sessions.h"
 #include "net/message_router.h"
 #include "platform/rng.h"
 
@@ -71,7 +68,7 @@ const char* outcome_text(join_outcome outcome) {
 } // namespace
 
 control_broker::control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
-                               sdk_lobby& lobby, sdk_sessions& sessions, sdk_presence& presence)
+                               i_join_route& lobby, i_join_route& sessions, i_join_route& presence)
     : settings_(settings), network_(network), connect_(connect), lobby_(lobby),
       sessions_(sessions), presence_(presence), port_(0), nonce_(0), running_(false),
       next_candidate_(1) {}
@@ -317,11 +314,11 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     }
 }
 
-join_requests& control_broker::requests_of(u8 route) {
+i_join_route& control_broker::route_of(u8 route) {
     switch (route) {
-        case control::route_lobby: return lobby_.requests();
-        case control::route_session: return sessions_.requests();
-        default: return presence_.requests();
+        case control::route_lobby: return lobby_;
+        case control::route_session: return sessions_;
+        default: return presence_;
     }
 }
 
@@ -330,13 +327,7 @@ void control_broker::ask_route(connection& c, u8 route) {
     const EOS_ProductUserId me =
         id_registry::instance().get_product_user_id(settings_.product_user_id());
     c.asked_route = route;
-    if (route == control::route_lobby) {
-        c.requests[route] = lobby_.begin_join_accept(peer, me, c.join_room);
-    } else if (route == control::route_session) {
-        c.requests[route] = sessions_.begin_join_accept(peer, me, c.join_room);
-    } else {
-        c.requests[route] = presence_.begin_join_accept(peer, me, c.join_room);
-    }
+    c.requests[route] = route_of(route).begin_join_accept(peer, me, c.join_room);
 }
 
 void control_broker::advance_join(connection& c) {
@@ -344,12 +335,12 @@ void control_broker::advance_join(connection& c) {
         return;
     }
     const u8 route = c.asked_route;
-    const join_request* request = requests_of(route).find(c.requests[route]);
+    const join_request* request = route_of(route).requests().find(c.requests[route]);
     if (request != 0 && request->outcome == join_outcome::waiting) {
         return;
     }
     const join_outcome outcome = request != 0 ? request->outcome : join_outcome::no_answer;
-    requests_of(route).drop(c.requests[route]);
+    route_of(route).requests().drop(c.requests[route]);
     c.requests[route] = 0;
     if (outcome == join_outcome::accepted || outcome == join_outcome::no_answer) {
         finish_join(c, outcome);
@@ -375,9 +366,9 @@ void control_broker::begin_rooms(connection& c, const std::vector<u8>& body) {
     const std::vector<std::string> connected = network_.peer_ids();
     const std::set<std::string> peers(connected.begin(), connected.end());
     c.listing = true;
-    c.requests[control::route_lobby] = lobby_.begin_room_list(peers);
-    c.requests[control::route_session] = sessions_.begin_room_list(peers);
-    c.requests[control::route_presence] = presence_.begin_room_list(peers);
+    for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
+        c.requests[r] = route_of(r).begin_room_list(peers);
+    }
 }
 
 void control_broker::advance_rooms(connection& c) {
@@ -388,7 +379,7 @@ void control_broker::advance_rooms(connection& c) {
     std::set<std::string> silent;
     std::size_t total = 0;
     for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
-        requests[r] = requests_of(r).find(c.requests[r]);
+        requests[r] = route_of(r).requests().find(c.requests[r]);
         if (requests[r] == 0) {
             continue;
         }
@@ -488,7 +479,7 @@ void control_broker::answer(connection& c, u16 command, bool done, const std::st
 
 void control_broker::cancel(connection& c) {
     for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
-        requests_of(r).drop(c.requests[r]);
+        route_of(r).requests().drop(c.requests[r]);
         c.requests[r] = 0;
     }
 }

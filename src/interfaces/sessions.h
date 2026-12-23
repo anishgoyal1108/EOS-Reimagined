@@ -14,6 +14,7 @@
 #include "common/handle_store.h"
 #include "common/types.h"
 #include "core/frame_result.h"
+#include "core/i_join_route.h"
 #include "core/i_run_callback.h"
 #include "core/i_run_network.h"
 #include "core/join_requests.h"
@@ -30,7 +31,7 @@ class sdk_connect;
 // leaves it sitting there; a searcher asks every peer what it has, and the hosts answer out of
 // their own session list. Nothing is broadcast — discovery is a question, not an announcement.
 // Spec: EOSSDK_Sessions (wiki/developers/internals/sessions.qmd), session search (wiki/developers/internals/protocol.qmd)
-class sdk_sessions : public i_run_callback, public i_run_network {
+class sdk_sessions : public i_run_callback, public i_run_network, public i_join_route {
 public:
     sdk_sessions(sdk_settings& settings, callback_manager& callbacks, message_router& network,
                  sdk_connect& connect, ui_event_store& ui_events);
