@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "eos_common.h"
 #include "eos_friends_types.h"
@@ -302,4 +303,45 @@ TEST_CASE("a friends-update callback may unregister itself during delivery") {
     fx.meets(peer_b_puid, peer_b_epic);
     fx.callbacks.tick();
     CHECK(g_update_count == 1);
+}
+
+TEST_CASE("the three invite calls refuse another user's name and a version they do not know") {
+    friends_fixture fx;
+    fx.meets(peer_a_puid, peer_a_epic);
+    const EOS_EpicAccountId stranger = fx.id(peer_b_epic);
+    const auto results = [&](EOS_EpicAccountId local, i32 beyond) {
+        std::vector<EOS_EResult> out;
+        EOS_Friends_SendInviteOptions send = {};
+        send.ApiVersion = EOS_FRIENDS_SENDINVITE_API_LATEST + beyond;
+        send.LocalUserId = local;
+        send.TargetUserId = fx.id(peer_a_epic);
+        fx.friends.send_invite(&send, 0, on_invite);
+        fx.callbacks.tick();
+        out.push_back(g_invite_result);
+        EOS_Friends_AcceptInviteOptions accept = {};
+        accept.ApiVersion = EOS_FRIENDS_ACCEPTINVITE_API_LATEST + beyond;
+        accept.LocalUserId = local;
+        accept.TargetUserId = fx.id(peer_a_epic);
+        fx.friends.accept_invite(&accept, 0,
+            [](const EOS_Friends_AcceptInviteCallbackInfo* info) {
+                g_invite_result = info->ResultCode;
+            });
+        fx.callbacks.tick();
+        out.push_back(g_invite_result);
+        EOS_Friends_RejectInviteOptions reject = {};
+        reject.ApiVersion = EOS_FRIENDS_REJECTINVITE_API_LATEST + beyond;
+        reject.LocalUserId = local;
+        reject.TargetUserId = fx.id(peer_a_epic);
+        fx.friends.reject_invite(&reject, 0,
+            [](const EOS_Friends_RejectInviteCallbackInfo* info) {
+                g_invite_result = info->ResultCode;
+            });
+        fx.callbacks.tick();
+        out.push_back(g_invite_result);
+        return out;
+    };
+    for (EOS_EResult result : results(fx.me(), 0)) CHECK(result == EOS_EResult::EOS_Success);
+    for (EOS_EResult result : results(stranger, 0)) CHECK(result == EOS_EResult::EOS_InvalidUser);
+    for (EOS_EResult result : results(fx.me(), 1))
+        CHECK(result == EOS_EResult::EOS_InvalidParameters);
 }

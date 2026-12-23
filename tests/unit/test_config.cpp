@@ -688,6 +688,15 @@ TEST_CASE("username is accepted as an alias for display_name") {
     CHECK(resolve_config(both, make_defaults()).display_name == "FromEnv");
 }
 
+TEST_CASE("an empty text in the file counts as unset and is not reported") {
+    fake_source source;
+    source.file_strings["locale"] = "";
+    source.file_strings["log_level"] = "";
+    const resolved_config config = resolve_config(source, make_defaults());
+    CHECK(config.locale == resolve_config(fake_source(), make_defaults()).locale);
+    CHECK(config.diagnostics.empty());
+}
+
 TEST_CASE("language is accepted as an alias for locale, and a bad tag falls through") {
     fake_source source;
     source.file_strings["language"] = "pt-BR";

@@ -1507,3 +1507,27 @@ TEST_CASE("a session with a longer string value is not taken from a peer") {
     fx.sessions.active_release(active);
     fx.sessions.details_release(details);
 }
+
+TEST_CASE("a player who left the roster may not register others") {
+    sessions_fixture fx;
+    fx.host("roster", "Region:Coop", 4);
+    EOS_ProductUserId self[] = {fx.me()};
+    EOS_Sessions_UnregisterPlayersOptions remove = {};
+    remove.ApiVersion = EOS_SESSIONS_UNREGISTERPLAYERS_API_LATEST;
+    remove.SessionName = "roster";
+    remove.PlayersToUnregister = self;
+    remove.PlayersToUnregisterCount = 1;
+    fx.sessions.unregister_players(&remove, 0, on_unregistered);
+    fx.callbacks.tick();
+    REQUIRE(g_simple_result == EOS_EResult::EOS_Success);
+
+    EOS_ProductUserId other[] = {id_registry::instance().get_product_user_id(std::string(32, '5'))};
+    EOS_Sessions_RegisterPlayersOptions add = {};
+    add.ApiVersion = EOS_SESSIONS_REGISTERPLAYERS_API_LATEST;
+    add.SessionName = "roster";
+    add.PlayersToRegister = other;
+    add.PlayersToRegisterCount = 1;
+    fx.sessions.register_players(&add, 0, on_registered);
+    fx.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_Sessions_NotAllowed);
+}

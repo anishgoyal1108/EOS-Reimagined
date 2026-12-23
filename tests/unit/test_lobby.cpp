@@ -1942,6 +1942,107 @@ TEST_CASE("a host notifies of a member attribute update only when a value differ
     fx.lobby.remove_notify(note);
 }
 
+TEST_CASE("a host's new limits and invite setting show in its lobby") {
+    lobby_fixture fx;
+    const std::string lobby_id = fx.host("settings", 4,
+        EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_Lobby_UpdateLobbyModificationOptions open = {};
+    open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+    open.LobbyId = lobby_id.c_str();
+    open.LocalUserId = fx.me();
+    EOS_HLobbyModification modification = 0;
+    REQUIRE(fx.lobby.update_lobby_modification(&open, &modification) == EOS_EResult::EOS_Success);
+    EOS_LobbyModification_SetMaxMembersOptions maximum = {};
+    maximum.ApiVersion = EOS_LOBBYMODIFICATION_SETMAXMEMBERS_API_LATEST;
+    maximum.MaxMembers = 8;
+    REQUIRE(fx.lobby.modification_set_max_members(modification, &maximum) ==
+            EOS_EResult::EOS_Success);
+    EOS_LobbyModification_SetInvitesAllowedOptions invites = {};
+    invites.ApiVersion = EOS_LOBBYMODIFICATION_SETINVITESALLOWED_API_LATEST;
+    invites.bInvitesAllowed = EOS_FALSE;
+    REQUIRE(fx.lobby.modification_set_invites_allowed(modification, &invites) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    fx.lobby.update_lobby(&update, 0, on_update_lobby);
+    fx.callbacks.tick();
+    REQUIRE(g_simple_result == EOS_EResult::EOS_Success);
+    fx.lobby.modification_release(modification);
+
+    EOS_HLobbyDetails details = fx.details_for(lobby_id);
+    EOS_LobbyDetails_Info* info = 0;
+    REQUIRE(fx.lobby.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+    CHECK(info->MaxMembers == 8);
+    CHECK(info->AvailableSlots == 7);
+    CHECK(info->bAllowInvites == EOS_FALSE);
+    release_lobby_details_info(info);
+    fx.lobby.details_release(details);
+}
+
+TEST_CASE("a host cannot shrink its lobby below the members who joined meanwhile") {
+    lobby_fixture fx;
+    const std::string lobby_id = fx.host("shrink", 4,
+        EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_Lobby_UpdateLobbyModificationOptions open = {};
+    open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+    open.LobbyId = lobby_id.c_str();
+    open.LocalUserId = fx.me();
+    EOS_HLobbyModification modification = 0;
+    REQUIRE(fx.lobby.update_lobby_modification(&open, &modification) == EOS_EResult::EOS_Success);
+    EOS_LobbyModification_SetMaxMembersOptions maximum = {};
+    maximum.ApiVersion = EOS_LOBBYMODIFICATION_SETMAXMEMBERS_API_LATEST;
+    maximum.MaxMembers = 1;
+    REQUIRE(fx.lobby.modification_set_max_members(modification, &maximum) ==
+            EOS_EResult::EOS_Success);
+
+    const std::string peer_id(32, '8');
+    make_known_peer(fx, peer_id);
+    lobby_join_request join;
+    join.request_id = 5;
+    join.lobby_id = lobby_id;
+    join.incarnation = fx.lobby.lobby_incarnation_for_test(lobby_id);
+    join.member.user_id = peer_id;
+    inject_message(fx, message_type::lobby_join_request, peer_id, join);
+
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    fx.lobby.update_lobby(&update, 0, on_update_lobby);
+    fx.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_InvalidParameters);
+    fx.lobby.modification_release(modification);
+}
+
+TEST_CASE("a peer that reconnects may use its request numbers again") {
+    lobby_fixture fx;
+    const std::string lobby_id = fx.host("reconnect", 4,
+        EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    const std::string peer_id(32, '9');
+    const EOS_NotificationId note =
+        fx.lobby.add_notify_lobby_member_status_received(0, on_member_status);
+    REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
+    lobby_join_request join;
+    join.request_id = 5;
+    join.lobby_id = lobby_id;
+    join.incarnation = fx.lobby.lobby_incarnation_for_test(lobby_id);
+    join.member.user_id = peer_id;
+    make_known_peer(fx, peer_id);
+    inject_message(fx, message_type::lobby_join_request, peer_id, join);
+    fx.callbacks.tick();
+    REQUIRE(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_JOINED);
+
+    lobby_fault_transport faults;
+    REQUIRE(faults.deliver(faults.schedule_disconnect(fx, peer_id)));
+    fx.callbacks.tick();
+    REQUIRE(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_DISCONNECTED);
+    make_known_peer(fx, peer_id);
+    inject_message(fx, message_type::lobby_join_request, peer_id, join);
+    fx.callbacks.tick();
+    CHECK(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_JOINED);
+    fx.lobby.remove_notify(note);
+}
+
 TEST_CASE("leave retries are idempotent and an old leave cannot remove a rejoin") {
     lobby_fixture fx;
     const std::string lobby_id = fx.host(
@@ -3553,6 +3654,116 @@ TEST_CASE("a disconnect retires a pending JoinLobbyById probe") {
     copy.LocalUserId = fx.me();
     EOS_HLobbyDetails details = 0;
     CHECK(fx.lobby.copy_lobby_details_handle(&copy, &details) == EOS_EResult::EOS_NotFound);
+}
+
+TEST_CASE("the owner's disconnect ends a join that has no answer yet") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    const std::string lobby_id = create_joinable_lobby(host, "join-owner-gone");
+    make_known_peer(host, client_id);
+    make_known_peer(client, owner_id);
+    REQUIRE(faults.attach(host));
+    REQUIRE(faults.attach(client));
+    EOS_Lobby_JoinLobbyByIdOptions join = {};
+    join.ApiVersion = EOS_LOBBY_JOINLOBBYBYID_API_LATEST;
+    join.LobbyId = lobby_id.c_str();
+    join.LocalUserId = client.me();
+    g_create_result = EOS_EResult::EOS_UnexpectedError;
+    client.lobby.join_lobby_by_id(&join, 0, on_join_by_id_result);
+    REQUIRE(faults.deliver(
+        faults.next(message_type::lobby_join_probe_request, client_id, owner_id)));
+    REQUIRE(faults.deliver(
+        faults.next(message_type::lobby_join_probe_response, owner_id, client_id)));
+    REQUIRE(faults.next(message_type::lobby_join_request, client_id, owner_id) != 0);
+    REQUIRE(faults.deliver(faults.schedule_disconnect(client, owner_id)));
+    client.callbacks.tick();
+    CHECK(g_create_result == EOS_EResult::EOS_TimedOut);
+    CHECK(client.lobby.pending_operation_count() == 0);
+}
+
+TEST_CASE("a search and a join and a member's update without an answer end after their time") {
+    lobby_fixture host;
+    lobby_fixture joiner;
+    lobby_fixture member;
+    lobby_fixture searcher;
+    lobby_fixture silent;
+    lobby_fault_transport faults;
+    const std::string owner_id = host.settings.product_user_id();
+    const std::string joiner_id = joiner.settings.product_user_id();
+    const std::string lobby_id = create_joinable_lobby(host, "no-answer");
+    make_known_peer(host, joiner_id);
+    make_known_peer(joiner, owner_id);
+    REQUIRE(faults.attach(host));
+    REQUIRE(faults.attach(joiner));
+    REQUIRE(faults.attach(member));
+    REQUIRE(faults.attach(silent));
+    EOS_Lobby_JoinLobbyByIdOptions join = {};
+    join.ApiVersion = EOS_LOBBY_JOINLOBBYBYID_API_LATEST;
+    join.LobbyId = lobby_id.c_str();
+    join.LocalUserId = joiner.me();
+    joiner.lobby.join_lobby_by_id(&join, 0, on_join_by_id_result);
+    REQUIRE(faults.deliver(
+        faults.next(message_type::lobby_join_probe_request, joiner_id, owner_id)));
+    REQUIRE(faults.deliver(
+        faults.next(message_type::lobby_join_probe_response, owner_id, joiner_id)));
+
+    const std::string silent_id = silent.settings.product_user_id();
+    make_known_peer(searcher, silent_id);
+    EOS_Lobby_CreateLobbySearchOptions create = {};
+    create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    create.MaxResults = 1;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(searcher.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_LobbySearch_SetLobbyIdOptions exact = {};
+    exact.ApiVersion = EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST;
+    exact.LobbyId = lobby_id.c_str();
+    REQUIRE(searcher.lobby.search_set_lobby_id(search, &exact) == EOS_EResult::EOS_Success);
+    EOS_LobbySearch_FindOptions find = {};
+    find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+    find.LocalUserId = searcher.me();
+    searcher.lobby.search_find(search, &find, 0, on_find);
+
+    const std::string member_lobby(32, 'a');
+    seed_joined_lobby(member, member_lobby, silent_id);
+    EOS_Lobby_UpdateLobbyModificationOptions open = {};
+    open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+    open.LobbyId = member_lobby.c_str();
+    open.LocalUserId = member.me();
+    EOS_HLobbyModification modification = 0;
+    REQUIRE(member.lobby.update_lobby_modification(&open, &modification) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    member.lobby.update_lobby(&update, 0, on_update_lobby);
+
+    g_create_result = EOS_EResult::EOS_UnexpectedError;
+    g_simple_result = EOS_EResult::EOS_UnexpectedError;
+    g_find_callback_count = 0;
+    const std::string member_id = member.settings.product_user_id();
+    const message_type sent = message_type::lobby_member_update;
+    REQUIRE(faults.matching(sent, member_id, silent_id).size() == 1);
+    std::this_thread::sleep_for(std::chrono::milliseconds(275));
+    joiner.callbacks.tick();
+    searcher.callbacks.tick();
+    member.callbacks.tick();
+    CHECK(faults.matching(sent, member_id, silent_id).size() == 2);
+    CHECK(g_create_result == EOS_EResult::EOS_UnexpectedError);
+    CHECK(g_simple_result == EOS_EResult::EOS_UnexpectedError);
+    CHECK(g_find_callback_count == 0);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(4900));
+    joiner.callbacks.tick();
+    searcher.callbacks.tick();
+    member.callbacks.tick();
+    CHECK(g_create_result == EOS_EResult::EOS_TimedOut);
+    CHECK(g_simple_result == EOS_EResult::EOS_TimedOut);
+    CHECK(g_find_callback_count == 1);
+    searcher.lobby.search_release(search);
+    member.lobby.modification_release(modification);
 }
 
 TEST_CASE("a lost join response retries the same pending join and then completes") {
