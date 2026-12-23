@@ -1,6 +1,3 @@
-// Flat C ABI trampolines for the Auth interface. Each validates the handle against the live
-// platform's Auth object, then calls through. Deferred methods report EOS_NotImplemented (or an
-// empty result). The token-release helpers actually free the objects the copy calls hand out.
 #include "eos_auth.h"
 
 #include "common/eos_names.h"
@@ -24,7 +21,7 @@ locked_auth checked_auth(EOS_HAuth handle) {
 
 } // namespace
 
-// --- Implemented ---
+// Implemented
 
 EOS_DECLARE_FUNC(void) EOS_Auth_Login(EOS_HAuth Handle, const EOS_Auth_LoginOptions* Options,
                                       void* ClientData, const EOS_Auth_OnLoginCallback CompletionDelegate) {
@@ -127,7 +124,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_RemoveNotifyLoginStatusChanged(EOS_HAuth Handle,
     }
 }
 
-// --- Token release: free the heap objects the copy calls handed out ---
+// Token release: free the heap objects the copy calls handed out
 
 EOS_DECLARE_FUNC(void) EOS_Auth_Token_Release(EOS_Auth_Token* AuthToken) {
     eosr::sync_call eosr_trace("EOS_Auth_Token_Release");
@@ -139,7 +136,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_IdToken_Release(EOS_Auth_IdToken* IdToken) {
     eosr::release_id_token(IdToken);
 }
 
-// --- Deferred: async methods report NotImplemented so a caller never hangs ---
+// Deferred: async methods report NotImplemented so a caller never hangs
 
 EOS_DECLARE_FUNC(void) EOS_Auth_LinkAccount(EOS_HAuth Handle, const EOS_Auth_LinkAccountOptions* Options,
                                             void* ClientData, const EOS_Auth_OnLinkAccountCallback CompletionDelegate) {
@@ -176,7 +173,7 @@ EOS_DECLARE_FUNC(void) EOS_Auth_VerifyIdToken(EOS_HAuth Handle, const EOS_Auth_V
                      sizeof(EOS_Auth_VerifyIdTokenCallbackInfo));
 }
 
-// --- Deferred: synchronous merged-account queries report empty ---
+// Deferred: synchronous merged-account queries report empty
 
 EOS_DECLARE_FUNC(uint32_t) EOS_Auth_GetMergedAccountsCount(EOS_HAuth Handle, const EOS_EpicAccountId LocalUserId) {
     eosr::sync_call eosr_trace("EOS_Auth_GetMergedAccountsCount");

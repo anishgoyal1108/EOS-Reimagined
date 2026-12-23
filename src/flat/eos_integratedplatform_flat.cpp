@@ -1,8 +1,4 @@
-// Flat C ABI trampolines for the IntegratedPlatform interface and its options container.
-//
-// The container's create/release are free functions -- they take no platform handle, because a game
-// builds a container *before* the platform it will create from it -- so they go through the process
-// global store rather than an interface object.
+// The container is made before any platform exists, so its functions go to a store of the process.
 #include "eos_integratedplatform.h"
 
 #include "common/eos_names.h"

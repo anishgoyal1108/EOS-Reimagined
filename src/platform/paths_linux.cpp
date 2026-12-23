@@ -79,8 +79,7 @@ bool make_directories(const std::string& path) {
     if (path.empty()) {
         return false;
     }
-    // Create each parent in turn. One that already exists is not an error -- another instance of the
-    // game may well have made it a moment ago.
+    // Another instance may have made the same folder a moment ago, so that is no error.
     for (std::size_t i = 1; i <= path.size(); i++) {
         if (i != path.size() && path[i] != '/') {
             continue;
@@ -119,13 +118,10 @@ file_read read_file_capped(const std::string& path, std::size_t max_bytes, std::
     out.clear();
     const int file = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (file < 0) {
-        // ENOTDIR (a path component is a regular file) means the target does not exist, same as
-        // ENOENT -- and the same as Win32's ERROR_PATH_NOT_FOUND, so the diagnostic matches.
+        // ENOTDIR counts as missing, as ERROR_PATH_NOT_FOUND does on Windows.
         return (errno == ENOENT || errno == ENOTDIR) ? file_read::missing : file_read::unreadable;
     }
-    // Read at most one byte past the cap, which is enough to tell "larger than max_bytes" apart from
-    // "exactly max_bytes" without reading the whole oversized file. Guard the +1 against wrapping at
-    // the maximum representable cap.
+    // One byte past the limit tells "too large" from "just fits"; the largest limit cannot grow by one.
     const std::size_t cap = (max_bytes == std::numeric_limits<std::size_t>::max()) ? max_bytes
                                                                                    : max_bytes + 1;
     std::string buffer;
@@ -260,8 +256,7 @@ bool file_lock::acquire(const std::string& path) {
     if (file < 0) {
         return false;
     }
-    // An advisory lock rather than a lock file we create and delete: the kernel drops it when the
-    // descriptor closes, so an instance that crashes does not leave the slot held forever.
+    // On the descriptor, so the kernel drops it when an instance crashes.
     if (flock(file, LOCK_EX | LOCK_NB) != 0) {
         ::close(file);
         return false;

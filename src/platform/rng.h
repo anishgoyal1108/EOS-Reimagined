@@ -8,10 +8,7 @@
 namespace eosr {
 namespace platform {
 
-// Fill `out` with `len` bytes from the operating system's random source. Returns false if the
-// source is unavailable, in which case `out` is left untouched. The ids we mint from this are
-// identifiers, not secrets, but they must never collide between two instances, so we take them
-// from the OS rather than from a seeded generator that two copies of a game would both replay.
+// Also used for keys. False without a source; `out` is then untouched.
 bool random_bytes(u8* out, std::size_t len);
 
 } // namespace platform

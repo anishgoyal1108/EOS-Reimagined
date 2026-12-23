@@ -1,6 +1,3 @@
-// Flat C ABI trampolines for the handle-free common helpers: result stringification and the
-// id conversion/validation family. Ids are interned by the shared id_registry, so a given
-// string always resolves to the same handle pointer.
 #include <cstring>
 #include <string>
 
@@ -19,9 +16,7 @@ namespace {
 
 bool bounded_id_string(const char* input, std::string& out) {
     if (input == 0) {
-        // The EOS SDK interns a null string as the same valid, empty opaque-id handle returned
-        // for "".  RoR2 relies on that sentinel for an unoccupied lobby-list slot before passing
-        // the handle through its avatar cache, whose dictionary does not accept a null key.
+        // As the genuine SDK does; Risk of Rain 2 uses this id as a key for empty lobby slots.
         out.clear();
         return true;
     }
@@ -116,8 +111,7 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ProductUserId_FromString(const char* Pro
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::puid);
 }
 
-// A result says the operation is finished unless the callback that carried it is going to be called
-// again -- which is only ever the retry and the two interactive-login continuations.
+// Only the retry and the two continuations of an interactive login call their callback again.
 EOS_DECLARE_FUNC(EOS_Bool) EOS_EResult_IsOperationComplete(EOS_EResult Result) {
     eosr::sync_call eosr_trace("EOS_EResult_IsOperationComplete");
     switch (Result) {
@@ -130,22 +124,16 @@ EOS_DECLARE_FUNC(EOS_Bool) EOS_EResult_IsOperationComplete(EOS_EResult Result) {
     }
 }
 
-// Hex, uppercase, null-terminated -- the encoding the header's own example spells out ("FA87097A..").
-// A buffer too small is LimitExceeded with the length it would have needed, not a truncation.
+// Uppercase, as in the header's example; a small buffer is LimitExceeded with the length needed.
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ByteArray_ToString(const uint8_t* ByteArray, const uint32_t Length,
                                                      char* OutBuffer,
                                                      uint32_t* InOutBufferLength) {
     eosr::sync_call eosr_trace("EOS_ByteArray_ToString");
-    // A zero length is not an empty success: the header lists InvalidParameters for "a null pointer
-    // or invalid length", and the reference SDK refuses a zero length outright. There is nothing to
-    // encode, and a caller asking us to encode nothing has made a mistake it would rather hear about.
+    // The header and the genuine SDK both refuse a zero length.
     if (OutBuffer == 0 || InOutBufferLength == 0 || ByteArray == 0 || Length == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
-    // Two characters a byte, plus room for the null. We have to know that fits in the length we
-    // report *before* computing it: past this, the multiply wraps, and the wrapped value looks like
-    // a buffer the caller could easily satisfy -- so a caller that trusted it and handed us one byte
-    // would send the loop below walking gigabytes off the end of both buffers.
+    // Above this the length needed would wrap to a small number, and the loop would run past both buffers.
     const uint32_t max_encodable_length = (0xffffffffu - 1) / 2;
     if (Length > max_encodable_length) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -165,10 +153,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_ByteArray_ToString(const uint8_t* ByteArray, c
     return eosr::traced_result(eosr_trace, EOS_EResult::EOS_Success);
 }
 
-// A continuance token is minted by an interactive login continuation, and there is nothing here to
-// continue: an emulator has no account portal to send anyone to. So no token we are handed is one of
-// ours, and the header has a word for that which is not the word for a malformed call -- a caller
-// telling those apart is choosing between fixing its arguments and abandoning a login.
+// Only an interactive login makes such a token, so none is ours; the header answers InvalidUser.
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ContinuanceToken_ToString(EOS_ContinuanceToken ContinuanceToken,
                                                             char* OutBuffer,
                                                             int32_t* InOutBufferLength) {
@@ -190,9 +175,7 @@ EOS_DECLARE_FUNC(const char*) EOS_ENetworkStatus_ToString(EOS_ENetworkStatus Sta
     return eosr::traced_string(eosr_trace, eosr::network_status_name(Status));
 }
 
-// The version of the SDK we answer as. A game asking this is asking what API it may expect, so we
-// name the headers we are built against -- the version string the real SDK would have produced from
-// the very same header.
+// The version of the headers we are built against.
 EOS_DECLARE_FUNC(const char*) EOS_GetVersion(void) {
     eosr::sync_call eosr_trace("EOS_GetVersion");
     return eosr::traced_string(eosr_trace, EOS_VERSION_STRING);

@@ -1,18 +1,4 @@
-// The command-line social companion. It does not inject into a game, render over it, or call into
-// another process. It connects to a running SDK instance over the loopback control channel, performs
-// the versioned binary handshake, and turns a local command into the ordinary join notification the
-// game already registered -- the SDK does the rest on its own next tick.
-//
-// Commands:
-//   instances                     scan the control-port range on 127.0.0.1 and print each running
-//                                 game's display name, product, and supported join routes
-//   list  <port|instance>         print the current join candidates of one instance
-//   rooms <port|instance>         print what can be joined at the connected peers
-//   join  <port|instance> <cand>  accept a candidate by its opaque id
-//   add-peer, remove-peer         change the peers of one instance until its game ends
-//
-// <port|instance> is either a raw control port (in the range) or a zero-based index into the list
-// `instances` prints. See wiki/developers/internals/companion-client.qmd.
+// Lists the running games over the loopback channel and tells one of them to join; the SDK does the rest.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -255,8 +241,7 @@ std::vector<instance_info> scan_instances() {
     return found;
 }
 
-// Resolve a <port|instance> argument to a control port. A value inside the range is a port; anything
-// smaller is a zero-based index into the scanned instances.
+// A number inside the port range is a port; a smaller one is an index into the list of instances.
 bool resolve_port(const std::string& token, u16& port_out) {
     char* end = 0;
     const long value = std::strtol(token.c_str(), &end, 10);

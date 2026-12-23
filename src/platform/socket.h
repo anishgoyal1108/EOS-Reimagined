@@ -9,8 +9,7 @@
 namespace eosr {
 namespace platform {
 
-// Holds an OS socket handle without dragging OS headers into this file: a POSIX fd or a
-// Windows SOCKET and a POSIX fd both fit. The invalid value is represented as all bits set.
+// Wide enough for a descriptor and for a Windows SOCKET; all bits set means none.
 using native_socket = std::uintptr_t;
 constexpr native_socket invalid_socket = static_cast<native_socket>(-1);
 
@@ -68,8 +67,7 @@ public:
     bool listen(int backlog);
     // Accept a pending connection into `out`, filling `peer`. Returns false if none is ready.
     bool accept(socket& out, endpoint& peer);
-    // Start a (non-blocking) connect. Returns true if it completed or is in progress; use
-    // last_error() to tell which.
+    // True if it is done or in progress; last_error() tells which.
     bool connect(const endpoint& addr);
     // Ask how a connect in progress is doing, without waiting. Winsock may refuse a second connect().
     connect_state poll_connect();
@@ -95,8 +93,7 @@ private:
     sock_error last_error_;
 };
 
-// Wait up to timeout_ms for readability across `handles`. Writes true into readable_out[i]
-// where handles[i] has data (or a pending connection). Returns the number ready, or -1.
+// Marks each handle that has data or a waiting connection; returns how many, or -1.
 int poll_readable(const native_socket* handles, std::size_t count, int timeout_ms, bool* readable_out);
 
 // Host/network byte-order conversion without <winsock>; a no-op on big-endian hosts.

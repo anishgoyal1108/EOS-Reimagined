@@ -1,10 +1,4 @@
-// Flat C ABI trampolines for the Sessions interface and its four sub-handles.
-//
-// The sub-handle calls (EOS_SessionModification_*, EOS_SessionSearch_*, EOS_SessionDetails_*,
-// EOS_ActiveSession_*) take the sub-handle as their first argument, not the platform's Sessions
-// handle, so there is no slot to compare them against. They resolve through the live platform and
-// are validated against the store that minted them, which is what makes an unknown or stale handle
-// a rejection instead of a dereference.
+// A sub-handle call has only its own handle, so that one is checked against the store that made it.
 #include "eos_sessions.h"
 
 #include "common/eos_names.h"
@@ -42,7 +36,7 @@ EOS_NotificationId stub_notify(EOS_HSessions handle, void* client_data, delegate
 
 } // namespace
 
-// --- Sessions ---
+// Sessions
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionModification(EOS_HSessions Handle, const EOS_Sessions_CreateSessionModificationOptions* Options, EOS_HSessionModification* OutSessionModificationHandle) {
     eosr::sync_call eosr_trace("EOS_Sessions_CreateSessionModification", Options);
@@ -177,7 +171,7 @@ EOS_DECLARE_FUNC(void) EOS_Sessions_UnregisterPlayers(EOS_HSessions Handle, cons
     }
 }
 
-// --- SessionModification ---
+// SessionModification
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_SetBucketId(EOS_HSessionModification Handle,
                                                                  const EOS_SessionModification_SetBucketIdOptions* Options) {
@@ -259,7 +253,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionModification_RemoveAttribute(EOS_HSessi
     return eosr::traced_result(eosr_trace, result);
 }
 
-// --- SessionSearch ---
+// SessionSearch
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_SetSessionId(EOS_HSessionSearch Handle,
                                                            const EOS_SessionSearch_SetSessionIdOptions* Options) {
@@ -343,7 +337,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_CopySearchResultByIndex(EOS_HSes
                                    eosr::field_id::session, eosr::label_kind::session);
 }
 
-// --- SessionDetails ---
+// SessionDetails
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopyInfo(EOS_HSessionDetails Handle,
                                                           const EOS_SessionDetails_CopyInfoOptions* Options,
@@ -400,7 +394,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByKey(EOS_H
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
-// --- ActiveSession ---
+// ActiveSession
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ActiveSession_CopyInfo(EOS_HActiveSession Handle,
                                                          const EOS_ActiveSession_CopyInfoOptions* Options,
@@ -434,7 +428,7 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ActiveSession_GetRegisteredPlayerByIndex
     return eosr::traced_handle(eosr_trace, result, eosr::label_kind::puid);
 }
 
-// --- Release: the handles, and the structs CopyInfo hands out ---
+// Release: the handles, and the structs CopyInfo hands out
 
 EOS_DECLARE_FUNC(void) EOS_SessionModification_Release(EOS_HSessionModification SessionModificationHandle) {
     eosr::sync_call eosr_trace("EOS_SessionModification_Release");
@@ -483,7 +477,7 @@ EOS_DECLARE_FUNC(void) EOS_SessionDetails_Attribute_Release(EOS_SessionDetails_A
     eosr::release_session_details_attribute(SessionAttribute);
 }
 
-// --- Deferred: the invite path and the overlay hooks it needs ---
+// Deferred: the invite path and the overlay hooks it needs
 
 EOS_DECLARE_FUNC(void) EOS_Sessions_SendInvite(EOS_HSessions Handle, const EOS_Sessions_SendInviteOptions* Options,
                                               void* ClientData, const EOS_Sessions_OnSendInviteCallback CompletionDelegate) {

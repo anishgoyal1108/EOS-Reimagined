@@ -348,8 +348,7 @@ bool translate_host_path_for_proton(const std::string& prefix, const std::string
         return false;
     }
 
-    // Re-read the symlink after selection so a mapping changed during enumeration cannot be recorded
-    // as proven. The manager repeats this validation just before use as well.
+    // Read again, because the link may have changed while we looked.
     std::string current_target;
     if (!canonical_mapping(canonical_dosdevices, best_name, current_target) ||
         current_target != best_target) {

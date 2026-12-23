@@ -263,8 +263,7 @@ manager::transaction_io_result manager_transaction_filesystem::remove(const std:
 }
 
 manager::transaction_io_result manager_transaction_filesystem::flush_parent(const std::string&) {
-    // File writes use FILE_FLAG_WRITE_THROUGH and both rename paths use MOVEFILE_WRITE_THROUGH.
-    // Windows does not provide a portable directory-fsync equivalent for ordinary applications.
+    // Every write and rename here is write-through already, and Windows has no fsync for a folder.
     return manager::transaction_io_result::ok;
 }
 

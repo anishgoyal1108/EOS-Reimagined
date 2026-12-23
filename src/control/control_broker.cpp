@@ -18,8 +18,7 @@ using namespace platform;
 
 namespace {
 
-// A read chunk and an upper bound on how much we will buffer for one connection before giving up on
-// it: a companion that floods us is a bug, not a frame we owe an answer to.
+// A companion that sends more than this without a whole frame is dropped.
 const std::size_t read_chunk = 4096;
 const std::size_t max_connection_buffer = 1u << 20; // 1 MiB
 const std::size_t max_connections = 8;
@@ -82,8 +81,7 @@ bool control_broker::start() {
         port_ = 0;
         return false;
     }
-    // A per-run nonce lets a companion that handshook this run be told apart from one that cached a
-    // previous run's handshake; a random id is plenty for that, and it is not a secret.
+    // Tells this run from an earlier one; it is no secret.
     u8 nonce_bytes[8] = {0};
     if (platform::random_bytes(nonce_bytes, sizeof(nonce_bytes))) {
         nonce_ = 0;
@@ -192,8 +190,7 @@ bool control_broker::handle_frame(connection& c, const control::frame& frame) {
         return true;
     }
 
-    // Every command past the handshake must carry this run's nonce, so a companion that cached a
-    // previous run's handshake is refused rather than acting on a stale instance.
+    // Without this run's nonce the companion still talks to an earlier run.
     if (frame.nonce != nonce_) {
         std::vector<u8> body;
         byte_writer writer;
@@ -275,8 +272,7 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
         answer(c, control::cmd_join, false, "malformed join");
         return;
     }
-    // Re-resolve the opaque id to a currently-connected peer. Unknown, stale, or disconnected all
-    // refuse here: the companion can never name a raw identity, only a candidate we minted.
+    // A candidate counts only while its peer is connected, and a raw id is no candidate.
     const std::map<std::string, room_target>::const_iterator room = rooms_.find(candidate_id);
     const std::string peer_id = resolve_candidate(
         room != rooms_.end() ? candidate_for_peer(room->second.peer) : candidate_id);

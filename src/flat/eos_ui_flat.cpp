@@ -1,8 +1,4 @@
-// Flat C ABI trampolines for the UI interface. Thin: null-check the handle, cast, call.
-//
-// A game resolves every EOS_UI_* symbol it imports when the library loads. One it cannot find kills
-// the process in the loader, before the SDK has run a line -- so these exports have to exist even
-// though there is no overlay behind them.
+// Every export has to be here even without an overlay, or a game that imports it does not start.
 #include "eos_ui.h"
 
 #include "core/platform.h"
@@ -112,8 +108,7 @@ EOS_DECLARE_FUNC(EOS_UI_EKeyCombination) EOS_UI_GetToggleFriendsKey(
     return eosr::traced_flags(eosr_trace, result);
 }
 
-// The handle is in the signature but the answer does not depend on it: whether a key combination is
-// well formed is a property of the combination, not of any platform.
+// The answer does not depend on the platform.
 EOS_DECLARE_FUNC(EOS_Bool) EOS_UI_IsValidKeyCombination(EOS_HUI Handle,
                                                         EOS_UI_EKeyCombination KeyCombination) {
     eosr::sync_call eosr_trace("EOS_UI_IsValidKeyCombination");

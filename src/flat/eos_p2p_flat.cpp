@@ -1,6 +1,3 @@
-// Flat C ABI trampolines for the P2P interface. Each validates the handle against the live
-// platform's P2P object, then calls through. P2P's core is synchronous, so most of these return
-// their result directly rather than queueing a callback.
 #include "eos_p2p.h"
 
 #include <string>
@@ -73,7 +70,7 @@ std::vector<eosr::trace_field> send_packet_args(eosr::tracer& trace,
 
 } // namespace
 
-// --- Implemented: the packet path ---
+// Implemented: the packet path
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_SendPacket(EOS_HP2P Handle, const EOS_P2P_SendPacketOptions* Options) {
     eosr::tracer& trace = eosr::global_tracer();
@@ -148,7 +145,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_P2P_CloseConnections(EOS_HP2P Handle, const EO
     return eosr::traced_result(eosr_trace, result);
 }
 
-// --- Implemented: the connection notifications ---
+// Implemented: the connection notifications
 
 EOS_DECLARE_FUNC(EOS_NotificationId) EOS_P2P_AddNotifyPeerConnectionRequest(
     EOS_HP2P Handle, const EOS_P2P_AddNotifyPeerConnectionRequestOptions* Options,
@@ -243,7 +240,7 @@ EOS_DECLARE_FUNC(void) EOS_P2P_RemoveNotifyPeerConnectionClosed(EOS_HP2P Handle,
     }
 }
 
-// --- NAT, relay, ports, and the packet queue ---
+// NAT, relay, ports, and the packet queue
 
 EOS_DECLARE_FUNC(void) EOS_P2P_QueryNATType(EOS_HP2P Handle, const EOS_P2P_QueryNATTypeOptions* Options,
                                             void* ClientData, const EOS_P2P_OnQueryNATTypeCompleteCallback CompletionDelegate) {

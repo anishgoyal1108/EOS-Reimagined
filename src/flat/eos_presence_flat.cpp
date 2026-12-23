@@ -1,9 +1,4 @@
-// Flat C ABI trampolines for the Presence interface and its PresenceModification sub-handle.
-//
-// The modification calls (EOS_PresenceModification_*) take the sub-handle as their first argument,
-// not the platform's Presence handle, so there is no slot to compare them against. They resolve
-// through the live platform and are validated against the store that minted them, which makes an
-// unknown or stale handle a rejection instead of a dereference.
+// A modification call has only its own handle, so that one is checked against the store that made it.
 #include "eos_presence.h"
 
 #include "common/eos_names.h"
@@ -31,7 +26,7 @@ locked_presence checked_presence(EOS_HPresence handle) {
 
 } // namespace
 
-// --- Presence ---
+// Presence
 
 EOS_DECLARE_FUNC(void) EOS_Presence_QueryPresence(EOS_HPresence Handle, const EOS_Presence_QueryPresenceOptions* Options,
                                                   void* ClientData, const EOS_Presence_OnQueryPresenceCompleteCallback CompletionDelegate) {
@@ -167,7 +162,7 @@ EOS_DECLARE_FUNC(void) EOS_Presence_Info_Release(EOS_Presence_Info* PresenceInfo
     eosr::release_presence_info(PresenceInfo);
 }
 
-// --- PresenceModification ---
+// PresenceModification
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_PresenceModification_SetStatus(EOS_HPresenceModification Handle, const EOS_PresenceModification_SetStatusOptions* Options) {
     eosr::sync_call eosr_trace("EOS_PresenceModification_SetStatus", Options);

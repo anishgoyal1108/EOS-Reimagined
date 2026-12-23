@@ -33,8 +33,7 @@ std::vector<u32> broadcast_addresses() {
         const sockaddr_in* addr = reinterpret_cast<const sockaddr_in*>(iface->ifa_addr);
         u32 broadcast = 0;
         if ((iface->ifa_flags & IFF_LOOPBACK) != 0) {
-            // Loopback carries no broadcast, but other instances on this machine still have to
-            // find us, so we address them directly.
+            // Loopback has no broadcast, so the other instances here are addressed directly.
             broadcast = ntohl(addr->sin_addr.s_addr);
         } else if (iface->ifa_netmask != 0) {
             const sockaddr_in* mask = reinterpret_cast<const sockaddr_in*>(iface->ifa_netmask);

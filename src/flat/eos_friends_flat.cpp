@@ -1,6 +1,3 @@
-// Flat C ABI trampolines for the Friends interface. Thin: resolve the platform, check the handle
-// against its slot, forward. A game resolves every EOS_Friends_* symbol it imports when the library
-// loads, so these have to exist even where the answer is "there is no friends service".
 #include "eos_friends.h"
 
 #include "common/eos_names.h"

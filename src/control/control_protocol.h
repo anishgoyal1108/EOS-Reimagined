@@ -10,12 +10,7 @@
 namespace eosr {
 namespace control {
 
-// The local control channel between a running SDK instance and its companion. It is deliberately
-// nothing like the peer mesh: a distinct four-byte magic, its own version, a bounded frame length,
-// and a per-run nonce the SDK mints at startup. The magic is not the mesh magic and does not begin
-// with an HTTP method, so a browser-originated request or a stray mesh frame is refused rather than
-// misparsed. The channel never carries a profile key; the trust boundary is the local desktop user.
-// Spec: wiki/developers/internals/companion-client.qmd (Local control channel)
+// Unlike the mesh prologue and any HTTP method, so a stray frame or a browser's request is refused.
 
 // 'E','O','R','C' -- EOS Reimagined Control. Not "GET ", "POST", or the mesh prologue domain.
 const u8 magic_0 = 'E';
@@ -32,8 +27,7 @@ const u16 control_port_last = 55839;
 // magic(4) + version(2) + command(2) + nonce(8) + body-length(4).
 const std::size_t frame_header_size = 20;
 
-// A single control frame body may not exceed this; a larger declared length is refused outright so a
-// malicious or confused peer cannot make us buffer without bound.
+// A frame that declares more is refused and not buffered.
 const u32 max_frame_body = 65536;
 
 enum command_id {
@@ -67,8 +61,7 @@ enum parse_state {
     parse_bad         // bad magic/version or an oversized length -- the caller drops the connection
 };
 
-// Pull one whole frame off the front of `buffer`. Bounded: it never reads past what has arrived and
-// never accepts a body larger than max_frame_body.
+// Never reads past what has arrived and never takes a body above max_frame_body.
 parse_state decode_frame(std::vector<u8>& buffer, frame& out);
 
 } // namespace control

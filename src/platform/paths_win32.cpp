@@ -119,9 +119,7 @@ bool make_directories(const std::string& path) {
 }
 
 bool write_private_file(const std::string& path, const std::string& text) {
-    // The per-user application data directory is already restricted to this user by its inherited
-    // ACL, so the file is private by virtue of where it lives; we only have to keep other processes
-    // from sharing the handle while we write it.
+    // Private by the folder's inherited rights; without sharing nobody reads while we write.
     const HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS,
                                     FILE_ATTRIBUTE_NORMAL, 0);
     if (file == INVALID_HANDLE_VALUE) {
@@ -150,9 +148,7 @@ file_read read_file_capped(const std::string& path, std::size_t max_bytes, std::
         return (last == ERROR_FILE_NOT_FOUND || last == ERROR_PATH_NOT_FOUND) ? file_read::missing
                                                                               : file_read::unreadable;
     }
-    // Read at most one byte past the cap: enough to tell "larger than max_bytes" from "exactly
-    // max_bytes" without reading the whole oversized file. Guard the +1 against wrapping at the
-    // maximum representable cap.
+    // One byte past the limit tells "too large" from "just fits"; the largest limit cannot grow by one.
     const std::size_t cap = (max_bytes == (std::numeric_limits<std::size_t>::max)()) ? max_bytes
                                                                                       : max_bytes + 1;
     std::string buffer;
@@ -197,8 +193,7 @@ bool path_is_fully_qualified(const std::string& path) {
         const char drive = path[0];
         return (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
     }
-    // UNC and extended-length paths both start with two separators and are independent of the
-    // process's current drive. Schema validation need not interpret their components further.
+    // UNC and extended paths begin with two separators and do not depend on the current drive.
     return path.size() >= 3 && (path[0] == '/' || path[0] == '\\') &&
            (path[1] == '/' || path[1] == '\\');
 }
@@ -250,8 +245,7 @@ bool append_file(const std::string& path, const std::string& data) {
 }
 
 bool create_new_file(const std::string& path) {
-    // CREATE_NEW fails if the file already exists, so the ownership claim is atomic and never clobbers
-    // or appends to a stale run stream.
+    // CREATE_NEW fails if the file exists.
     const HANDLE file = CreateFileA(path.c_str(), GENERIC_WRITE, 0, 0, CREATE_NEW,
                                     FILE_ATTRIBUTE_NORMAL, 0);
     if (file == INVALID_HANDLE_VALUE) {
@@ -303,9 +297,7 @@ file_lock::~file_lock() {
 
 bool file_lock::acquire(const std::string& path) {
     release();
-    // Opening with no share mode is the exclusion itself: a second instance asking for the same file
-    // is refused. Windows closes the handle when the process ends, a crash included, so the slot
-    // never stays held by an instance that is gone.
+    // No share mode is the lock itself; Windows closes the handle when the process ends.
     const HANDLE file = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, 0, OPEN_ALWAYS,
                                     FILE_ATTRIBUTE_NORMAL, 0);
     if (file == INVALID_HANDLE_VALUE) {

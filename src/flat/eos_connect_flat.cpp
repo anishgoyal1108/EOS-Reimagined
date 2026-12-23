@@ -1,6 +1,3 @@
-// Flat C ABI trampolines for the Connect interface. Each validates the handle against the live
-// platform's Connect object, then calls through. Deferred methods report EOS_NotImplemented (or
-// an empty result) so a game never hangs or dereferences an unimplemented interface.
 #include "eos_connect.h"
 
 #include <string>
@@ -64,16 +61,11 @@ EOS_EResult traced_external_copy(eosr::tracer& trace, eosr::trace_scope& scope,
 
 } // namespace
 
-// --- Implemented ---
+// Implemented
 
 EOS_DECLARE_FUNC(void) EOS_Connect_Login(EOS_HConnect Handle, const EOS_Connect_LoginOptions* Options,
                                          void* ClientData, const EOS_Connect_OnLoginCallback CompletionDelegate) {
-    // The trace scope opens at the ABI boundary, ahead of every check: a call rejected for a null,
-    // stale, or foreign handle is exactly what an in-game probe must be able to explain, so it is
-    // recorded like any other. The scope's destructor pairs it with a return on whichever way we exit.
-    // It also holds the correlation id for the duration, so the result queued inside login() inherits
-    // it and the callback firing a tick later stitches back to here. Only the *kind* of credential is
-    // ever recorded -- never the token.
+    // Opened before every check, so refused calls are traced too. Only the credential's kind is recorded.
     eosr::tracer& trace = eosr::global_tracer();
     std::vector<eosr::trace_field> args;
     if (trace.enabled() && Options != 0 && Options->Credentials != 0) {
@@ -257,7 +249,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_
     }
 }
 
-// --- Deferred: async methods report NotImplemented so a caller never hangs ---
+// Deferred: async methods report NotImplemented so a caller never hangs
 
 EOS_DECLARE_FUNC(void) EOS_Connect_LinkAccount(EOS_HConnect Handle, const EOS_Connect_LinkAccountOptions* Options,
                                                void* ClientData, const EOS_Connect_OnLinkAccountCallback CompletionDelegate) {
@@ -287,7 +279,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Han
                      sizeof(EOS_Connect_QueryExternalAccountMappingsCallbackInfo));
 }
 
-// --- Deferred: synchronous methods report empty/NotFound ---
+// Deferred: synchronous methods report empty/NotFound
 
 EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_Connect_GetExternalAccountMapping(
     EOS_HConnect Handle, const EOS_Connect_GetExternalAccountMappingsOptions* Options) {
@@ -420,7 +412,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserInfo(
         OutExternalAccountInfo);
 }
 
-// --- Release helpers ---
+// Release helpers
 
 EOS_DECLARE_FUNC(void) EOS_Connect_ExternalAccountInfo_Release(EOS_Connect_ExternalAccountInfo* ExternalAccountInfo) {
     eosr::tracer& trace = eosr::global_tracer();

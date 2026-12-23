@@ -1,9 +1,4 @@
-// Flat C ABI trampolines for the Lobby interface and its three sub-handles.
-//
-// Sub-handle calls take the sub-handle as their first argument, so they resolve through the
-// live platform and are validated against the store that minted them. Invites, RTC rooms, and
-// the overlay are deferred: their async calls report NotImplemented and their notifications
-// register but never fire, so a game that uses them still runs.
+// Invites, RTC rooms and the overlay are not built: their calls complete with NotImplemented.
 #include "eos_lobby.h"
 
 #include "common/eos_names.h"

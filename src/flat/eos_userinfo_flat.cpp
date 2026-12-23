@@ -1,6 +1,3 @@
-// Flat C ABI trampolines for the UserInfo interface. Thin: resolve the platform, check the handle
-// against its slot, forward. The Copy* calls hand back a struct the game frees through the matching
-// EOS_UserInfo*_Release, which routes to the interface's copy-out store.
 #include "eos_userinfo.h"
 
 #include "common/eos_names.h"
@@ -191,8 +188,7 @@ EOS_DECLARE_FUNC(EOS_OnlinePlatformType) EOS_UserInfo_GetLocalPlatformType(
         eosr_trace, result, eosr::online_platform_type_name(result));
 }
 
-// The three release entry points free a struct a Copy* handed the game. They take no handle, so they
-// route straight to the interface's copy-out store, which recognizes only structs it minted.
+// These have no handle; the store knows only the structs it gave out.
 EOS_DECLARE_FUNC(void) EOS_UserInfo_Release(EOS_UserInfo* UserInfo) {
     eosr::sync_call eosr_trace("EOS_UserInfo_Release");
     eosr::release_user_info(UserInfo);

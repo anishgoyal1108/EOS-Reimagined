@@ -24,8 +24,7 @@ struct flatpak_steam_path_roots {
     std::string manager_runtime_root;
 };
 
-// A translation is a snapshot, not a timeless promise. The manager stores both path forms and the
-// exact mapping it proved, then revalidates immediately before committing or launching.
+// Both forms of the path and the mapping that proved them; checked again just before use.
 struct proton_path_translation {
     proton_path_translation() : drive(0) {}
 
@@ -44,9 +43,7 @@ bool validate_proton_path_translation(const std::string& prefix,
                                       const proton_path_translation& translation,
                                       proton_path_error& error);
 
-// Flatpak Steam exposes its persistent app directory as the user's home inside the sandbox. These
-// helpers prove that namespace hop before applying a Proton dosdevices mapping. A host path that
-// merely has the same sandbox-visible spelling is deliberately refused.
+// Inside its sandbox Flatpak Steam sees its own folder as the home; a host path that looks alike is refused.
 bool flatpak_steam_manager_roots(const std::string& steam_root,
                                  flatpak_steam_path_roots& out,
                                  proton_path_error& error);

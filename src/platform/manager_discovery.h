@@ -10,8 +10,7 @@
 namespace eosr {
 namespace platform {
 
-// The real filesystem adapter for Steam discovery. The portable discovery service owns all VDF
-// interpretation; this class only performs bounded OS reads and canonical path resolution.
+// Only reads files and resolves paths; the VDF text is read elsewhere.
 class manager_discovery_filesystem : public manager::discovery_filesystem,
                                      public manager::target_filesystem {
 public:
@@ -26,8 +25,7 @@ public:
     bool canonical_file(const std::string& path, std::string& out) override;
 };
 
-// Candidate Steam roots supplied by the host OS. Discovery validates and canonicalizes each one;
-// a registry value or environment variable is never trusted merely because it exists.
+// Candidates only: discovery checks each one before it is used.
 std::vector<manager::steam_root_candidate> platform_steam_root_candidates();
 
 } // namespace platform

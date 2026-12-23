@@ -8,9 +8,7 @@
 namespace eosr {
 namespace platform {
 
-// The broadcast addresses of every usable local IPv4 interface, in host byte order. Discovery
-// sends its advertisement to each of these, so a peer on any attached network sees us. An
-// interface's broadcast address is its address with the host bits set (ip | ~netmask).
+// One for each local IPv4 interface, in host byte order.
 std::vector<u32> broadcast_addresses();
 
 } // namespace platform

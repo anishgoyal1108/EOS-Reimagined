@@ -18,16 +18,7 @@ class sdk_settings;
 class message_router;
 class sdk_connect;
 
-// The SDK side of the local control channel. It binds a loopback-only TCP listener on the first free
-// port in a small range and, polled from EOS_Platform_Tick, accepts a companion connection, validates
-// its versioned binary frames, and turns a "join" command into the ordinary join-accepted
-// notification the game already registered. There is no worker thread: everything runs on the game's
-// own tick, so the callback fires at the same point in the frame as every other EOS callback.
-//
-// It never binds 0.0.0.0, so no other machine on the LAN can drive local UI events, and it never
-// carries the profile key. A companion can supply only an opaque candidate id, which the broker
-// re-resolves to a currently-connected peer -- a stale, disconnected, or unknown candidate is refused.
-// Spec: wiki/developers/internals/companion-client.qmd (Local control channel, Candidate model)
+// The companion's side door: loopback only, polled from Tick, and it never carries the profile key.
 class control_broker {
 public:
     control_broker(sdk_settings& settings, message_router& network, sdk_connect& connect,
@@ -37,14 +28,12 @@ public:
     control_broker(const control_broker&) = delete;
     control_broker& operator=(const control_broker&) = delete;
 
-    // Bind the loopback listener and mint the per-run nonce. False if no port in the range is free
-    // or a socket step fails; the platform logs and runs on without the companion surface.
+    // False without a free port or when a socket fails; the platform then runs on without it.
     bool start();
     void stop();
     bool is_running() const { return running_; }
 
-    // Accept new connections, drain and answer whatever arrived, and flush replies. Called once per
-    // tick, after the network frame and before callbacks are delivered.
+    // Once per tick, after the network and before the callbacks.
     void poll();
 
     u16 port() const { return port_; }

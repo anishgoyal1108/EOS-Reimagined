@@ -1,5 +1,4 @@
-// Flat C ABI trampolines for the handle-free Logging interface. Configuration lives in the
-// process-global logger; per the header contract these are rejected before EOS_Initialize.
+// By the header these are refused before EOS_Initialize.
 #include "eos_logging.h"
 
 #include "common/log.h"

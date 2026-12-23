@@ -4,9 +4,7 @@
 namespace eosr {
 namespace platform {
 
-// A minimal cross-platform dynamic-library loader (dlopen / LoadLibrary behind one interface).
-// The shipped SDK never loads other libraries; this exists so the integration test can load the
-// real built .so/.dll and drive it through the C ABI exactly as a game would.
+// For the integration tests, which load the built library as a game would.
 class dynamic_library {
 public:
     dynamic_library();

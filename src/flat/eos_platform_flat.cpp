@@ -1,5 +1,3 @@
-// Flat C ABI trampolines for the platform: lifecycle, the tick pump, and the interface
-// getters. Each resolves an opaque generation token to a leased sdk_platform implementation.
 #include <cstring>
 #include <string>
 
@@ -39,8 +37,7 @@ locked_platform checked_platform(EOS_HPlatform handle) {
     return locked_platform(handle);
 }
 
-// The EOS out-buffer contract for a plain string: a buffer too small is LimitExceeded with the
-// length it would have needed, never a truncation the caller cannot detect.
+// A small buffer is LimitExceeded with the length needed.
 EOS_EResult copy_out(const std::string& text, char* out_buffer, int32_t* in_out_length) {
     if (out_buffer == 0 || in_out_length == 0) {
         return EOS_EResult::EOS_InvalidParameters;
@@ -70,16 +67,14 @@ EOS_DECLARE_FUNC(EOS_HPlatform) EOS_Platform_Create(const EOS_Platform_Options* 
         return eosr::traced_handle(eosr_trace, static_cast<EOS_HPlatform>(0),
                                    eosr::label_kind::handle);
     }
-    // The emulator configuration EOS_Initialize resolved: the player's display name and language, the
-    // discovery ports, whether to run a peer network. The game supplies none of these.
+    // What EOS_Initialize resolved: name, language, ports, and whether to run a peer network.
     platform->set_run_config(eosr::global_run_config());
     if (!platform->create(Options)) {
         eosr::platform_destroy_handle(lease.handle());
         return eosr::traced_handle(eosr_trace, static_cast<EOS_HPlatform>(0),
                                    eosr::label_kind::handle);
     }
-    // The profile now exists (create loaded the identity), so the run stream can carry the local
-    // pseudonymous fingerprint. A no-op unless tracing is enabled.
+    // Now that the identity is loaded, the trace can carry its fingerprint.
     eosr::global_tracer().on_profile(platform->settings().product_user_id());
     return eosr::traced_handle(
         eosr_trace, reinterpret_cast<EOS_HPlatform>(const_cast<void*>(lease.handle())),
@@ -89,8 +84,7 @@ EOS_DECLARE_FUNC(EOS_HPlatform) EOS_Platform_Create(const EOS_Platform_Options* 
 EOS_DECLARE_FUNC(void) EOS_Platform_Release(EOS_HPlatform Handle) {
     eosr::sync_call eosr_trace("EOS_Platform_Release");
     if (Handle != 0) {
-        // Retirement is published before waiting on the execution gate, so new acquisitions
-        // cannot starve Release and a stale token loses authority as soon as Release begins.
+        // Retired before the wait, so no new call can hold up the release.
         eosr::platform_destroy_handle(Handle);
     }
 }
@@ -109,8 +103,7 @@ EOS_DECLARE_FUNC(void) EOS_Platform_Tick(EOS_HPlatform Handle) {
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_CheckForLauncherAndRestart(EOS_HPlatform Handle) {
     eosr::sync_call eosr_trace("EOS_Platform_CheckForLauncherAndRestart");
-    // We are never launched by the Epic launcher, so there is nothing to relaunch. Returning
-    // EOS_Success would tell the game to quit and restart; EOS_NoChange tells it to carry on.
+    // The Epic launcher never starts us; EOS_Success would tell the game to quit and start again.
     locked_platform platform = checked_platform(Handle);
     if (platform == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -118,9 +111,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_CheckForLauncherAndRestart(EOS_HPlatf
     return eosr::traced_result(eosr_trace, EOS_EResult::EOS_NoChange);
 }
 
-// Every EOS_Platform_Get<X>Interface follows the same shape: resolve the platform, hand back
-// the stored interface object as the matching opaque handle. A getter on an invalid platform
-// returns null, which the caller must be prepared for anyway.
+// Null for an invalid platform.
 #define EOSR_INTERFACE_GETTER(fn_name, handle_type, iface_id)                         \
     EOS_DECLARE_FUNC(handle_type) fn_name(EOS_HPlatform Handle) {                      \
         eosr::sync_call eosr_trace(#fn_name);                                          \
@@ -161,11 +152,7 @@ EOSR_INTERFACE_GETTER(EOS_Platform_GetIntegratedPlatformInterface, EOS_HIntegrat
 
 #undef EOSR_INTERFACE_GETTER
 
-// --- Application and network state ---
-//
-// A game tells the SDK when it is backgrounded or has lost the network, so the SDK can throttle what
-// it sends to Epic. There is nothing to throttle here, but the game reads these values back, and one
-// that suspends itself and sees no change has reason to think the SDK is not listening.
+// There is nothing to throttle, so these are kept only for the game to read back.
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetApplicationStatus(EOS_HPlatform Handle,
                                                                 const EOS_EApplicationStatus NewStatus) {
@@ -202,11 +189,7 @@ EOS_DECLARE_FUNC(EOS_ENetworkStatus) EOS_Platform_GetNetworkStatus(EOS_HPlatform
     return eosr::traced_enum(eosr_trace, result, eosr::network_status_name(result));
 }
 
-// --- Country and locale ---
-//
-// These exist to be sent to services that localize a storefront. We have no storefront and no
-// service, so they are only ever what the game itself put there. The header says so too: "This is
-// not currently used for anything internally."
+// Kept only for the game to read back.
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetOverrideCountryCode(EOS_HPlatform Handle,
                                                                   const char* NewCountryCode) {
@@ -215,9 +198,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetOverrideCountryCode(EOS_HPlatform 
     if (platform == 0 || NewCountryCode == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
-    // An overlong code is an invalid code, which is what the setter's contract calls it. LimitExceeded
-    // is the getters' word, and it means something a caller can act on -- "your buffer was too small,
-    // here is the size" -- which is not what happened here.
+    // The setter calls it an invalid code; LimitExceeded belongs to the getters' buffers.
     if (std::strlen(NewCountryCode) >= EOS_COUNTRYCODE_MAX_LENGTH) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -263,9 +244,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetOverrideLocaleCode(EOS_HPlatform H
         eosr_trace, copy_out(platform->settings().override_locale(), OutBuffer, InOutBufferLength));
 }
 
-// The active code is the override, and there is nothing else it could be: an account we could look
-// one up from is exactly the thing an emulator does not have. The header already says NotFound is
-// the answer when there is no override, so it is the honest one here.
+// No account could tell another code, and the header answers NotFound without an override.
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetActiveCountryCode(EOS_HPlatform Handle,
                                                                 EOS_EpicAccountId /*LocalUserId*/,
                                                                 char* OutBuffer,
@@ -298,22 +277,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetActiveLocaleCode(EOS_HPlatform Han
     return eosr::traced_result(eosr_trace, copy_out(locale, OutBuffer, InOutBufferLength));
 }
 
-// The header says plainly that this is Windows only and answers EOS_NotImplemented anywhere else.
-// Answering Success on Linux would hand a Linux game a Windows bootstrap state, which is an answer
-// to a question it never asked, and one it may act on.
-//
-// On Windows we say the prerequisites are met, and that is a deliberate lie of the same kind as
-// every other one this library tells. The header is explicit that desktop crossplay "is required to
-// use Epic accounts login with applications that are distributed outside the Epic Games Store" --
-// and a game that has had our library dropped into it is, by definition, distributed outside the
-// Epic Games Store. Reporting ApplicationNotBootstrapped would be the descriptively honest answer
-// about a bootstrapper we do not have, and it is a documented way for a game to gate the player out
-// of Epic login and so out of multiplayer altogether: the exact thing this library exists to keep
-// working. The prerequisites it is really asking after are "can I go online", and with us, it can.
-//
-// This is the same call CheckForLauncherAndRestart makes a few lines up: we are never launched by
-// the Epic launcher either, and we say so in the way that lets the game carry on rather than the way
-// that makes it quit.
+// Met on Windows, or a game may refuse the Epic login; elsewhere the header asks for NotImplemented.
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetDesktopCrossplayStatus(
     EOS_HPlatform Handle, const EOS_Platform_GetDesktopCrossplayStatusOptions* Options,
     EOS_Platform_DesktopCrossplayStatusInfo* OutDesktopCrossplayStatusInfo) {
@@ -327,10 +291,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetDesktopCrossplayStatus(
     }
 #if defined(_WIN32)
     OutDesktopCrossplayStatusInfo->Status = EOS_EDesktopCrossplayStatus::EOS_DCS_OK;
-    // Every field of an out-struct is ours to write. This one only carries meaning when the status
-    // is ServiceStartFailed, which ours never is -- but a game is told to put it in its logs and its
-    // error screens, so leaving it as whatever the game happened to have there is not an option. The
-    // reference emulator writes -1, and so do we.
+    // Means nothing here, but a game may log it, so it must not stay unset.
     OutDesktopCrossplayStatusInfo->ServiceInitResult = -1;
     return eosr::traced_result(eosr_trace, EOS_EResult::EOS_Success);
 #else
