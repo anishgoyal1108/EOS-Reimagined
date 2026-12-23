@@ -252,6 +252,12 @@ held in order; it is tried again on every tick, and until it is gone a reliable 
 connect request or answer that did not fit goes out before any of it. Closing the connection drops
 what is still held.
 
+A close that did not fit is sent again on every tick, before anything else under that socket name. The
+game has heard its closed event by then; a connection it opens anew under the name asks after the old
+close is out. Until then whatever the peer says under the name is ignored. The close is given up when
+the peer closes too or joins the mesh again, after the peer timeout, or when the game opens another
+connection and all 32 socket IDs of the peer are taken.
+
 When a peer leaves the mesh, its open P2P connections are interrupted and stay for the peer timeout,
 with their unread and unsent packets. When it is back, both sides send a connect request for each
 connection they still hold; a request that meets a pending one is the answer, and both report a

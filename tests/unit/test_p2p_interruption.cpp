@@ -142,12 +142,12 @@ struct player {
     }
 
     EOS_EResult close(const player& other, const char* name = "game") {
-        EOS_P2P_SocketId socket = socket_named(name);
+        EOS_P2P_SocketId socket = socket_named(name != 0 ? name : "");
         EOS_P2P_CloseConnectionOptions options = {};
         options.ApiVersion = EOS_P2P_CLOSECONNECTION_API_LATEST;
         options.LocalUserId = handle(id());
         options.RemoteUserId = handle(other.id());
-        options.SocketId = &socket;
+        options.SocketId = name != 0 ? &socket : 0;
         return p2p.close_connection(&options);
     }
 
@@ -1031,5 +1031,261 @@ TEST_CASE("a peer that stops reading loses no packet the game was told is sent")
     CHECK(a.side.router.datagrams_sent() == 1);
     CHECK(a.events == "n");
     CHECK(b.events == "rn");
+    platform::net_shutdown();
+}
+
+TEST_CASE("a close the mesh does not take yet is made on a later tick") {
+    for (int way = 0; way < 3; way++) {
+        CAPTURE(way);
+        open_pair pair;
+        const auto close = [&]() {
+            EOS_P2P_SocketId socket = socket_named("game");
+            EOS_P2P_CloseConnectionsOptions options = {};
+            options.ApiVersion = EOS_P2P_CLOSECONNECTIONS_API_LATEST;
+            options.LocalUserId = player::handle(pair.a.id());
+            options.SocketId = &socket;
+            return way == 2 ? pair.a.p2p.close_connections(&options)
+                            : pair.a.close(pair.b, way == 0 ? "game" : 0);
+        };
+        CHECK(pair.a.send(pair.b, "last") == EOS_EResult::EOS_Success);
+        pair.a.room = 0;
+        CHECK(close() == EOS_EResult::EOS_Success);
+        CHECK(close() == EOS_EResult::EOS_Success);
+        pair.a.frame();
+        CHECK(pair.a.events == "c");
+        CHECK(pair.a.reason == EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
+        CHECK(pair.a.send(pair.b, "more", true, true, true) == EOS_EResult::EOS_NoConnection);
+
+        CHECK(pair.b.send(pair.a, "nothing") == EOS_EResult::EOS_Success);
+        deliver(pair.a, pair.b);
+        CHECK(pair.b.receive() == "last ");
+        CHECK(pair.b.events == "");
+        pair.a.room = 100;
+        pair.a.frame();
+        pair.a.frame();
+        CHECK(pair.a.sent.size() == 1);
+        deliver(pair.a, pair.b);
+        CHECK(pair.b.events == "c");
+        CHECK(pair.b.reason == EOS_EConnectionClosedReason::EOS_CCR_ClosedByPeer);
+        CHECK(pair.a.events == "c");
+        CHECK(pair.a.receive() == "");
+    }
+}
+
+TEST_CASE("a request turned down while the mesh takes nothing is turned down later") {
+    asked_pair pair;
+    pair.a.room = 0;
+    CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+    CHECK(pair.b.accept(pair.a) == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    pair.a.room = 100;
+    pair.a.frame();
+    deliver(pair.a, pair.b);
+    CHECK(pair.a.events == "r");
+    CHECK(pair.b.events == "c");
+}
+
+TEST_CASE("a connection opened again before the peer has the close is a new one") {
+    for (int way = 0; way < 2; way++) {
+        CAPTURE(way);
+        open_pair pair;
+        pair.a.room = 0;
+        CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+        if (way == 0) {
+            CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
+        }
+        CHECK(pair.a.send(pair.b, "new", true, true) == EOS_EResult::EOS_Success);
+        CHECK(pair.b.send(pair.a, "old") == EOS_EResult::EOS_Success);
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == "c");
+        pair.a.room = 100;
+        pair.a.refused = message_type::p2p_connection_close;
+        pair.a.frame();
+        CHECK(pair.a.sent.empty());
+        pair.a.refused = message_type::none;
+        pair.a.frame();
+        pair.a.frame();
+        CHECK(pair.a.sent.size() == 2);
+        deliver(pair.a, pair.b);
+        CHECK(pair.b.events == "cr");
+        CHECK(pair.b.accept(pair.a) == EOS_EResult::EOS_Success);
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == "cn");
+        CHECK(pair.b.events == "crn");
+        CHECK(pair.a.receive() == "");
+        CHECK(pair.b.receive() == "new ");
+    }
+}
+
+TEST_CASE("a yes to the closed connection does not open the new one") {
+    for (int way = 0; way < 2; way++) {
+        CAPTURE(way);
+        player a(low_seed);
+        player b(high_seed);
+        a.use_test_transport();
+        b.use_test_transport();
+        player& first = way == 0 ? a : b;
+        player& second = way == 0 ? b : a;
+        CHECK(first.accept(second) == EOS_EResult::EOS_Success);
+        deliver(a, b);
+        a.room = 0;
+        CHECK(a.close(b) == EOS_EResult::EOS_Success);
+        CHECK(a.accept(b) == EOS_EResult::EOS_Success);
+        CHECK(b.accept(a) == EOS_EResult::EOS_Success); // an answer, or the request once more
+        deliver(a, b);
+        CHECK(a.events == (way == 0 ? "c" : "r"));
+        a.room = 100;
+        a.frame();
+        deliver(a, b);
+        CHECK(b.events == (way == 0 ? "rncr" : "cr"));
+        CHECK(b.accept(a) == EOS_EResult::EOS_Success);
+        CHECK(b.send(a, "hello") == EOS_EResult::EOS_Success);
+        deliver(a, b);
+        CHECK(a.events == (way == 0 ? "cn" : "rn"));
+        CHECK(a.receive() == "hello ");
+    }
+}
+
+TEST_CASE("a peer that closes too needs no close and does not end the new connection") {
+    for (int way = 0; way < 2; way++) {
+        CAPTURE(way);
+        open_pair pair;
+        pair.a.room = 0;
+        CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+        if (way == 1) {
+            CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
+        }
+        CHECK(pair.b.close(pair.a) == EOS_EResult::EOS_Success);
+        deliver(pair.a, pair.b);
+        pair.a.room = 100;
+        pair.a.frame();
+        CHECK(pair.a.sent.size() == (way == 0 ? 0 : 1));
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == "c");
+        CHECK(pair.b.events == (way == 0 ? "c" : "cr"));
+    }
+}
+
+TEST_CASE("a peer that closes too and asks anew is heard") {
+    open_pair pair;
+    pair.a.room = 0;
+    CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+    CHECK(pair.b.close(pair.a) == EOS_EResult::EOS_Success);
+    CHECK(pair.b.accept(pair.a) == EOS_EResult::EOS_Success);
+    deliver(pair.a, pair.b);
+    CHECK(pair.a.events == "cr");
+}
+
+TEST_CASE("a close the mesh never took does not reach the peer it meets again") {
+    for (int way = 0; way < 4; way++) {
+        CAPTURE(way);
+        open_pair pair;
+        pair.a.room = 0;
+        CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+        if (way % 2 == 1) {
+            CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
+        }
+        pair.b.lose(pair.a);
+        if (way < 2) { // else a never noticed
+            pair.a.lose(pair.b);
+            pair.a.frame();
+        }
+        pair.a.room = 100;
+        pair.meet();
+        CHECK(pair.a.events == (way % 2 == 0 ? "cr" : "cn"));
+        CHECK(pair.b.events == (way % 2 == 0 ? "i" : "ib"));
+    }
+}
+
+TEST_CASE("the close at the end of the grace time is made again too") {
+    open_pair pair(300);
+    pair.a.lose(pair.b);
+    pair.a.meet(pair.b);
+    pair.a.room = 0;
+    for (int i = 0; i < 5000 && pair.a.events != "ic"; i++) {
+        pair.a.frame();
+        std::this_thread::sleep_for(ms(1));
+    }
+    CHECK(pair.a.events == "ic");
+    pair.a.room = 100;
+    pair.a.frame();
+    CHECK(pair.a.sent.size() == 2); // the request and the close
+    deliver(pair.a, pair.b);
+    CHECK(pair.a.events == "ic");
+    CHECK(pair.b.events == "c");
+}
+
+TEST_CASE("a close nobody takes is given up after the grace time, a connection opened anew is not") {
+    for (int way = 0; way < 2; way++) {
+        CAPTURE(way);
+        open_pair pair(300);
+        pair.a.room = 0;
+        CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+        if (way == 1) {
+            CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
+        }
+        pair.a.frames_for(400);
+        pair.a.room = 100;
+        pair.a.frame();
+        CHECK(pair.a.sent.size() == (way == 0 ? 0 : 2));
+        CHECK(pair.a.events == "c");
+    }
+}
+
+TEST_CASE("closes that wait do not keep the game from opening another connection") {
+    open_pair pair;
+    for (int i = 1; i < EOS_P2P_MAX_CONNECTIONS; i++) {
+        REQUIRE(pair.a.accept(pair.b, std::to_string(i).c_str()) == EOS_EResult::EOS_Success);
+    }
+    CHECK(pair.a.accept(pair.b, "new") == EOS_EResult::EOS_LimitExceeded);
+    pair.a.room = 0;
+    CHECK(pair.a.close(pair.b, 0) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.accept(pair.b, "new") == EOS_EResult::EOS_Success);
+    pair.a.sent.clear();
+    pair.a.room = 100;
+    pair.a.frame();
+    CHECK(pair.a.sent.size() == EOS_P2P_MAX_CONNECTIONS); // one close less, and the request
+}
+
+TEST_CASE("a peer that reads again hears that the connection was closed meanwhile") {
+    REQUIRE(platform::net_init());
+    player a(low_seed, 30000, 29310, mesh_port);
+    player b(high_seed, 30000, 29320, mesh_port + 20);
+    relay to_b(mesh_port + 20);
+    a.side.dial(to_b.local.port);
+    REQUIRE(a.side.start());
+    REQUIRE(b.side.start());
+    const auto run_until = [&](const std::function<bool()>& done) {
+        return pump(a.side, b.side, [&]() {
+            for (int i = 0; i < 64; i++) {
+                to_b.run();
+            }
+            a.callbacks.tick();
+            b.callbacks.tick();
+            return done();
+        }, 10000);
+    };
+    REQUIRE(run_until([&]() { return meshed(a.side, b.side); }));
+    REQUIRE(a.accept(b) == EOS_EResult::EOS_Success);
+    REQUIRE(run_until([&]() { return b.events == "r"; }));
+    REQUIRE(b.accept(a) == EOS_EResult::EOS_Success);
+    REQUIRE(run_until([&]() { return a.events == "n"; }));
+
+    to_b.deafen(false, true);
+    std::string packet(EOS_P2P_MAX_PACKET_SIZE, '.');
+    for (int count = 0; count < 20000; count++) {
+        if (a.send(b, packet) == EOS_EResult::EOS_Success) {
+            continue;
+        }
+        if (packet.empty()) {
+            break;
+        }
+        packet.pop_back();
+    }
+    REQUIRE(packet.empty());
+    CHECK(a.close(b) == EOS_EResult::EOS_Success);
+    to_b.deafen(false, false);
+    CHECK(run_until([&]() { return b.events == "rnc"; }));
+    CHECK(a.events == "nc");
     platform::net_shutdown();
 }

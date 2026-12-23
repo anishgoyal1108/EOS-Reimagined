@@ -128,7 +128,8 @@ private:
     enum connection_state {
         connection_requested, // the peer asked us; the game has not accepted yet
         connection_pending,   // we asked the peer; waiting for it to agree
-        connection_open       // both sides agreed
+        connection_open,      // both sides agreed
+        connection_closed     // the game is done with it, but the mesh has not taken our close yet
     };
 
     // A packet the game handed us before the peer had agreed to the connection. It keeps the
@@ -148,6 +149,7 @@ private:
         bool interrupted = false; // was open until the mesh lost the peer; pending again
         bool closing = false; // closes once `waited` reaches the grace time
         bool handshake_due = false; // the mesh has not taken our request, or our answer, yet
+        bool close_due = false; // nor the close of the connection that had this name before
         std::chrono::milliseconds waited = std::chrono::milliseconds(0);
     };
 
@@ -195,6 +197,8 @@ private:
     // EOS permits at most EOS_P2P_MAX_CONNECTIONS socket ids per remote user. The router also has
     // a finite authenticated-peer cap, so enforcing both bounds the whole connection map.
     bool can_create_connection(const std::string& peer) const;
+    // Asks the peer for a connection. False when there is no room for another.
+    bool begin_connection(const connection_key& key);
     // The game said yes to a waiting request, by accepting it or by sending.
     void accept_request(const connection_key& key, connection& entry);
     // Both sides agreed: report it and send what waited.
@@ -204,11 +208,14 @@ private:
     // Only a connection the game accepted is reported closed.
     void report_closed(const connection_key& key, const connection& entry,
                        EOS_EConnectionClosedReason reason);
+    // Tells the peer and drops the connection once the mesh has taken that. Returns the next one.
+    std::map<connection_key, connection>::iterator end_connection(
+        std::map<connection_key, connection>::iterator it);
     void lose_peer(const std::string& peer);
     // Both sides ask when they meet again, and each takes the other's request as its answer.
     void ask_again(const std::string& peer);
     void expire_connections();
-    // Our request or answer first, then what is held, in order. True once an open one owes nothing.
+    // A close first, our request or answer next, then what is held. True once an open one owes nothing.
     bool send_waiting(const connection_key& key, connection& entry);
     // Throw away what we are holding to send. An empty peer or socket means every one of them.
     void discard_delayed(const std::string& peer, const std::string& socket);

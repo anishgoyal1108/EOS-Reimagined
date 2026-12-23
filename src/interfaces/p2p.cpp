@@ -377,7 +377,8 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     // This result is defined by connection state, not queue pressure. Keep it ahead of delayed
     // admission so a full queue cannot turn an explicit no-auto-accept request into LimitExceeded.
     const bool request_waits = it != connections_.end() && it->second.state == connection_requested;
-    if (disable_auto_accept && (it == connections_.end() || request_waits)) {
+    const bool none = it == connections_.end() || it->second.state == connection_closed;
+    if (disable_auto_accept && (none || request_waits)) {
         return EOS_EResult::EOS_NoConnection;
     }
     if (request_waits) {
@@ -407,16 +408,12 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
         }
     }
 
-    if (it == connections_.end()) {
-        if (!can_create_connection(key.peer)) {
+    if (none) {
+        // Auto-accept opens the connection from our side and asks the peer to agree.
+        if (!begin_connection(key)) {
             return EOS_EResult::EOS_LimitExceeded;
         }
-        // Auto-accept opens the connection from our side and asks the peer to agree.
-        connection entry;
-        entry.state = connection_pending;
-        entry.handshake_due = true;
-        it = connections_.insert(std::make_pair(key, entry)).first;
-        send_waiting(key, it->second);
+        it = connections_.find(key);
     }
 
     if (it->second.state != connection_open) {
@@ -443,6 +440,27 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     }
     trace_packet("p2p_send", key.peer, key.socket, options->Channel, data.size(), true, reliable);
     return EOS_EResult::EOS_Success;
+}
+
+bool sdk_p2p::begin_connection(const connection_key& key) {
+    if (connections_.find(key) == connections_.end() && !can_create_connection(key.peer)) {
+        // A close that still waits gives way to what the game opens now.
+        std::map<connection_key, connection>::iterator it = connections_.begin();
+        while (it != connections_.end() &&
+               (it->first.peer != key.peer || it->second.state != connection_closed)) {
+            ++it;
+        }
+        if (it == connections_.end()) {
+            return false;
+        }
+        connections_.erase(it);
+    }
+    connection& entry = connections_[key];
+    entry.state = connection_pending;
+    entry.closing = false;
+    entry.handshake_due = true;
+    send_waiting(key, entry);
+    return true;
 }
 
 void sdk_p2p::accept_request(const connection_key& key, connection& entry) {
@@ -479,6 +497,17 @@ void sdk_p2p::report_closed(const connection_key& key, const connection& entry,
     }
 }
 
+std::map<sdk_p2p::connection_key, sdk_p2p::connection>::iterator sdk_p2p::end_connection(
+    std::map<connection_key, connection>::iterator it) {
+    connection& entry = it->second;
+    entry = connection();
+    entry.state = connection_closed;
+    entry.closing = true;
+    entry.close_due = true;
+    send_waiting(it->first, entry);
+    return entry.close_due ? ++it : connections_.erase(it);
+}
+
 void sdk_p2p::lose_peer(const std::string& peer) {
     std::map<connection_key, connection>::iterator it = connections_.begin();
     while (it != connections_.end()) {
@@ -506,14 +535,20 @@ void sdk_p2p::lose_peer(const std::string& peer) {
 
 void sdk_p2p::ask_again(const std::string& peer) {
     std::map<connection_key, connection>::iterator it = connections_.begin();
-    for (; it != connections_.end(); ++it) {
-        if (it->first.peer != peer || it->second.state != connection_pending) {
+    while (it != connections_.end()) {
+        connection& entry = it->second;
+        if (it->first.peer == peer && entry.state == connection_closed) {
+            connections_.erase(it++); // the peer may have asked anew, and a late close would end that
             continue;
         }
-        it->second.waited = std::chrono::milliseconds(0);
-        it->second.closing = it->second.interrupted;
-        it->second.handshake_due = true;
-        send_waiting(it->first, it->second);
+        if (it->first.peer == peer && entry.state == connection_pending) {
+            entry.close_due = false;
+            entry.waited = std::chrono::milliseconds(0);
+            entry.closing = entry.interrupted;
+            entry.handshake_due = true;
+            send_waiting(it->first, entry);
+        }
+        ++it;
     }
 }
 
@@ -532,12 +567,14 @@ void sdk_p2p::expire_connections() {
             ++it;
             continue;
         }
+        if (entry.state == connection_closed) {
+            connections_.erase(it++);
+            continue;
+        }
         const connection_key key = it->first;
         const bool was_open = entry.interrupted;
-        connections_.erase(it++);
         // A peer that is back but never answered must not keep our request.
-        send_p2p(message_type::p2p_connection_close, key.peer, key.socket, 0, std::vector<u8>(),
-                 true);
+        it = end_connection(it);
         flush_packets(key.peer, key.socket);
         queue_event(pending_event::closed, key.peer, key.socket,
                     was_open ? EOS_EConnectionClosedReason::EOS_CCR_ConnectionClosed
@@ -546,6 +583,13 @@ void sdk_p2p::expire_connections() {
 }
 
 bool sdk_p2p::send_waiting(const connection_key& key, connection& entry) {
+    if (entry.close_due) {
+        entry.close_due = !send_p2p(message_type::p2p_connection_close, key.peer, key.socket, 0,
+                                    std::vector<u8>(), true);
+    }
+    if (entry.close_due || entry.state == connection_closed) {
+        return false;
+    }
     const bool open = entry.state == connection_open;
     if (entry.handshake_due) {
         entry.handshake_due = !send_p2p(
@@ -679,13 +723,8 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
     }
 
     // Nobody has asked us, so this is us opening the connection. We wait for the peer to agree.
-    if (it == connections_.end()) {
-        if (!can_create_connection(key.peer)) {
-            return EOS_EResult::EOS_LimitExceeded;
-        }
-        connection entry;
-        entry.state = connection_pending;
-        it = connections_.insert(std::make_pair(key, entry)).first;
+    if (it == connections_.end() || it->second.state == connection_closed) {
+        return begin_connection(key) ? EOS_EResult::EOS_Success : EOS_EResult::EOS_LimitExceeded;
     }
     it->second.handshake_due = true;
     send_waiting(key, it->second);
@@ -712,12 +751,11 @@ EOS_EResult sdk_p2p::close_connection(const EOS_P2P_CloseConnectionOptions* opti
 
     std::map<connection_key, connection>::iterator it = connections_.begin();
     while (it != connections_.end()) {
-        if (it->first.peer == peer && (socket.empty() || it->first.socket == socket)) {
-            send_p2p(message_type::p2p_connection_close, peer, it->first.socket, 0,
-                     std::vector<u8>(), true);
+        if (it->first.peer == peer && (socket.empty() || it->first.socket == socket) &&
+            it->second.state != connection_closed) {
             report_closed(it->first, it->second,
                           EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
-            connections_.erase(it++);
+            it = end_connection(it);
         } else {
             ++it;
         }
@@ -740,12 +778,11 @@ EOS_EResult sdk_p2p::close_connections(const EOS_P2P_CloseConnectionsOptions* op
     const std::string socket = socket_name_of(options->SocketId);
     std::map<connection_key, connection>::iterator it = connections_.begin();
     while (it != connections_.end()) {
-        if (it->first.socket == socket) {
+        if (it->first.socket == socket && it->second.state != connection_closed) {
             const std::string peer = it->first.peer;
-            send_p2p(message_type::p2p_connection_close, peer, socket, 0, std::vector<u8>(), true);
             report_closed(it->first, it->second,
                           EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser);
-            connections_.erase(it++);
+            it = end_connection(it);
             flush_packets(peer, socket);
         } else {
             ++it;
@@ -1129,8 +1166,13 @@ void sdk_p2p::fire_queue_full_notifications(const std::vector<EOS_NotificationId
 
 bool sdk_p2p::cb_run_frame() {
     std::map<connection_key, connection>::iterator it = connections_.begin();
-    for (; it != connections_.end(); ++it) {
+    while (it != connections_.end()) {
         send_waiting(it->first, it->second);
+        if (it->second.state == connection_closed && !it->second.close_due) {
+            connections_.erase(it++);
+        } else {
+            ++it;
+        }
     }
 
     notification_batch batch;
@@ -1241,6 +1283,17 @@ bool sdk_p2p::on_network_message(const net_envelope& message) {
     key.peer = message.source_id;
     key.socket = payload.socket_name;
     std::map<connection_key, connection>::iterator it = connections_.find(key);
+
+    // Until the peer has our close, all it says is about the closed connection, its own close too.
+    if (it != connections_.end() && it->second.close_due) {
+        if (message.type_tag == static_cast<u16>(message_type::p2p_connection_close)) {
+            it->second.close_due = false;
+            if (it->second.state == connection_closed) {
+                connections_.erase(it);
+            }
+        }
+        return true;
+    }
 
     if (message.type_tag == static_cast<u16>(message_type::p2p_data)) {
         // The wire channel is wider than the API's uint8_t, so an out-of-range channel is
