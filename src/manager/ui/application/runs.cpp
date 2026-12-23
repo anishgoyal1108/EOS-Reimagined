@@ -12,6 +12,8 @@
 #include <FL/Fl_Text_Display.H>
 #include <FL/fl_ask.H>
 
+#include "manager/launch_service.h"
+#include "manager/manager_paths.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
 
@@ -193,14 +195,8 @@ void manager_window::apply_run_worker_result() {
             prelaunch_runs_.insert(indexed[i].run_id);
         dispatch_steam_launch();
     } else if (completed == run_worker_job::launch_watch) {
-        std::string observed;
-        for (std::size_t i = 0; i < indexed.size(); i++) {
-            if (prelaunch_runs_.count(indexed[i].run_id) == 0 &&
-                indexed[i].sdk_initialized) {
-                observed = indexed[i].run_id;
-                break;
-            }
-        }
+        const run_summary* found = first_new_run(indexed, prelaunch_runs_);
+        const std::string observed = found == 0 ? std::string() : found->run_id;
         if (!observed.empty()) {
             active_runs_.insert(observed);
             pending_observed_run_id_ = observed;

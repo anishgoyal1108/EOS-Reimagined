@@ -23,8 +23,6 @@ const Fl_Color orange = fl_rgb_color(211, 103, 54);
 const Fl_Color moss = fl_rgb_color(66, 111, 86);
 const Fl_Color danger = fl_rgb_color(154, 55, 48);
 
-std::string join_path(const std::string& left, const std::string& right);
-std::string parent_path(const std::string& path);
 const char* kind_name(eos_binary_kind kind);
 const char* install_code_name(install_result_code code);
 bool configuration_dialog(manager_configuration& configuration, bool malformed,

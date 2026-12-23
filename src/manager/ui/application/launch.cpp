@@ -3,8 +3,9 @@
 #include <FL/Fl.H>
 
 #include "manager/json.h"
+#include "manager/launch_service.h"
+#include "manager/manager_paths.h"
 #include "manager/sha256.h"
-#include "manager/steam_launch.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
 
@@ -16,16 +17,7 @@ bool manager_window::begin_launch_watch(const managed_instance& instance) {
     if (run_job_running()) return false;
     if (session_.is_running()) session_.set_local_state(launch_state::launching);
     if (run_worker_.joinable()) run_worker_.join();
-    manager_configuration configuration;
-    std::string bytes;
-    std::string error;
-    bool malformed = false;
-    watched_trace_root_ = join_path(instance.data_dir, "traces");
-    if (load_instance_configuration(instance, configuration, bytes, malformed, error) &&
-        !malformed && !configuration.trace_dir.empty()) {
-        watched_trace_root_ = manager_absolute_path(configuration.trace_dir) ?
-            configuration.trace_dir : join_path(instance.data_dir, configuration.trace_dir);
-    }
+    watched_trace_root_ = instance_trace_root(instance, run_files_);
     const std::string trace_root = watched_trace_root_;
     {
         std::lock_guard<std::mutex> lock(run_worker_mutex_);
@@ -176,20 +168,9 @@ void manager_window::dispatch_steam_launch() {
         return;
     }
 
-    steam_launch_request launch;
+    prepared_steam_launch launch;
     std::string error;
-#ifdef _WIN32
-    steam_launch_adapter adapter = game->state.steam_root.empty() ?
-        steam_launch_adapter::windows_uri : steam_launch_adapter::windows_client;
-    const std::string executable = game->state.steam_root.empty() ? std::string() :
-        join_path(game->state.steam_root, "steam.exe");
-#else
-    steam_launch_adapter adapter = game->state.install_kind == steam_install_kind::flatpak_linux ?
-        steam_launch_adapter::flatpak_linux : steam_launch_adapter::linux_client;
-    const std::string executable = adapter == steam_launch_adapter::linux_client ?
-        join_path(game->state.steam_root, "steam.sh") : std::string();
-#endif
-    if (!build_steam_launch_request(adapter, executable, game->state.steam_app_id, launch, error)) {
+    if (!prepare_steam_launch(game->state, launch, error)) {
         launch_submission_.reset();
         set_status("LAUNCH REFUSED · " + error, true);
         return;
@@ -198,18 +179,7 @@ void manager_window::dispatch_steam_launch() {
         set_status("DUPLICATE LAUNCH CALLBACK REFUSED · Steam was not submitted again", true);
         return;
     }
-    platform::manager_action_result launched = platform::manager_launch_steam(launch);
-#ifndef _WIN32
-    if (!launched.ok && adapter == steam_launch_adapter::linux_client &&
-        build_steam_launch_request(steam_launch_adapter::desktop_uri, std::string(),
-                                   game->state.steam_app_id, launch, error))
-        launched = platform::manager_launch_steam(launch);
-#else
-    if (!launched.ok && adapter == steam_launch_adapter::windows_client &&
-        build_steam_launch_request(steam_launch_adapter::windows_uri, std::string(),
-                                   game->state.steam_app_id, launch, error))
-        launched = platform::manager_launch_steam(launch);
-#endif
+    const platform::manager_action_result launched = submit_steam_launch(launch);
     if (!launched.ok) {
         Fl::remove_timeout(launch_watch_cb, this);
         launch_watch_ticks_ = 0; watched_trace_root_.clear();

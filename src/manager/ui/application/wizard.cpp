@@ -15,6 +15,7 @@
 #include <FL/Fl_Wizard.H>
 
 #include "manager/instance_service.h"
+#include "manager/manager_paths.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
 

@@ -6,30 +6,17 @@
 #include <FL/Fl_Text_Buffer.H>
 #include <FL/Fl_Text_Display.H>
 
+#include "manager/launch_service.h"
 #include "manager/manager_info.h"
+#include "manager/manager_paths.h"
 #include "manager/operation_log.h"
 #include "manager/state_store.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
-#include "platform/proton_paths.h"
 
 namespace eosr {
 namespace manager {
 namespace ui {
-
-std::string join_path(const std::string& left, const std::string& right) {
-    if (left.empty()) return right;
-    const bool windows = left.find('\\') != std::string::npos && left.find('/') == std::string::npos;
-    const char separator = windows ? '\\' : '/';
-    const char last = left[left.size() - 1];
-    return last == '/' || last == '\\' ? left + right : left + separator + right;
-}
-
-std::string parent_path(const std::string& path) {
-    const std::string::size_type at = path.find_last_of("/\\");
-    if (at == std::string::npos) return std::string();
-    return at == 0 ? path.substr(0, 1) : path.substr(0, at);
-}
 
 const char* install_code_name(install_result_code code) {
     switch (code) {
@@ -291,21 +278,7 @@ std::string manager_window::game_root(const game_state& game) const {
 
 std::string manager_window::instance_root_for_game(const game_state& game,
                                                    std::string& error) const {
-    error.clear();
-#ifdef _WIN32
-    return join_path(game_root(game), "instances");
-#else
-    if (game.install_kind != steam_install_kind::flatpak_linux)
-        return join_path(game_root(game), "instances");
-    platform::flatpak_steam_path_roots roots;
-    platform::proton_path_error path_error = platform::proton_path_error::none;
-    if (!platform::flatpak_steam_manager_roots(game.steam_root, roots, path_error)) {
-        error = "Flatpak Steam root cannot be proven for isolated runtime storage";
-        return std::string();
-    }
-    return join_path(join_path(join_path(roots.manager_host_root, "games"), game.id),
-                     "instances");
-#endif
+    return instances_root(root_, game, error);
 }
 
 std::string manager_window::target_record_path(const game_state& game,

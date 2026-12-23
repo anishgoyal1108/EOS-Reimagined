@@ -405,6 +405,7 @@ if(BUILD_MANAGER AND UNIX AND NOT APPLE)
         manager/test_proton_paths.cpp
         manager/test_manager_discovery_filesystem.cpp
         manager/test_manager_transactions_platform.cpp
+        manager/test_launch_service.cpp
         ${CMAKE_SOURCE_DIR}/src/platform/paths_linux.cpp
         ${CMAKE_SOURCE_DIR}/src/platform/proton_paths_linux.cpp
         ${CMAKE_SOURCE_DIR}/src/platform/manager_discovery_linux.cpp
@@ -426,6 +427,7 @@ if(BUILD_MANAGER AND WIN32)
     add_executable(manager_win_platform_tests
         unit/main.cpp
         manager/test_manager_transactions_win32.cpp
+        manager/test_launch_service.cpp
     )
     target_include_directories(manager_win_platform_tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src

@@ -333,6 +333,7 @@ if(BUILD_MANAGER)
 
     add_library(eosr_manager_core STATIC
         src/manager/manager_info.cpp
+        src/manager/manager_paths.cpp
         src/manager/steam_launch.cpp
         src/manager/vdf.cpp
         src/manager/steam_discovery.cpp
@@ -365,7 +366,8 @@ if(BUILD_MANAGER)
     target_link_libraries(eosr_manager_core PUBLIC eosr_mesh)
     eosr_apply_warnings(eosr_manager_core)
 
-    add_library(eosr_manager_platform STATIC)
+    add_library(eosr_manager_platform STATIC
+        src/manager/launch_service.cpp)
     if(WIN32)
         target_sources(eosr_manager_platform PRIVATE
             src/platform/proton_paths_win32.cpp
@@ -383,6 +385,7 @@ if(BUILD_MANAGER)
             src/platform/manager_application_linux.cpp)
     endif()
     target_include_directories(eosr_manager_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(eosr_manager_platform PUBLIC eosr_manager_core)
     eosr_apply_warnings(eosr_manager_platform)
 
     if(WIN32)

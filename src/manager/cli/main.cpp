@@ -11,19 +11,19 @@
 #include "manager/install_transaction.h"
 #include "manager/instance_service.h"
 #include "manager/json.h"
+#include "manager/launch_service.h"
 #include "manager/manager_info.h"
+#include "manager/manager_paths.h"
 #include "manager/manager_state.h"
 #include "manager/run_service.h"
 #include "manager/sha256.h"
 #include "manager/state_store.h"
 #include "manager/steam_discovery.h"
-#include "manager/steam_launch.h"
 #include "manager/target_inspection.h"
 #include "platform/manager_application.h"
 #include "platform/manager_discovery.h"
 #include "platform/manager_runs.h"
 #include "platform/manager_transactions.h"
-#include "platform/proton_paths.h"
 
 namespace {
 
@@ -274,20 +274,6 @@ int runs(const std::string& root) {
 
 // --- install-and-launch: headless mirror of the GUI install_or_update + launch flow ------------
 
-std::string join_path(const std::string& left, const std::string& right) {
-    if (left.empty()) return right;
-    const bool windows = left.find('\\') != std::string::npos && left.find('/') == std::string::npos;
-    const char separator = windows ? '\\' : '/';
-    const char last = left[left.size() - 1];
-    return last == '/' || last == '\\' ? left + right : left + separator + right;
-}
-
-std::string parent_path(const std::string& path) {
-    const std::string::size_type at = path.find_last_of("/\\");
-    if (at == std::string::npos) return std::string();
-    return at == 0 ? path.substr(0, 1) : path.substr(0, at);
-}
-
 std::string base_name(const std::string& path) {
     const std::string::size_type at = path.find_last_of("/\\");
     return at == std::string::npos ? path : path.substr(at + 1);
@@ -344,6 +330,20 @@ const char* provision_code_name(instance_provision_code code) {
         case instance_provision_code::cleanup_incomplete: return "cleanup_incomplete";
     }
     return "unknown";
+}
+
+const char* runtime_path_error(runtime_path_code code) {
+    switch (code) {
+        case runtime_path_code::mapped: return "";
+        case runtime_path_code::flatpak_unmapped:
+            return "Flatpak Steam cannot map this host instance directory into its sandbox";
+        case runtime_path_code::steam_app_missing:
+            return "Windows target on Linux needs a discovered Steam app and Proton prefix";
+        case runtime_path_code::mapping_changed:
+        case runtime_path_code::no_mapping:
+            return "no Proton and runtime-namespace mapping safely round-trips to this instance";
+    }
+    return "";
 }
 
 managed_target* find_target_by_path(game_state& state, const std::string& path) {
@@ -544,29 +544,16 @@ int install_and_launch(int argc, char** argv) {
         const bool reused = instance != 0;
         if (instance == 0) {
             std::string storage_error;
-            std::string instances_root;
-#ifdef _WIN32
-            instances_root = join_path(game_root, "instances");
-#else
-            if (state.install_kind != steam_install_kind::flatpak_linux) {
-                instances_root = join_path(game_root, "instances");
-            } else {
-                platform::flatpak_steam_path_roots roots;
-                platform::proton_path_error path_error = platform::proton_path_error::none;
-                if (!platform::flatpak_steam_manager_roots(state.steam_root, roots, path_error))
-                    return fail_phase("instance",
-                        "Flatpak Steam root cannot be proven for isolated runtime storage");
-                instances_root = join_path(
-                    join_path(join_path(roots.manager_host_root, "games"), state.id), "instances");
-            }
-#endif
-            if (instances_root.empty())
+            std::string root_error;
+            const std::string instance_storage = instances_root(root, state, root_error);
+            if (!root_error.empty()) return fail_phase("instance", root_error);
+            if (instance_storage.empty())
                 return fail_phase("instance", "instance root path is unavailable");
             const std::string storage_manager_root =
-                parent_path(parent_path(parent_path(instances_root)));
+                parent_path(parent_path(parent_path(instance_storage)));
             if (storage_manager_root.empty() ||
                 !platform::manager_ensure_private_directory(storage_manager_root, storage_error) ||
-                !platform::manager_ensure_private_directory(instances_root, storage_error))
+                !platform::manager_ensure_private_directory(instance_storage, storage_error))
                 return fail_phase("instance", "instance root is unavailable: " + storage_error);
 
             std::string id_error;
@@ -576,7 +563,7 @@ int install_and_launch(int argc, char** argv) {
                 return fail_phase("instance", "instance id unavailable: " + id_error);
             request.model.slug = safe_slug(display_name);
             request.model.display_name = display_name;
-            request.model.instances_root = instances_root;
+            request.model.instances_root = instance_storage;
             manager_configuration config =
                 new_instance_configuration(display_name, request.model.slug, true);
             config.trace_level = trace_level;
@@ -602,56 +589,12 @@ int install_and_launch(int argc, char** argv) {
     }
     state.active_instance_id = instance->id;
 
-    // 6. Runtime path: mirror the GUI's configure_runtime_path. On native Windows the target sees the
-    // host data dir directly; a non-Windows target on Linux likewise (Flatpak needs only the sandbox
-    // namespace hop); a Windows DLL under Proton is translated into the prefix's dosdevices namespace.
+    // 6. Runtime path: the data directory as the game will see it.
     {
-#ifdef _WIN32
-        instance->target_data_dir = instance->data_dir;
-        instance->proton_prefix.clear();
-        instance->proton_mapping_name.clear();
-        instance->proton_mapped_host_root.clear();
-#else
-        if (state.install_kind == steam_install_kind::flatpak_linux &&
-            target->kind != eos_binary_kind::windows_x86_64) {
-            platform::proton_path_error path_error = platform::proton_path_error::none;
-            std::string runtime_path;
-            if (!platform::flatpak_steam_runtime_path(state.steam_root, instance->data_dir,
-                                                      runtime_path, path_error))
-                return fail_phase("runtime_path",
-                    "Flatpak Steam cannot map this host instance directory into its sandbox");
-            instance->target_data_dir = runtime_path;
-            instance->proton_prefix.clear();
-            instance->proton_mapping_name.clear();
-            instance->proton_mapped_host_root.clear();
-        } else if (target->kind != eos_binary_kind::windows_x86_64) {
-            instance->target_data_dir = instance->data_dir;
-            instance->proton_prefix.clear();
-            instance->proton_mapping_name.clear();
-            instance->proton_mapped_host_root.clear();
-        } else {
-            if (state.library_root.empty() || state.steam_app_id.empty())
-                return fail_phase("runtime_path",
-                    "Windows target on Linux needs a discovered Steam app and Proton prefix");
-            const std::string prefix =
-                join_path(join_path(join_path(state.library_root, "steamapps"), "compatdata"),
-                          join_path(state.steam_app_id, "pfx"));
-            platform::proton_path_translation translated;
-            platform::proton_path_error mapping_error = platform::proton_path_error::none;
-            const bool translated_ok = state.install_kind == steam_install_kind::flatpak_linux ?
-                platform::translate_flatpak_host_path_for_proton(
-                    state.steam_root, prefix, instance->data_dir, translated, mapping_error) :
-                platform::translate_host_path_for_proton(
-                    prefix, instance->data_dir, translated, mapping_error);
-            if (!translated_ok)
-                return fail_phase("runtime_path",
-                    "no Proton and runtime-namespace mapping safely round-trips to this instance");
-            instance->target_data_dir = translated.windows_path;
-            instance->proton_prefix = translated.prefix_path;
-            instance->proton_mapping_name = translated.mapping_name;
-            instance->proton_mapped_host_root = translated.mapped_host_root;
-        }
-#endif
+        const runtime_path_code mapped =
+            map_runtime_path(state, *target, stored_mapping_policy::translate_again, *instance);
+        if (mapped != runtime_path_code::mapped)
+            return fail_phase("runtime_path", runtime_path_error(mapped));
         std::string random_error;
         const std::string transaction = platform::manager_random_id(random_error);
         if (transaction.empty())
@@ -676,54 +619,24 @@ int install_and_launch(int argc, char** argv) {
 
     // 7. Install: inspect the live target and dispatch install/update/recover.
     {
-        installation_probe probe;
-        probe.target_path = target->path;
-        probe.record_path = join_path(join_path(game_root, "targets"), target->id + ".json");
-        probe.journal_path = target->path + ".eosr-journal.json";
-        probe.selected_artifact = artifact;
-        probe.known_reimagined_sha256.push_back(artifact.sha256);
-        probe.ambiguous = false;
-        const installation_health health = inspect_installation(probe, transaction_files);
-
-        install_result result;
-        std::string action;
-        if (health.state == installation_state::original) {
-            action = "install";
-            std::string random_error;
-            install_request install;
-            install.transaction_id = platform::manager_random_id(random_error);
-            install.release_id = "cli-local";
-            install.target_path = target->path;
-            install.artifact = artifact;
-            install.backup_path = target->path + ".eosr-original";
-            install.journal_path = probe.journal_path;
-            install.descriptor_path =
-                join_path(parent_path(target->path), "eosr-bootstrap.json");
-            install.record_path = probe.record_path;
-            install.data_dir = instance->target_data_dir;
-            if (install.transaction_id.empty())
-                return fail_phase("install", "transaction id unavailable: " + random_error);
-            result = install_release(install, transaction_files);
-        } else if (health.state == installation_state::installed_current ||
-                   health.state == installation_state::installed_other_build) {
-            action = "update";
-            std::string random_error;
-            update_request update;
-            update.transaction_id = platform::manager_random_id(random_error);
-            update.release_id = "cli-local";
-            update.record_path = probe.record_path;
-            update.artifact = artifact;
-            update.data_dir = instance->target_data_dir;
-            if (update.transaction_id.empty())
-                return fail_phase("install", "transaction id unavailable: " + random_error);
-            result = update_installation(update, transaction_files);
-        } else if (health.state == installation_state::recovery_required) {
-            action = "recover";
-            result = recover_installation(probe.journal_path, transaction_files);
-        } else {
+        const install_plan plan = plan_installation(
+            *target, *instance, join_path(join_path(game_root, "targets"), target->id + ".json"),
+            artifact, "cli-local");
+        const installation_health health = inspect_installation(plan.probe, transaction_files);
+        const install_action next = install_action_for(health.state);
+        if (next == install_action::none)
             return fail_phase("install", std::string("no safe transition from installation state ") +
                                              state_name(health.state));
+        const std::string action = install_action_name(next);
+        std::string transaction;
+        if (next != install_action::recover) {
+            std::string random_error;
+            transaction = platform::manager_random_id(random_error);
+            if (transaction.empty())
+                return fail_phase("install", "transaction id unavailable: " + random_error);
         }
+        const install_result result =
+            run_installation(next, plan, transaction, transaction_files);
         if (result.code != install_result_code::installed)
             return fail_phase("install", std::string(action) + " failed: " +
                                              install_code(result.code) +
@@ -748,20 +661,7 @@ int install_and_launch(int argc, char** argv) {
     }
 
     // 8. Launch: snapshot existing runs, submit Steam, and watch for a fresh runtime.json.
-    std::string trace_root = join_path(instance->data_dir, "traces");
-    {
-        manager_configuration configuration;
-        std::string bytes;
-        std::string parse_error;
-        const run_io_result read =
-            run_files.read_file(join_path(instance->data_dir, "eosr.json"), 1024 * 1024, bytes);
-        if (read == run_io_result::ok &&
-            parse_manager_configuration(bytes, configuration, parse_error) &&
-            !configuration.trace_dir.empty()) {
-            trace_root = manager_absolute_path(configuration.trace_dir) ?
-                configuration.trace_dir : join_path(instance->data_dir, configuration.trace_dir);
-        }
-    }
+    const std::string trace_root = instance_trace_root(*instance, run_files);
 
     std::set<std::string> prelaunch;
     {
@@ -773,39 +673,14 @@ int install_and_launch(int argc, char** argv) {
     }
 
     {
-        steam_launch_request launch;
+        prepared_steam_launch launch;
         std::string error;
-        // Mirror the GUI's dispatch_steam_launch: native Windows uses steam.exe (or the registered
-        // steam:// URI handler as a fallback); Linux uses steam.sh / the Flatpak adapter (with an
-        // xdg-open URI fallback).
-#ifdef _WIN32
-        const steam_launch_adapter adapter = state.steam_root.empty() ?
-            steam_launch_adapter::windows_uri : steam_launch_adapter::windows_client;
-        const std::string executable = state.steam_root.empty() ? std::string() :
-            join_path(state.steam_root, "steam.exe");
-#else
-        const steam_launch_adapter adapter =
-            state.install_kind == steam_install_kind::flatpak_linux ?
-                steam_launch_adapter::flatpak_linux : steam_launch_adapter::linux_client;
-        const std::string executable = adapter == steam_launch_adapter::linux_client ?
-            join_path(state.steam_root, "steam.sh") : std::string();
-#endif
-        if (!build_steam_launch_request(adapter, executable, state.steam_app_id, launch, error))
+        if (!prepare_steam_launch(state, launch, error))
             return fail_phase("launch", "launch request could not be built: " + error);
-        platform::manager_action_result launched = platform::manager_launch_steam(launch);
-#ifdef _WIN32
-        if (!launched.ok && adapter == steam_launch_adapter::windows_client &&
-            build_steam_launch_request(steam_launch_adapter::windows_uri, std::string(),
-                                       state.steam_app_id, launch, error))
-            launched = platform::manager_launch_steam(launch);
-#else
-        if (!launched.ok && adapter == steam_launch_adapter::linux_client &&
-            build_steam_launch_request(steam_launch_adapter::desktop_uri, std::string(),
-                                       state.steam_app_id, launch, error))
-            launched = platform::manager_launch_steam(launch);
-#endif
+        const platform::manager_action_result launched = submit_steam_launch(launch);
         if (!launched.ok)
             return fail_phase("launch", "Steam launch failed: " + launched.detail);
+        const steam_launch_adapter adapter = launch.adapter;
         const char* adapter_name =
             adapter == steam_launch_adapter::flatpak_linux ? "flatpak_linux" :
             adapter == steam_launch_adapter::linux_client ? "linux_client" :
@@ -824,25 +699,24 @@ int install_and_launch(int argc, char** argv) {
         std::this_thread::sleep_for(std::chrono::seconds(1));
         run_summary_cache cache;
         const run_index_result indexed = index_diagnostic_runs(trace_root, run_files, cache);
-        for (std::size_t i = 0; i < indexed.runs.size(); i++) {
-            const run_summary& run = indexed.runs[i];
-            if (prelaunch.count(run.run_id) != 0 || !run.sdk_initialized) continue;
-            json_value out = phase_object("run_watch");
-            out.members["ok"] = json_bool(true);
-            out.members["ticks"] = json_int(static_cast<i64>(tick));
-            emit_line(out);
-            json_value summary = phase_object("summary");
-            summary.members["ok"] = json_bool(true);
-            summary.members["launched"] = json_bool(true);
-            summary.members["game_id"] = json_string(state.id);
-            summary.members["target_data_dir"] = json_string(instance->target_data_dir);
-            summary.members["run_id"] = json_string(run.run_id);
-            summary.members["run_directory"] = json_string(run.directory);
-            summary.members["discovery_port"] = json_int(static_cast<i64>(run.discovery_port));
-            summary.members["sdk_initialized"] = json_bool(run.sdk_initialized);
-            emit_line(summary);
-            return 0;
-        }
+        const run_summary* found = first_new_run(indexed.runs, prelaunch);
+        if (found == 0) continue;
+        const run_summary& run = *found;
+        json_value out = phase_object("run_watch");
+        out.members["ok"] = json_bool(true);
+        out.members["ticks"] = json_int(static_cast<i64>(tick));
+        emit_line(out);
+        json_value summary = phase_object("summary");
+        summary.members["ok"] = json_bool(true);
+        summary.members["launched"] = json_bool(true);
+        summary.members["game_id"] = json_string(state.id);
+        summary.members["target_data_dir"] = json_string(instance->target_data_dir);
+        summary.members["run_id"] = json_string(run.run_id);
+        summary.members["run_directory"] = json_string(run.directory);
+        summary.members["discovery_port"] = json_int(static_cast<i64>(run.discovery_port));
+        summary.members["sdk_initialized"] = json_bool(run.sdk_initialized);
+        emit_line(summary);
+        return 0;
     }
     return fail_phase("run_watch", "no new runtime.json within 45s — inspect diagnostic runs under " +
                                        trace_root);

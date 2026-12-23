@@ -11,6 +11,8 @@
 #include <FL/Fl_Text_Display.H>
 #include <FL/fl_ask.H>
 
+#include "manager/launch_service.h"
+#include "manager/manager_paths.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
 
@@ -171,35 +173,15 @@ bool manager_window::install_or_update(bool launch_after) {
     }
     if (!save_game(*game)) return false;
 
-    installation_probe probe;
-    probe.target_path = target->path;
-    probe.record_path = target_record_path(game->state, *target);
-    probe.journal_path = target->path + ".eosr-journal.json";
-    probe.selected_artifact = artifact;
-    probe.known_reimagined_sha256.push_back(artifact.sha256);
-    probe.ambiguous = false;
+    const install_plan plan =
+        plan_installation(*target, *instance, target_record_path(game->state, *target), artifact,
+                          catalog_.release_id);
     std::string random_error;
     const std::string transaction = platform::manager_random_id(random_error);
     if (transaction.empty()) {
         set_status("ERROR · transaction id unavailable: " + random_error, true);
         return false;
     }
-    install_request install;
-    install.transaction_id = transaction;
-    install.release_id = catalog_.release_id;
-    install.target_path = target->path;
-    install.artifact = artifact;
-    install.backup_path = target->path + ".eosr-original";
-    install.journal_path = probe.journal_path;
-    install.descriptor_path = join_path(parent_path(target->path), "eosr-bootstrap.json");
-    install.record_path = probe.record_path;
-    install.data_dir = instance->target_data_dir;
-    update_request update;
-    update.transaction_id = transaction;
-    update.release_id = catalog_.release_id;
-    update.record_path = probe.record_path;
-    update.artifact = artifact;
-    update.data_dir = instance->target_data_dir;
 
     if (worker_.joinable()) worker_.join();
     {
@@ -215,22 +197,15 @@ bool manager_window::install_or_update(bool launch_after) {
     installation_health_cache_.erase(target->id);
     install_button_->deactivate(); restore_button_->deactivate(); launch_button_->deactivate();
     set_status("TRANSACTION RUNNING · inspection, hashes, journal, and replacement are bounded");
-    worker_ = std::thread([this, probe, install, update]() {
-        const installation_health health = inspect_installation(probe, transaction_files_);
+    worker_ = std::thread([this, plan, transaction]() {
+        const installation_health health = inspect_installation(plan.probe, transaction_files_);
+        const install_action next = install_action_for(health.state);
         install_result result;
-        std::string action;
-        if (health.state == installation_state::recovery_required) {
-            action = "recover";
-            result = recover_installation(probe.journal_path, transaction_files_);
-        } else if (health.state == installation_state::original) {
-            action = "install";
-            result = install_release(install, transaction_files_);
-        } else if (health.state == installation_state::installed_current ||
-                   health.state == installation_state::installed_other_build) {
-            action = "update";
-            result = update_installation(update, transaction_files_);
+        std::string action = "install";
+        if (next != install_action::none) {
+            action = install_action_name(next);
+            result = run_installation(next, plan, transaction, transaction_files_);
         } else {
-            action = "install";
             result.code = install_result_code::externally_changed;
             result.detail = health.detail.empty() ?
                 "installation state has no safe automatic transition" : health.detail;

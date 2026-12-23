@@ -10,6 +10,7 @@
 #include <FL/Fl_Text_Display.H>
 
 #include "manager/manager_info.h"
+#include "manager/manager_paths.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
 

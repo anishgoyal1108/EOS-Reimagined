@@ -12,10 +12,11 @@
 #include <FL/fl_ask.H>
 
 #include "manager/instance_service.h"
+#include "manager/launch_service.h"
+#include "manager/manager_paths.h"
 #include "manager/sha256.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
-#include "platform/proton_paths.h"
 
 namespace eosr {
 namespace manager {
@@ -56,6 +57,23 @@ const char* config_code_name(configuration_save_code code) {
         case configuration_save_code::replace_failed: return "replace_failed";
     }
     return "unknown";
+}
+
+const char* runtime_path_error(runtime_path_code code) {
+    switch (code) {
+        case runtime_path_code::mapped: return "";
+        case runtime_path_code::flatpak_unmapped:
+            return "Flatpak Steam cannot map this host instance directory into its sandbox";
+        case runtime_path_code::steam_app_missing:
+            return "Windows targets on Linux need a discovered Steam app and verified Proton prefix";
+        case runtime_path_code::mapping_changed:
+            return "Proton drive mapping changed; instance selection is disabled until the "
+                   "prefix and runtime namespace mapping are inspected again";
+        case runtime_path_code::no_mapping:
+            return "No Proton and runtime-namespace mapping safely round-trips to this managed "
+                   "instance directory";
+    }
+    return "";
 }
 
 const char* identity_code_name(identity_export_code code) {
@@ -135,83 +153,10 @@ void manager_window::refresh_instances() {
 
 bool manager_window::configure_runtime_path(game_state& game, managed_target& target,
                                             managed_instance& instance, std::string& error) {
-    error.clear();
-#ifdef _WIN32
-    (void)game;
-    (void)target;
-    instance.target_data_dir = instance.data_dir;
-    instance.proton_prefix.clear();
-    instance.proton_mapping_name.clear();
-    instance.proton_mapped_host_root.clear();
-    return true;
-#else
-    if (game.install_kind == steam_install_kind::flatpak_linux &&
-        target.kind != eos_binary_kind::windows_x86_64) {
-        platform::proton_path_error path_error = platform::proton_path_error::none;
-        std::string runtime_path;
-        if (!platform::flatpak_steam_runtime_path(game.steam_root, instance.data_dir,
-                                                  runtime_path, path_error)) {
-            error = "Flatpak Steam cannot map this host instance directory into its sandbox";
-            return false;
-        }
-        instance.target_data_dir = runtime_path;
-        instance.proton_prefix.clear();
-        instance.proton_mapping_name.clear();
-        instance.proton_mapped_host_root.clear();
-        return true;
-    }
-    if (target.kind != eos_binary_kind::windows_x86_64) {
-        instance.target_data_dir = instance.data_dir;
-        instance.proton_prefix.clear();
-        instance.proton_mapping_name.clear();
-        instance.proton_mapped_host_root.clear();
-        return true;
-    }
-    if (game.steam_app_id.empty() || game.library_root.empty()) {
-        error = "Windows targets on Linux need a discovered Steam app and verified Proton prefix";
-        return false;
-    }
-    const std::string prefix = join_path(join_path(join_path(game.library_root, "steamapps"),
-                                                   "compatdata"),
-                                         join_path(game.steam_app_id, "pfx"));
-    if (!instance.proton_prefix.empty()) {
-        platform::proton_path_translation stored;
-        stored.prefix_path = instance.proton_prefix;
-        stored.host_path = instance.data_dir;
-        stored.windows_path = instance.target_data_dir;
-        stored.mapped_host_root = instance.proton_mapped_host_root;
-        stored.mapping_name = instance.proton_mapping_name;
-        stored.drive = stored.windows_path.empty() ? 0 : stored.windows_path[0];
-        platform::proton_path_error mapping_error = platform::proton_path_error::none;
-        const bool valid = game.install_kind == steam_install_kind::flatpak_linux ?
-            platform::validate_flatpak_proton_path_translation(
-                game.steam_root, prefix, stored, mapping_error) :
-            platform::validate_proton_path_translation(prefix, stored, mapping_error);
-        if (prefix != instance.proton_prefix || !valid) {
-            error = "Proton drive mapping changed; instance selection is disabled until the "
-                    "prefix and runtime namespace mapping are inspected again";
-            return false;
-        }
-        return true;
-    }
-    platform::proton_path_translation translated;
-    platform::proton_path_error mapping_error = platform::proton_path_error::none;
-    const bool translated_ok = game.install_kind == steam_install_kind::flatpak_linux ?
-        platform::translate_flatpak_host_path_for_proton(
-            game.steam_root, prefix, instance.data_dir, translated, mapping_error) :
-        platform::translate_host_path_for_proton(
-            prefix, instance.data_dir, translated, mapping_error);
-    if (!translated_ok) {
-        error = "No Proton and runtime-namespace mapping safely round-trips to this managed "
-                "instance directory";
-        return false;
-    }
-    instance.target_data_dir = translated.windows_path;
-    instance.proton_prefix = translated.prefix_path;
-    instance.proton_mapping_name = translated.mapping_name;
-    instance.proton_mapped_host_root = translated.mapped_host_root;
-    return true;
-#endif
+    const runtime_path_code code =
+        map_runtime_path(game, target, stored_mapping_policy::refuse_changed, instance);
+    error = runtime_path_error(code);
+    return code == runtime_path_code::mapped;
 }
 
 bool manager_window::load_instance_configuration(const managed_instance& instance,

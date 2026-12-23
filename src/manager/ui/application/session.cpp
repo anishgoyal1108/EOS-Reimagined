@@ -8,6 +8,7 @@
 #include <FL/Fl_Hold_Browser.H>
 
 #include "manager/instance_service.h"
+#include "manager/manager_paths.h"
 #include "manager/ui/application/shared.h"
 #include "manager/zip_writer.h"
 #include "platform/manager_application.h"
