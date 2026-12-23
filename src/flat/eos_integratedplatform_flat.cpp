@@ -9,6 +9,7 @@
 #include "core/platform.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
+#include "flat/shared.h"
 #include "interfaces/integratedplatform.h"
 
 namespace {
@@ -30,9 +31,8 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_CreateIntegratedPlatformOpt
     const EOS_IntegratedPlatform_CreateIntegratedPlatformOptionsContainerOptions* Options,
     EOS_HIntegratedPlatformOptionsContainer* OutIntegratedPlatformOptionsContainerHandle) {
     eosr::tracer& trace = eosr::global_tracer();
-    eosr::trace_scope eosr_trace(
-        trace, "EOS_IntegratedPlatform_CreateIntegratedPlatformOptionsContainer",
-        Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace(
+        "EOS_IntegratedPlatform_CreateIntegratedPlatformOptionsContainer", Options);
     const EOS_EResult result = eosr::create_integrated_platform_container(
         Options, OutIntegratedPlatformOptionsContainerHandle);
     eosr::trace_return value =
@@ -51,28 +51,21 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_CreateIntegratedPlatformOpt
 
 EOS_DECLARE_FUNC(void) EOS_IntegratedPlatformOptionsContainer_Release(
     EOS_HIntegratedPlatformOptionsContainer IntegratedPlatformOptionsContainerHandle) {
-    eosr::trace_scope eosr_trace(
-        eosr::global_tracer(), "EOS_IntegratedPlatformOptionsContainer_Release", 0,
-        eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatformOptionsContainer_Release");
     eosr::release_integrated_platform_container(IntegratedPlatformOptionsContainerHandle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatformOptionsContainer_Add(
     EOS_HIntegratedPlatformOptionsContainer Handle,
     const EOS_IntegratedPlatformOptionsContainer_AddOptions* InOptions) {
-    eosr::trace_scope eosr_trace(
-        eosr::global_tracer(), "EOS_IntegratedPlatformOptionsContainer_Add",
-        InOptions != 0 ? InOptions->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatformOptionsContainer_Add", InOptions);
     return eosr::traced_result(eosr_trace, eosr::add_container_entry(Handle, InOptions));
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_SetUserLoginStatus(
     EOS_HIntegratedPlatform Handle,
     const EOS_IntegratedPlatform_SetUserLoginStatusOptions* Options) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_IntegratedPlatform_SetUserLoginStatus",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatform_SetUserLoginStatus", Options);
     locked_integrated integrated = checked_integrated(Handle);
     const EOS_EResult result =
         (integrated != 0) ? integrated->set_user_login_status(Options)
@@ -83,10 +76,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_SetUserLoginStatus(
 EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_FinalizeDeferredUserLogout(
     EOS_HIntegratedPlatform Handle,
     const EOS_IntegratedPlatform_FinalizeDeferredUserLogoutOptions* Options) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_IntegratedPlatform_FinalizeDeferredUserLogout",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatform_FinalizeDeferredUserLogout", Options);
     locked_integrated integrated = checked_integrated(Handle);
     const EOS_EResult result =
         (integrated != 0) ? integrated->finalize_deferred_user_logout(Options)
@@ -98,9 +88,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_IntegratedPlatform_AddNotifyUserLoginSt
     EOS_HIntegratedPlatform Handle,
     const EOS_IntegratedPlatform_AddNotifyUserLoginStatusChangedOptions* Options, void* ClientData,
     const EOS_IntegratedPlatform_OnUserLoginStatusChangedCallback CallbackFunction) {
-    eosr::trace_scope eosr_trace(
-        eosr::global_tracer(), "EOS_IntegratedPlatform_AddNotifyUserLoginStatusChanged",
-        Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatform_AddNotifyUserLoginStatusChanged", Options);
     locked_integrated integrated = checked_integrated(Handle);
     const EOS_NotificationId result =
         (integrated != 0)
@@ -112,9 +100,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_IntegratedPlatform_AddNotifyUserLoginSt
 
 EOS_DECLARE_FUNC(void) EOS_IntegratedPlatform_RemoveNotifyUserLoginStatusChanged(
     EOS_HIntegratedPlatform Handle, EOS_NotificationId NotificationId) {
-    eosr::trace_scope eosr_trace(
-        eosr::global_tracer(), "EOS_IntegratedPlatform_RemoveNotifyUserLoginStatusChanged", 0,
-        eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatform_RemoveNotifyUserLoginStatusChanged");
     locked_integrated integrated = checked_integrated(Handle);
     if (integrated != 0) {
         integrated->remove_notify_user_login_status_changed(NotificationId);
@@ -125,9 +111,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_SetUserPreLogoutCallback(
     EOS_HIntegratedPlatform Handle,
     const EOS_IntegratedPlatform_SetUserPreLogoutCallbackOptions* Options, void* ClientData,
     EOS_IntegratedPlatform_OnUserPreLogoutCallback CallbackFunction) {
-    eosr::trace_scope eosr_trace(
-        eosr::global_tracer(), "EOS_IntegratedPlatform_SetUserPreLogoutCallback",
-        Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatform_SetUserPreLogoutCallback", Options);
     locked_integrated integrated = checked_integrated(Handle);
     const EOS_EResult result =
         (integrated != 0)
@@ -139,9 +123,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_IntegratedPlatform_SetUserPreLogoutCallback(
 EOS_DECLARE_FUNC(void) EOS_IntegratedPlatform_ClearUserPreLogoutCallback(
     EOS_HIntegratedPlatform Handle,
     const EOS_IntegratedPlatform_ClearUserPreLogoutCallbackOptions* Options) {
-    eosr::trace_scope eosr_trace(
-        eosr::global_tracer(), "EOS_IntegratedPlatform_ClearUserPreLogoutCallback",
-        Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_IntegratedPlatform_ClearUserPreLogoutCallback", Options);
     locked_integrated integrated = checked_integrated(Handle);
     if (integrated != 0) {
         integrated->clear_user_pre_logout_callback(Options);

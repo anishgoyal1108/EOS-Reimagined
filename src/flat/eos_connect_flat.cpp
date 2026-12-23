@@ -14,6 +14,7 @@
 #include "core/runtime.h"
 #include "core/trace_event.h"
 #include "core/tracer.h"
+#include "flat/shared.h"
 #include "interfaces/connect.h"
 
 namespace {
@@ -103,9 +104,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_Login(EOS_HConnect Handle, const EOS_Connect_
 
 EOS_DECLARE_FUNC(void) EOS_Connect_Logout(EOS_HConnect Handle, const EOS_Connect_LogoutOptions* Options,
                                           void* ClientData, const EOS_Connect_OnLogoutCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_Logout",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_Logout", Options);
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->logout(Options, ClientData, CompletionDelegate);
@@ -128,7 +127,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_QueryProductUserIdMappings(
     }
     eosr::trace_scope eosr_trace(trace,
                                  "EOS_Connect_QueryProductUserIdMappings",
-                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::api_version(Options),
                                  args, eosr::call_mode::async);
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
@@ -148,7 +147,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_GetProductUserIdMapping(
         trace_account_type(args, Options->AccountIdType);
     }
     eosr::trace_scope eosr_trace(trace, "EOS_Connect_GetProductUserIdMapping",
-                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::api_version(Options),
                                  args, eosr::call_mode::sync);
     locked_connect connect = checked_connect(Handle);
     if (connect == 0) {
@@ -159,16 +158,14 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_GetProductUserIdMapping(
 }
 
 EOS_DECLARE_FUNC(int32_t) EOS_Connect_GetLoggedInUsersCount(EOS_HConnect Handle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_GetLoggedInUsersCount", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_GetLoggedInUsersCount");
     locked_connect connect = checked_connect(Handle);
     return eosr::traced_count(eosr_trace,
                               (connect != 0) ? connect->logged_in_users_count() : 0);
 }
 
 EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_Connect_GetLoggedInUserByIndex(EOS_HConnect Handle, int32_t Index) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_GetLoggedInUserByIndex", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_GetLoggedInUserByIndex");
     locked_connect connect = checked_connect(Handle);
     const EOS_ProductUserId result =
         (connect != 0) ? connect->logged_in_user_by_index(Index) : 0;
@@ -176,8 +173,7 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_Connect_GetLoggedInUserByIndex(EOS_HConn
 }
 
 EOS_DECLARE_FUNC(EOS_ELoginStatus) EOS_Connect_GetLoginStatus(EOS_HConnect Handle, EOS_ProductUserId LocalUserId) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_GetLoginStatus", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_GetLoginStatus");
     locked_connect connect = checked_connect(Handle);
     const EOS_ELoginStatus result = (connect != 0)
                                         ? connect->login_status(LocalUserId)
@@ -188,10 +184,7 @@ EOS_DECLARE_FUNC(EOS_ELoginStatus) EOS_Connect_GetLoginStatus(EOS_HConnect Handl
 EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Connect_AddNotifyLoginStatusChanged(
     EOS_HConnect Handle, const EOS_Connect_AddNotifyLoginStatusChangedOptions* Options,
     void* ClientData, const EOS_Connect_OnLoginStatusChangedCallback Notification) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_Connect_AddNotifyLoginStatusChanged",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_AddNotifyLoginStatusChanged", Options);
     locked_connect connect = checked_connect(Handle);
     const EOS_NotificationId result =
         (connect != 0) ? connect->add_notify_login_status_changed(ClientData, Notification)
@@ -200,9 +193,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Connect_AddNotifyLoginStatusChanged(
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_RemoveNotifyLoginStatusChanged(EOS_HConnect Handle, EOS_NotificationId InId) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_Connect_RemoveNotifyLoginStatusChanged", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_RemoveNotifyLoginStatusChanged");
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->remove_notify_login_status_changed(InId);
@@ -212,9 +203,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_RemoveNotifyLoginStatusChanged(EOS_HConnect H
 EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Connect_AddNotifyAuthExpiration(
     EOS_HConnect Handle, const EOS_Connect_AddNotifyAuthExpirationOptions* Options,
     void* ClientData, const EOS_Connect_OnAuthExpirationCallback Notification) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_AddNotifyAuthExpiration",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_AddNotifyAuthExpiration", Options);
     locked_connect connect = checked_connect(Handle);
     const EOS_NotificationId result =
         (connect != 0) ? connect->add_notify_auth_expiration(ClientData, Notification)
@@ -223,8 +212,7 @@ EOS_DECLARE_FUNC(EOS_NotificationId) EOS_Connect_AddNotifyAuthExpiration(
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_RemoveNotifyAuthExpiration(EOS_HConnect Handle, EOS_NotificationId InId) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_RemoveNotifyAuthExpiration",
-                                 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_RemoveNotifyAuthExpiration");
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->remove_notify_auth_expiration(InId);
@@ -233,9 +221,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_RemoveNotifyAuthExpiration(EOS_HConnect Handl
 
 EOS_DECLARE_FUNC(void) EOS_Connect_CreateUser(EOS_HConnect Handle, const EOS_Connect_CreateUserOptions* Options,
                                               void* ClientData, const EOS_Connect_OnCreateUserCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CreateUser",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_CreateUser", Options);
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->create_user(Options, ClientData, CompletionDelegate);
@@ -244,9 +230,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_CreateUser(EOS_HConnect Handle, const EOS_Con
 
 EOS_DECLARE_FUNC(void) EOS_Connect_CreateDeviceId(EOS_HConnect Handle, const EOS_Connect_CreateDeviceIdOptions* Options,
                                                   void* ClientData, const EOS_Connect_OnCreateDeviceIdCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CreateDeviceId",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_CreateDeviceId", Options);
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->create_device_id(Options, ClientData, CompletionDelegate);
@@ -255,9 +239,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_CreateDeviceId(EOS_HConnect Handle, const EOS
 
 EOS_DECLARE_FUNC(void) EOS_Connect_DeleteDeviceId(EOS_HConnect Handle, const EOS_Connect_DeleteDeviceIdOptions* Options,
                                                   void* ClientData, const EOS_Connect_OnDeleteDeviceIdCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_DeleteDeviceId",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_DeleteDeviceId", Options);
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->delete_device_id(Options, ClientData, CompletionDelegate);
@@ -266,9 +248,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_DeleteDeviceId(EOS_HConnect Handle, const EOS
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyIdToken(
     EOS_HConnect Handle, const EOS_Connect_CopyIdTokenOptions* Options, EOS_Connect_IdToken** OutIdToken) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_CopyIdToken",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_CopyIdToken", Options);
     locked_connect connect = checked_connect(Handle);
     if (connect == 0) {
         if (OutIdToken != 0) {
@@ -281,9 +261,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyIdToken(
 
 EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_Connect_VerifyIdTokenOptions* Options,
                                                  void* ClientData, const EOS_Connect_OnVerifyIdTokenCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_VerifyIdToken",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_VerifyIdToken", Options);
     locked_connect connect = checked_connect(Handle);
     if (connect != 0) {
         connect->verify_id_token(Options, ClientData, CompletionDelegate);
@@ -294,35 +272,25 @@ EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_
 
 EOS_DECLARE_FUNC(void) EOS_Connect_LinkAccount(EOS_HConnect Handle, const EOS_Connect_LinkAccountOptions* Options,
                                                void* ClientData, const EOS_Connect_OnLinkAccountCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_LinkAccount",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_LinkAccount", Options);
     stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_LinkAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_UnlinkAccount(EOS_HConnect Handle, const EOS_Connect_UnlinkAccountOptions* Options,
                                                  void* ClientData, const EOS_Connect_OnUnlinkAccountCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_UnlinkAccount",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_UnlinkAccount", Options);
     stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_UnlinkAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_TransferDeviceIdAccount(EOS_HConnect Handle, const EOS_Connect_TransferDeviceIdAccountOptions* Options,
                                                            void* ClientData, const EOS_Connect_OnTransferDeviceIdAccountCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_Connect_TransferDeviceIdAccount",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_TransferDeviceIdAccount", Options);
     stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_TransferDeviceIdAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Handle, const EOS_Connect_QueryExternalAccountMappingsOptions* Options,
                                                                 void* ClientData, const EOS_Connect_OnQueryExternalAccountMappingsCallback CompletionDelegate) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_Connect_QueryExternalAccountMappings",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::async);
+    eosr::async_call eosr_trace("EOS_Connect_QueryExternalAccountMappings", Options);
     stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_QueryExternalAccountMappingsCallbackInfo));
 }
 
@@ -330,10 +298,7 @@ EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Han
 
 EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_Connect_GetExternalAccountMapping(
     EOS_HConnect Handle, const EOS_Connect_GetExternalAccountMappingsOptions* Options) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_Connect_GetExternalAccountMapping",
-                                 Options != 0 ? Options->ApiVersion : 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_GetExternalAccountMapping", Options);
     locked_connect connect = checked_connect(Handle);
     const EOS_ProductUserId result =
         connect != 0 ? connect->external_account_mapping(Options) : 0;
@@ -349,7 +314,7 @@ EOS_DECLARE_FUNC(uint32_t) EOS_Connect_GetProductUserExternalAccountCount(
     }
     eosr::trace_scope eosr_trace(trace,
                                  "EOS_Connect_GetProductUserExternalAccountCount",
-                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::api_version(Options),
                                  args, eosr::call_mode::sync);
     locked_connect connect = checked_connect(Handle);
     return eosr::traced_count(
@@ -370,7 +335,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserExternalAccountByIndex(
     }
     eosr::trace_scope eosr_trace(trace,
                                  "EOS_Connect_CopyProductUserExternalAccountByIndex",
-                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::api_version(Options),
                                  args, eosr::call_mode::sync);
     locked_connect connect = checked_connect(Handle);
     if (connect == 0) {
@@ -397,7 +362,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserExternalAccountByAccoun
     }
     eosr::trace_scope eosr_trace(
         trace, "EOS_Connect_CopyProductUserExternalAccountByAccountType",
-        Options != 0 ? Options->ApiVersion : 0, args, eosr::call_mode::sync);
+        eosr::api_version(Options), args, eosr::call_mode::sync);
     locked_connect connect = checked_connect(Handle);
     if (connect == 0) {
         if (OutExternalAccountInfo != 0) {
@@ -423,7 +388,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserExternalAccountByAccoun
     }
     eosr::trace_scope eosr_trace(
         trace, "EOS_Connect_CopyProductUserExternalAccountByAccountId",
-        Options != 0 ? Options->ApiVersion : 0, args, eosr::call_mode::sync);
+        eosr::api_version(Options), args, eosr::call_mode::sync);
     locked_connect connect = checked_connect(Handle);
     if (connect == 0) {
         if (OutExternalAccountInfo != 0) {
@@ -447,7 +412,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyProductUserInfo(
         trace_product_user(trace, args, eosr::field_id::target, Options->TargetUserId);
     }
     eosr::trace_scope eosr_trace(trace, "EOS_Connect_CopyProductUserInfo",
-                                 Options != 0 ? Options->ApiVersion : 0,
+                                 eosr::api_version(Options),
                                  args, eosr::call_mode::sync);
     locked_connect connect = checked_connect(Handle);
     if (connect == 0) {
@@ -479,7 +444,6 @@ EOS_DECLARE_FUNC(void) EOS_Connect_ExternalAccountInfo_Release(EOS_Connect_Exter
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_IdToken_Release(EOS_Connect_IdToken* IdToken) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Connect_IdToken_Release", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Connect_IdToken_Release");
     eosr::release_connect_id_token(IdToken);
 }
