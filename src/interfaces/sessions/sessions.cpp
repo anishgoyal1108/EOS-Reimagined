@@ -330,23 +330,21 @@ void sdk_sessions::destroy_session(const EOS_Sessions_DestroySessionOptions* opt
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_destroy, sizeof(EOS_Sessions_DestroySessionCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_DESTROYSESSION_API_LATEST) ||
         options->SessionName == 0) {
-        deliver(cb_destroy, sizeof(EOS_Sessions_DestroySessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
-        deliver(cb_destroy, sizeof(EOS_Sessions_DestroySessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_NotFound);
+        complete(EOS_EResult::EOS_NotFound);
         return;
     }
-    if (!deliver(cb_destroy, sizeof(EOS_Sessions_DestroySessionCallbackInfo),
-                 reinterpret_cast<completion_delegate>(delegate), client_data,
-                 EOS_EResult::EOS_Success)) {
+    if (!complete(EOS_EResult::EOS_Success)) {
         return;
     }
 
@@ -374,32 +372,28 @@ void sdk_sessions::start_session(const EOS_Sessions_StartSessionOptions* options
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_STARTSESSION_API_LATEST) ||
         options->SessionName == 0) {
-        deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
-        deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_NotFound);
+        complete(EOS_EResult::EOS_NotFound);
         return;
     }
     // A session can only be started from the lobby before a match or from one that has ended.
     const i32 state = entry->infos.state;
     if (state != static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending) &&
         state != static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Ended)) {
-        deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
-    if (!deliver(cb_start, sizeof(EOS_Sessions_StartSessionCallbackInfo),
-                 reinterpret_cast<completion_delegate>(delegate), client_data,
-                 EOS_EResult::EOS_Success)) {
+    if (!complete(EOS_EResult::EOS_Success)) {
         return;
     }
     entry->infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_InProgress);
@@ -411,29 +405,25 @@ void sdk_sessions::end_session(const EOS_Sessions_EndSessionOptions* options, vo
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_ENDSESSION_API_LATEST) ||
         options->SessionName == 0) {
-        deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
-        deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_NotFound);
+        complete(EOS_EResult::EOS_NotFound);
         return;
     }
     if (entry->infos.state != static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_InProgress)) {
-        deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
-    if (!deliver(cb_end, sizeof(EOS_Sessions_EndSessionCallbackInfo),
-                 reinterpret_cast<completion_delegate>(delegate), client_data,
-                 EOS_EResult::EOS_Success)) {
+    if (!complete(EOS_EResult::EOS_Success)) {
         return;
     }
     entry->infos.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Ended);
@@ -447,35 +437,31 @@ void sdk_sessions::register_players(const EOS_Sessions_RegisterPlayersOptions* o
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_REGISTERPLAYERS_API_LATEST) ||
         options->SessionName == 0 ||
         (options->PlayersToRegisterCount > 0 && options->PlayersToRegister == 0)) {
-        deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     for (u32 i = 0; i < options->PlayersToRegisterCount; ++i) {
         const EOS_ProductUserId player = options->PlayersToRegister[i];
         if (player != 0 && !id_registry::instance().owns_product_user_id(player)) {
-            deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
-                    reinterpret_cast<completion_delegate>(delegate), client_data,
-                    EOS_EResult::EOS_InvalidParameters);
+            complete(EOS_EResult::EOS_InvalidParameters);
             return;
         }
     }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
-        deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_NotFound);
+        complete(EOS_EResult::EOS_NotFound);
         return;
     }
     // Only someone the session has registered may register anyone else.
     if (!contains(entry->infos.registered_players, settings_.product_user_id())) {
-        deliver(cb_register, sizeof(EOS_Sessions_RegisterPlayersCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_Sessions_NotAllowed);
+        complete(EOS_EResult::EOS_Sessions_NotAllowed);
         return;
     }
 
@@ -526,35 +512,31 @@ void sdk_sessions::unregister_players(const EOS_Sessions_UnregisterPlayersOption
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     if (options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONS_UNREGISTERPLAYERS_API_LATEST) ||
         options->SessionName == 0 ||
         (options->PlayersToUnregisterCount > 0 && options->PlayersToUnregister == 0)) {
-        deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     for (u32 i = 0; i < options->PlayersToUnregisterCount; ++i) {
         const EOS_ProductUserId player = options->PlayersToUnregister[i];
         if (player != 0 && !id_registry::instance().owns_product_user_id(player)) {
-            deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
-                    reinterpret_cast<completion_delegate>(delegate), client_data,
-                    EOS_EResult::EOS_InvalidParameters);
+            complete(EOS_EResult::EOS_InvalidParameters);
             return;
         }
     }
     session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
-        deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_NotFound);
+        complete(EOS_EResult::EOS_NotFound);
         return;
     }
     if (!contains(entry->infos.registered_players, settings_.product_user_id())) {
-        deliver(cb_unregister, sizeof(EOS_Sessions_UnregisterPlayersCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_Sessions_NotAllowed);
+        complete(EOS_EResult::EOS_Sessions_NotAllowed);
         return;
     }
 

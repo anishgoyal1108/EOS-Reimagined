@@ -137,6 +137,10 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_find, sizeof(EOS_SessionSearch_FindCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     search_object* object = searches_.find(handle);
     const bool has_local_user =
         options != 0 && options->ApiVersion >= sessionsearch_find_with_local_user;
@@ -148,24 +152,18 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
         (has_local_user &&
          !id_registry::instance().owns_product_user_id(options->LocalUserId))
     ) {
-        deliver(cb_find, sizeof(EOS_SessionSearch_FindCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     // A search has to ask something, and it cannot ask two contradictory things at once.
     const bool by_id = !object->query.session_id.empty();
     const bool by_user = !object->query.target_user_id.empty();
     if ((!by_id && !by_user && object->query.parameters.empty()) || (by_id && by_user)) {
-        deliver(cb_find, sizeof(EOS_SessionSearch_FindCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     if (object->searching) {
-        deliver(cb_find, sizeof(EOS_SessionSearch_FindCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_AlreadyPending);
+        complete(EOS_EResult::EOS_AlreadyPending);
         return;
     }
 

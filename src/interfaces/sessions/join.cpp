@@ -17,19 +17,19 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        return deliver(cb_join, sizeof(EOS_Sessions_JoinSessionCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     details_object* found = (options != 0) ? details_.find(options->SessionHandle) : 0;
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_JOINSESSION_API_LATEST) ||
         options->SessionName == 0 || options->SessionName[0] == '\0' || found == 0 ||
         !id_registry::instance().owns_product_user_id(options->LocalUserId)) {
-        deliver(cb_join, sizeof(EOS_Sessions_JoinSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     if (find_by_name(options->SessionName) != 0) {
-        deliver(cb_join, sizeof(EOS_Sessions_JoinSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_Sessions_SessionAlreadyExists);
+        complete(EOS_EResult::EOS_Sessions_SessionAlreadyExists);
         return;
     }
 
@@ -38,9 +38,7 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     const bool in_progress = state == static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_InProgress);
     const bool pending = state == static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
     if (!(pending || (in_progress && found->infos.allow_join_in_progress))) {
-        deliver(cb_join, sizeof(EOS_Sessions_JoinSessionCallbackInfo),
-                reinterpret_cast<completion_delegate>(delegate), client_data,
-                EOS_EResult::EOS_Sessions_NotAllowed);
+        complete(EOS_EResult::EOS_Sessions_NotAllowed);
         return;
     }
 
