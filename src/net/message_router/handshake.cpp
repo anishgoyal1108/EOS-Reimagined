@@ -207,6 +207,80 @@ void message_router::start_handshake(dialing_peer dialed) {
     handshaking_.push_back(std::move(shaking));
 }
 
+void message_router::read_handshake_frames(handshaking_peer& entry, bool& failed,
+                                           const char*& failure_reason) {
+    // One frame at a time, and we stop the moment the handshake completes: a peer may well
+    // pipeline its first sealed frame behind its last handshake message, and that frame is not
+    // a handshake message. It stays in the buffer for the established path to open.
+    std::size_t frames = 0;
+    while (!failed && !entry.channel->established() &&
+           frames < max_stream_frames_per_tick) {
+        std::vector<u8> message;
+        const frame_state state = take_frame(entry.buffer, message);
+        if (state == frame_refused) {
+            failed = true;
+            failure_reason = "frame_too_large";
+            break;
+        }
+        if (state == frame_none) {
+            break;
+        }
+        ++frames;
+        std::vector<u8> reply;
+        const peer_channel::step result =
+            entry.channel->read_handshake(message.data(), message.size(), reply);
+        if (result == peer_channel::step_failed) {
+            failed = true;
+            failure_reason = "authentication_failed";
+            break;
+        }
+        if (!reply.empty()) {
+            const std::vector<u8> framed = frame_message(reply);
+            if (!can_queue_output(entry.outbox.size(), framed.size(),
+                                  max_handshake_outbox_bytes)) {
+                failed = true;
+                failure_reason = "output_capacity";
+                break;
+            }
+            entry.outbox.insert(entry.outbox.end(), framed.begin(), framed.end());
+            if (!flush_outbox(entry.connection, entry.outbox)) {
+                failed = true;
+                failure_reason = "send_failed";
+                break;
+            }
+        }
+        if (result == peer_channel::step_done) {
+            entry.proved_id = id_of_key(entry.channel->remote_static());
+        }
+    }
+}
+
+bool message_router::admit_proved_id(handshaking_peer& entry, const std::string& proved) {
+    direct_peer* target =
+        entry.direct && !proved.empty() ? find_direct_peer(entry.remote) : 0;
+    if (target != 0) {
+        target->proved_id = proved;
+    }
+
+    // A list shared by all players holds our own address too. Both ends of that dial are ours.
+    if (proved == product_user_id_) {
+        if (target != 0) {
+            target->own_address = true;
+        }
+        net_reason("handshake", std::string(), "own_identity", false);
+        return false;
+    }
+
+    if (removed_peers_.count(proved) != 0) {
+        if (target == 0 || !target->readmits) {
+            record_connect_failure(proved, entry.remote, entry.direct, "removed");
+            return false;
+        }
+        removed_peers_.erase(proved);
+    }
+    return true;
+}
+
 void message_router::drain_handshaking() {
     std::size_t i = 0;
     while (i < handshaking_.size()) {
@@ -217,74 +291,11 @@ void message_router::drain_handshaking() {
         const stream_health health =
             failed ? stream_closed : read_stream(entry.connection, entry.buffer);
 
-        // One frame at a time, and we stop the moment the handshake completes: a peer may well
-        // pipeline its first sealed frame behind its last handshake message, and that frame is not
-        // a handshake message. It stays in the buffer for the established path to open.
-        std::size_t frames = 0;
-        while (!failed && !entry.channel->established() &&
-               frames < max_stream_frames_per_tick) {
-            std::vector<u8> message;
-            const frame_state state = take_frame(entry.buffer, message);
-            if (state == frame_refused) {
-                failed = true;
-                failure_reason = "frame_too_large";
-                break;
-            }
-            if (state == frame_none) {
-                break;
-            }
-            ++frames;
-            std::vector<u8> reply;
-            const peer_channel::step result =
-                entry.channel->read_handshake(message.data(), message.size(), reply);
-            if (result == peer_channel::step_failed) {
-                failed = true;
-                failure_reason = "authentication_failed";
-                break;
-            }
-            if (!reply.empty()) {
-                const std::vector<u8> framed = frame_message(reply);
-                if (!can_queue_output(entry.outbox.size(), framed.size(),
-                                      max_handshake_outbox_bytes)) {
-                    failed = true;
-                    failure_reason = "output_capacity";
-                    break;
-                }
-                entry.outbox.insert(entry.outbox.end(), framed.begin(), framed.end());
-                if (!flush_outbox(entry.connection, entry.outbox)) {
-                    failed = true;
-                    failure_reason = "send_failed";
-                    break;
-                }
-            }
-            if (result == peer_channel::step_done) {
-                entry.proved_id = id_of_key(entry.channel->remote_static());
-            }
-        }
+        read_handshake_frames(entry, failed, failure_reason);
         const std::string proved = entry.proved_id;
-        direct_peer* target =
-            entry.direct && !proved.empty() ? find_direct_peer(entry.remote) : 0;
-        if (target != 0) {
-            target->proved_id = proved;
-        }
-
-        // A list shared by all players holds our own address too. Both ends of that dial are ours.
-        if (proved == product_user_id_) {
-            if (target != 0) {
-                target->own_address = true;
-            }
-            net_reason("handshake", std::string(), "own_identity", false);
+        if (!admit_proved_id(entry, proved)) {
             handshaking_.erase(handshaking_.begin() + i);
             continue;
-        }
-
-        if (removed_peers_.count(proved) != 0) {
-            if (target == 0 || !target->readmits) {
-                record_connect_failure(proved, entry.remote, entry.direct, "removed");
-                handshaking_.erase(handshaking_.begin() + i);
-                continue;
-            }
-            removed_peers_.erase(proved);
         }
 
         // The advertisement said who would answer here. The key says who actually did. If they

@@ -298,6 +298,9 @@ private:
     void stop_dialing_directly(const platform::endpoint& address);
     bool is_dialing_directly(const platform::endpoint& address) const;
     void drain_handshaking();
+    void read_handshake_frames(handshaking_peer& entry, bool& failed, const char*& failure_reason);
+    // False when the connection must go: it is our own, or its peer was removed.
+    bool admit_proved_id(handshaking_peer& entry, const std::string& proved);
     void drain_peers(const std::vector<std::string>& ids);
     void drain_datagrams();
     void handle_advertise(const net_envelope& msg, const platform::endpoint& from);
