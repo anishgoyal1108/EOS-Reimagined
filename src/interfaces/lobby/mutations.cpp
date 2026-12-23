@@ -24,6 +24,23 @@ void sdk_lobby::send_pending_mutation(pending_mutation& pending) {
     pending.next_retry = std::chrono::steady_clock::now() + retry_interval;
 }
 
+void sdk_lobby::admit_mutation(std::unique_ptr<frame_result> result,
+                               pending_mutation& pending) {
+    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+    pending.next_retry = now;
+    pending.deadline = now + mutation_timeout;
+    frame_result* const pending_result = result.get();
+    pending_mutations_[pending_result] = pending;
+    if (!callbacks_.add_callback(this, std::move(result))) {
+        return;
+    }
+    std::map<frame_result*, pending_mutation>::iterator retained =
+        pending_mutations_.find(pending_result);
+    if (retained != pending_mutations_.end()) {
+        send_pending_mutation(retained->second);
+    }
+}
+
 void sdk_lobby::begin_remote_leave(lobby& entry, callback_type_id type, std::size_t info_size,
                                    completion_delegate delegate, void* client_data) {
     const lobby_member* self = find_member(entry.infos, settings_.product_user_id());
@@ -57,19 +74,7 @@ void sdk_lobby::begin_remote_leave(lobby& entry, callback_type_id type, std::siz
     pending.target_authority = entry.infos.owner_id;
     pending.request_type = message_type::lobby_leave;
     pending.request_payload = writer.data();
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    pending.next_retry = now;
-    pending.deadline = now + mutation_timeout;
-    frame_result* const pending_result = result.get();
-    pending_mutations_[pending_result] = pending;
-    if (!callbacks_.add_callback(this, std::move(result))) {
-        return;
-    }
-    std::map<frame_result*, pending_mutation>::iterator retained =
-        pending_mutations_.find(pending_result);
-    if (retained != pending_mutations_.end()) {
-        send_pending_mutation(retained->second);
-    }
+    admit_mutation(std::move(result), pending);
 }
 
 bool sdk_lobby::older_private_update_pending(const lobby& entry, const std::string& key,

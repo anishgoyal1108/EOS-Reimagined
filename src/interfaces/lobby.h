@@ -453,6 +453,27 @@ private:
     bool drain_deferred_authority_records(lobby& entry, lobby_destroy& terminal);
     EOS_EResult emit_attribute(const session_attribute& from, EOS_Lobby_Attribute** out);
     bool can_modify_lobby_wide(const modification_object& object) const;
+
+    // The attributes as they would stand once an update applies.
+    struct projected_attributes {
+        std::vector<session_attribute> public_lobby;
+        std::vector<session_attribute> private_lobby;
+        std::vector<session_attribute> public_member;
+        std::vector<session_attribute> private_member;
+    };
+    projected_attributes project_update(const lobby& entry,
+                                        const modification_object& object) const;
+    bool update_fits(const lobby& entry, const modification_object& object,
+                     const projected_attributes& projected) const;
+    lobby updated_by_owner(const lobby& entry, const modification_object& object,
+                           const projected_attributes& projected);
+    // Retains the request with its completion and sends it, or sends nothing if the queue is full.
+    void admit_mutation(std::unique_ptr<frame_result> result, pending_mutation& pending);
+    void request_member_update(const lobby& entry, const lobby_member& self,
+                               const modification_object& object,
+                               const std::vector<session_attribute>& public_member,
+                               completion_delegate delegate, void* client_data);
+
     // True only when the completion was retained. Stateful async calls use this as their
     // admission point and do not commit local state or put anything on the wire when it fails.
     bool deliver_id(callback_type_id type, std::size_t info_size, completion_delegate delegate,

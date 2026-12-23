@@ -559,6 +559,130 @@ EOS_EResult sdk_lobby::update_lobby_modification(
     return EOS_EResult::EOS_Success;
 }
 
+sdk_lobby::projected_attributes sdk_lobby::project_update(const lobby& entry,
+                                                          const modification_object& object) const {
+    projected_attributes projected;
+    projected.public_lobby = entry.infos.attributes;
+    projected.private_lobby = entry.private_lobby_attributes;
+    apply_attribute_deltas(projected.public_lobby, projected.private_lobby, object.lobby_set,
+                           object.lobby_deleted);
+    projected.private_member = entry.private_member_attributes;
+    const lobby_member* self = find_member_const(entry.infos.members, settings_.product_user_id());
+    if (self != 0) {
+        projected.public_member = self->attributes;
+        apply_attribute_deltas(projected.public_member, projected.private_member,
+                               object.member_set, object.member_deleted);
+    }
+    return projected;
+}
+
+bool sdk_lobby::update_fits(const lobby& entry, const modification_object& object,
+                            const projected_attributes& projected) const {
+    const u32 max_members =
+        object.max_members_dirty ? object.infos.max_members : entry.infos.max_members;
+    const std::string& bucket_id =
+        object.bucket_id_dirty ? object.infos.bucket_id : entry.infos.bucket_id;
+    const i32 permission_level = object.permission_level_dirty ? object.infos.permission_level
+                                                               : entry.infos.permission_level;
+    return bucket_id.size() <= max_wire_bucket_length &&
+           permission_level >=
+               static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED) &&
+           permission_level <= static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY) &&
+           max_members != 0 && max_members <= EOS_LOBBY_MAX_LOBBY_MEMBERS &&
+           max_members >= entry.infos.members.size() &&
+           combined_attribute_count(projected.public_lobby, projected.private_lobby) <=
+               EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES &&
+           combined_attribute_count(projected.public_member, projected.private_member) <=
+               EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES &&
+           string_value_bytes(projected.public_lobby) +
+                   string_value_bytes(projected.private_lobby) <=
+               max_lobby_value_bytes &&
+           string_value_bytes(projected.public_member) +
+                   string_value_bytes(projected.private_member) <=
+               max_member_value_bytes;
+}
+
+sdk_lobby::lobby sdk_lobby::updated_by_owner(const lobby& entry, const modification_object& object,
+                                             const projected_attributes& projected) {
+    lobby candidate = entry;
+    if (object.bucket_id_dirty) {
+        candidate.infos.bucket_id = object.infos.bucket_id;
+    }
+    if (object.permission_level_dirty) {
+        candidate.infos.permission_level = object.infos.permission_level;
+    }
+    if (object.max_members_dirty) {
+        candidate.infos.max_members = object.infos.max_members;
+    }
+    if (object.allow_invites_dirty) {
+        candidate.infos.allow_invites = object.infos.allow_invites;
+    }
+    candidate.infos.attributes = projected.public_lobby;
+    candidate.private_lobby_attributes = projected.private_lobby;
+    lobby_member* candidate_self =
+        find_member(candidate.infos, settings_.product_user_id());
+    if (candidate_self != 0) {
+        candidate_self->attributes = projected.public_member;
+        candidate.private_member_attributes = projected.private_member;
+    }
+    candidate.infos.available_slots = open_slots_of(candidate.infos);
+    ++candidate.infos.revision;
+    if (candidate_self != 0) {
+        candidate_self->revision = candidate.infos.revision;
+    }
+    return candidate;
+}
+
+void sdk_lobby::request_member_update(const lobby& entry, const lobby_member& self,
+                                      const modification_object& object,
+                                      const std::vector<session_attribute>& public_member,
+                                      completion_delegate delegate, void* client_data) {
+    // A member's own change goes to the host, which is the source of truth and rebroadcasts.
+    // Keep our installed snapshot unchanged until that authenticated echo arrives. Otherwise
+    // the diff sees the optimistic copy as already current and suppresses the member-update
+    // notification the caller is waiting for.
+    lobby_member_update update;
+    update.request_id = allocate_request_id();
+    update.lobby_id = entry.infos.lobby_id;
+    update.incarnation = entry.infos.incarnation;
+    update.expected_lobby_revision = entry.infos.revision;
+    update.member = self;
+    // The host receives a complete replacement of this member's public record. Private deltas
+    // remain local and are committed only after the authenticated success response below.
+    update.member.attributes = public_attributes(public_member);
+    byte_writer writer;
+    serialize(writer, update);
+
+    std::unique_ptr<frame_result> result(new frame_result());
+    void* payload = result->create_callback(
+        cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo), delegate);
+    common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
+    prefix->client_data = client_data;
+    char** id_field = reinterpret_cast<char**>(static_cast<char*>(payload) +
+                                               sizeof(common_completion_prefix));
+    *id_field = const_cast<char*>(duplicate(entry.infos.lobby_id));
+
+    pending_mutation pending;
+    pending.kind = pending_mutation::updating;
+    pending.request_id = update.request_id;
+    pending.local_membership_epoch = entry.local_membership_epoch;
+    pending.lobby_id = update.lobby_id;
+    pending.target_authority = entry.infos.owner_id;
+    pending.request_type = message_type::lobby_member_update;
+    pending.request_payload = writer.data();
+    for (std::size_t i = 0; i < object.member_deleted.size(); ++i) {
+        pending.private_member_deleted.push_back(object.member_deleted[i]);
+    }
+    for (std::size_t i = 0; i < object.member_set.size(); ++i) {
+        if (is_public_attribute(object.member_set[i])) {
+            pending.private_member_deleted.push_back(object.member_set[i].key);
+        } else {
+            upsert_attribute(pending.private_member_set, object.member_set[i]);
+        }
+    }
+    admit_mutation(std::move(result), pending);
+}
+
 void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* client_data,
                              EOS_Lobby_OnUpdateLobbyCallback delegate) {
     if (delegate == 0) {
@@ -620,82 +744,17 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         }
     }
 
-    const u32 effective_max_members =
-        object->max_members_dirty ? object->infos.max_members : entry->infos.max_members;
-    std::vector<session_attribute> effective_public_lobby_attributes = entry->infos.attributes;
-    std::vector<session_attribute> effective_private_lobby_attributes =
-        entry->private_lobby_attributes;
-    apply_attribute_deltas(effective_public_lobby_attributes,
-                           effective_private_lobby_attributes, object->lobby_set,
-                           object->lobby_deleted);
-    const lobby_member* self = find_member(entry->infos, settings_.product_user_id());
-    std::vector<session_attribute> effective_public_member_attributes;
-    std::vector<session_attribute> effective_private_member_attributes =
-        entry->private_member_attributes;
-    if (self != 0) {
-        effective_public_member_attributes = self->attributes;
-        apply_attribute_deltas(effective_public_member_attributes,
-                               effective_private_member_attributes, object->member_set,
-                               object->member_deleted);
-    }
-    const std::string& effective_bucket_id =
-        object->bucket_id_dirty ? object->infos.bucket_id : entry->infos.bucket_id;
-    const i32 effective_permission_level = object->permission_level_dirty
-                                               ? object->infos.permission_level
-                                               : entry->infos.permission_level;
-    if (effective_bucket_id.size() > max_wire_bucket_length ||
-        effective_permission_level <
-            static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED) ||
-        effective_permission_level >
-            static_cast<i32>(EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY) ||
-        effective_max_members == 0 ||
-        effective_max_members > EOS_LOBBY_MAX_LOBBY_MEMBERS ||
-        effective_max_members < entry->infos.members.size() ||
-        combined_attribute_count(effective_public_lobby_attributes,
-                                 effective_private_lobby_attributes) >
-            EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
-        combined_attribute_count(effective_public_member_attributes,
-                                 effective_private_member_attributes) >
-            EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES ||
-        string_value_bytes(effective_public_lobby_attributes) +
-                string_value_bytes(effective_private_lobby_attributes) >
-            max_lobby_value_bytes ||
-        string_value_bytes(effective_public_member_attributes) +
-                string_value_bytes(effective_private_member_attributes) >
-            max_member_value_bytes) {
+    const projected_attributes projected = project_update(*entry, *object);
+    if (!update_fits(*entry, *object, projected)) {
         complete(EOS_EResult::EOS_InvalidParameters, object->lobby_id);
         return;
     }
 
+    const lobby_member* self = find_member(entry->infos, settings_.product_user_id());
     if (is_owner) {
         // Prepare the next snapshot without exposing it. A full callback queue rejects the whole
         // operation, including its revision change and member/lobby attributes.
-        lobby candidate = *entry;
-        if (object->bucket_id_dirty) {
-            candidate.infos.bucket_id = object->infos.bucket_id;
-        }
-        if (object->permission_level_dirty) {
-            candidate.infos.permission_level = object->infos.permission_level;
-        }
-        if (object->max_members_dirty) {
-            candidate.infos.max_members = object->infos.max_members;
-        }
-        if (object->allow_invites_dirty) {
-            candidate.infos.allow_invites = object->infos.allow_invites;
-        }
-        candidate.infos.attributes = effective_public_lobby_attributes;
-        candidate.private_lobby_attributes = effective_private_lobby_attributes;
-        lobby_member* candidate_self =
-            find_member(candidate.infos, settings_.product_user_id());
-        if (candidate_self != 0) {
-            candidate_self->attributes = effective_public_member_attributes;
-            candidate.private_member_attributes = effective_private_member_attributes;
-        }
-        candidate.infos.available_slots = open_slots_of(candidate.infos);
-        ++candidate.infos.revision;
-        if (candidate_self != 0) {
-            candidate_self->revision = candidate.infos.revision;
-        }
+        const lobby candidate = updated_by_owner(*entry, *object, projected);
         if (!complete(EOS_EResult::EOS_Success, candidate.infos.lobby_id)) {
             return;
         }
@@ -708,63 +767,8 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
     } else if (self == 0 || self->revision == 0) {
         complete(EOS_EResult::EOS_NotFound, entry->infos.lobby_id);
     } else {
-        // A member's own change goes to the host, which is the source of truth and rebroadcasts.
-        // Keep our installed snapshot unchanged until that authenticated echo arrives. Otherwise
-        // the diff sees the optimistic copy as already current and suppresses the member-update
-        // notification the caller is waiting for.
-        lobby_member_update update;
-        update.request_id = allocate_request_id();
-        update.lobby_id = entry->infos.lobby_id;
-        update.incarnation = entry->infos.incarnation;
-        update.expected_lobby_revision = entry->infos.revision;
-        update.member = *self;
-        // The host receives a complete replacement of this member's public record. Private deltas
-        // remain local and are committed only after the authenticated success response below.
-        update.member.attributes = public_attributes(effective_public_member_attributes);
-        byte_writer writer;
-        serialize(writer, update);
-
-        std::unique_ptr<frame_result> result(new frame_result());
-        void* payload = result->create_callback(
-            cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-            reinterpret_cast<completion_delegate>(delegate));
-        common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
-        prefix->client_data = client_data;
-        char** id_field = reinterpret_cast<char**>(static_cast<char*>(payload) +
-                                                   sizeof(common_completion_prefix));
-        *id_field = const_cast<char*>(duplicate(entry->infos.lobby_id));
-
-        pending_mutation pending;
-        pending.kind = pending_mutation::updating;
-        pending.request_id = update.request_id;
-        pending.local_membership_epoch = entry->local_membership_epoch;
-        pending.lobby_id = update.lobby_id;
-        pending.target_authority = entry->infos.owner_id;
-        pending.request_type = message_type::lobby_member_update;
-        pending.request_payload = writer.data();
-        for (std::size_t i = 0; i < object->member_deleted.size(); ++i) {
-            pending.private_member_deleted.push_back(object->member_deleted[i]);
-        }
-        for (std::size_t i = 0; i < object->member_set.size(); ++i) {
-            if (is_public_attribute(object->member_set[i])) {
-                pending.private_member_deleted.push_back(object->member_set[i].key);
-            } else {
-                upsert_attribute(pending.private_member_set, object->member_set[i]);
-            }
-        }
-        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-        pending.next_retry = now;
-        pending.deadline = now + mutation_timeout;
-        frame_result* const pending_result = result.get();
-        pending_mutations_[pending_result] = pending;
-        if (!callbacks_.add_callback(this, std::move(result))) {
-            return;
-        }
-        std::map<frame_result*, pending_mutation>::iterator retained =
-            pending_mutations_.find(pending_result);
-        if (retained != pending_mutations_.end()) {
-            send_pending_mutation(retained->second);
-        }
+        request_member_update(*entry, *self, *object, projected.public_member,
+                              reinterpret_cast<completion_delegate>(delegate), client_data);
     }
 }
 
