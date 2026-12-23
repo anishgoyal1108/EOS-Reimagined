@@ -135,6 +135,15 @@ std::string text_or_empty(const char* value) {
     return (value != 0) ? value : std::string();
 }
 
+bool values_fit(const session_infos& infos) {
+    for (const session_attribute& attribute : infos.attributes) {
+        if (attribute.as_string.size() > max_attribute_value_length) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Copy one EOS attribute into the shape we keep and put on the wire.
 bool read_attribute(const EOS_Sessions_AttributeData* data, session_attribute& out) {
     if (data == 0 || data->Key == 0 || data->Key[0] == '\0') {
@@ -156,7 +165,8 @@ bool read_attribute(const EOS_Sessions_AttributeData* data, session_attribute& o
             out.as_double = data->Value.AsDouble;
             return true;
         case EOS_EAttributeType::EOS_AT_STRING:
-            if (data->Value.AsUtf8 == 0) {
+            if (data->Value.AsUtf8 == 0 ||
+                std::strlen(data->Value.AsUtf8) > max_attribute_value_length) {
                 return false;
             }
             out.as_string = data->Value.AsUtf8;
@@ -1395,6 +1405,9 @@ void sdk_sessions::search_release(void* handle) {
 
 // Does this session answer that question?
 bool sdk_sessions::session_matches(const session_infos& infos, const session_search& query) const {
+    if (!values_fit(infos)) {
+        return false;
+    }
     // A session nobody may find is not found.
     if (infos.permission_level == static_cast<i32>(EOS_EOnlineSessionPermissionLevel::EOS_OSPF_InviteOnly)) {
         return false;
@@ -1782,9 +1795,16 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
         // advertise, not ours, or a searcher would see the same session from every member.
         if (message.game_id == settings_.product_id()) {
             std::map<std::string, session>::const_iterator it = sessions_.begin();
+            std::size_t answer_bytes = 0;
             for (; it != sessions_.end(); ++it) {
                 if (it->second.local_state == session::hosting &&
                     session_matches(it->second.infos, query)) {
+                    byte_writer row;
+                    serialize(row, it->second.infos);
+                    if (answer_bytes + row.data().size() > max_search_answer_bytes) {
+                        continue;
+                    }
+                    answer_bytes += row.data().size();
                     answer.sessions.push_back(it->second.infos);
                     if (answer.sessions.size() == query.max_results) {
                         break;
@@ -1960,7 +1980,7 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
 
     if (message.type_tag == static_cast<u16>(message_type::session_infos)) {
         session_infos infos;
-        if (!deserialize(reader, infos) || !reader.at_end()) {
+        if (!deserialize(reader, infos) || !reader.at_end() || !values_fit(infos)) {
             return true;
         }
         session* entry = find_by_id(infos.session_id);

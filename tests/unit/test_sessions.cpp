@@ -1328,3 +1328,122 @@ TEST_CASE("a companion join takes no session its peer has no right to offer") {
     CHECK(outcome(other) == join_outcome::no_room);
     CHECK(fx.events.live_count() == 1);
 }
+
+TEST_CASE("a session string value holds as many bytes as a lobby one") {
+    sessions_fixture fx;
+    fx.host("game", "Coop", 4);
+    EOS_Sessions_UpdateSessionModificationOptions open = {};
+    open.ApiVersion = EOS_SESSIONS_UPDATESESSIONMODIFICATION_API_LATEST;
+    open.SessionName = "game";
+    EOS_HSessionModification modification = 0;
+    REQUIRE(fx.sessions.update_session_modification(&open, &modification) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 10;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+
+    const auto add = [&](const std::string& value) {
+        EOS_Sessions_AttributeData data = string_attribute("rules", value.c_str());
+        EOS_SessionModification_AddAttributeOptions options = {};
+        options.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+        options.SessionAttribute = &data;
+        return fx.sessions.modification_add_attribute(modification, &options);
+    };
+    const auto ask = [&](const std::string& value) {
+        EOS_Sessions_AttributeData data = string_attribute("rules", value.c_str());
+        EOS_SessionSearch_SetParameterOptions options = {};
+        options.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+        options.Parameter = &data;
+        options.ComparisonOp = EOS_EComparisonOp::EOS_CO_EQUAL;
+        return fx.sessions.search_set_parameter(search, &options);
+    };
+    const std::string longest(8192, 'v');
+    CHECK(add(longest) == EOS_EResult::EOS_Success);
+    CHECK(add(longest + "v") == EOS_EResult::EOS_InvalidParameters);
+    CHECK(ask(longest) == EOS_EResult::EOS_Success);
+    CHECK(ask(longest + "v") == EOS_EResult::EOS_InvalidParameters);
+
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = modification;
+    fx.sessions.update_session(&update, 0, on_update);
+    fx.callbacks.tick();
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    CHECK(fx.sessions.search_result_count(search) == 1);
+    fx.sessions.search_release(search);
+    fx.sessions.modification_release(modification);
+}
+
+TEST_CASE("a session with a longer string value is not taken from a peer") {
+    sessions_fixture fx;
+    const std::string peer = "0002aaaabbbbccccddddeeeeffff0097";
+    EOS_UI_EventId event = 0;
+    EOS_Sessions_AddNotifyJoinSessionAcceptedOptions listen = {};
+    listen.ApiVersion = EOS_SESSIONS_ADDNOTIFYJOINSESSIONACCEPTED_API_LATEST;
+    fx.sessions.add_notify_join_session_accepted(
+        &listen, &event, [](const EOS_Sessions_JoinSessionAcceptedCallbackInfo* info) {
+            *static_cast<EOS_UI_EventId*>(info->ClientData) = info->UiEventId;
+        });
+    session_infos row;
+    row.session_id = "offered";
+    row.owner_id = peer;
+    row.max_players = 4;
+    row.open_slots = 4;
+    row.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+    row.attributes.resize(1);
+    row.attributes[0].key = "rules";
+    row.attributes[0].value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_STRING);
+    const auto from_peer = [&](message_type type, const byte_writer& payload) {
+        net_envelope envelope;
+        envelope.type_tag = static_cast<u16>(type);
+        envelope.source_id = peer;
+        envelope.payload = payload.data();
+        fx.sessions.on_network_message(envelope);
+    };
+    const auto offer = [&](std::size_t length) {
+        const u64 id = fx.sessions.begin_join_accept(
+            id_registry::instance().get_product_user_id(peer), fx.me());
+        row.attributes[0].as_string = std::string(length, 'v');
+        session_search_response answer;
+        answer.search_id = fx.sessions.requests().find(id)->search_id;
+        answer.sessions.push_back(row);
+        byte_writer writer;
+        serialize(writer, answer);
+        from_peer(message_type::session_search_response, writer);
+        return fx.sessions.requests().find(id)->outcome;
+    };
+    CHECK(offer(8193) == join_outcome::no_room);
+    REQUIRE(offer(8192) == join_outcome::waiting);
+    fx.callbacks.tick();
+    REQUIRE(event != 0);
+
+    EOS_Sessions_CopySessionHandleByUiEventIdOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYSESSIONHANDLEBYUIEVENTID_API_LATEST;
+    copy.UiEventId = event;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(fx.sessions.copy_session_details_by_ui_event(&copy, &details) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionName = "joined";
+    join.SessionHandle = details;
+    join.LocalUserId = fx.me();
+    fx.sessions.join_session(&join, 0, [](const EOS_Sessions_JoinSessionCallbackInfo*) {});
+    const EOS_HActiveSession active = copy_active(fx, "joined");
+    for (const std::size_t length : {8193, 8192}) {
+        row.max_players = 6;
+        row.attributes[0].as_string = std::string(length, 'v');
+        byte_writer writer;
+        serialize(writer, row);
+        from_peer(message_type::session_infos, writer);
+        CHECK(active_max_players(fx, active) == (length == 8192 ? 6 : 4));
+    }
+    fx.sessions.active_release(active);
+    fx.sessions.details_release(details);
+}

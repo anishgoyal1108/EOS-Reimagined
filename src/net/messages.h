@@ -125,6 +125,9 @@ struct p2p_data {
 // Largest string value of one attribute, in bytes.
 constexpr std::size_t max_attribute_value_length = 8192;
 
+// Largest sum of the rows of one search answer: the router refuses a frame that is too large.
+constexpr std::size_t max_search_answer_bytes = max_message_size / 2;
+
 // One key/value a session advertises. The value's meaning is decided by `value_type`, which is
 // an EOS_EAttributeType: 0 bool, 1 int64, 2 double, 3 string.
 struct session_attribute {

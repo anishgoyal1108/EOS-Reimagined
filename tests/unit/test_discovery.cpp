@@ -1233,6 +1233,80 @@ TEST_CASE("a participant does not re-advertise the host's session to a third sea
     platform::net_shutdown();
 }
 
+TEST_CASE("a host whose sessions do not fit one answer still lists those that do") {
+    REQUIRE(platform::net_init());
+    mesh_node a;
+    mesh_node b;
+    a.start("mesh-large", 45820);
+    b.start("mesh-large", 45820);
+    pump3(a, b, b, [&]() {
+        return a.connect.known_peer_count() == 1 && b.connect.known_peer_count() == 1;
+    });
+    REQUIRE(b.connect.known_peer_count() == 1);
+
+    const std::string value(max_attribute_value_length, 'v');
+    const char* const names[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9 small"};
+    for (std::size_t i = 0; i < 9; i++) {
+        EOS_Sessions_CreateSessionModificationOptions create = {};
+        create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+        create.SessionName = names[i];
+        create.BucketId = "Coop";
+        create.MaxPlayers = i == 8 ? 2 : 4;
+        create.LocalUserId = a.id();
+        EOS_HSessionModification modification = 0;
+        REQUIRE(a.sessions.create_session_modification(&create, &modification) ==
+                EOS_EResult::EOS_Success);
+        for (int k = 0; k < (i == 8 ? 0 : EOS_SESSIONMODIFICATION_MAX_SESSION_ATTRIBUTES); k++) {
+            const std::string key = std::to_string(k);
+            EOS_Sessions_AttributeData data = {};
+            data.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+            data.Key = key.c_str();
+            data.ValueType = EOS_EAttributeType::EOS_AT_STRING;
+            data.Value.AsUtf8 = value.c_str();
+            EOS_SessionModification_AddAttributeOptions add = {};
+            add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+            add.SessionAttribute = &data;
+            REQUIRE(a.sessions.modification_add_attribute(modification, &add) ==
+                    EOS_EResult::EOS_Success);
+        }
+        EOS_Sessions_UpdateSessionOptions update = {};
+        update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+        update.SessionModificationHandle = modification;
+        a.sessions.update_session(&update, 0, on_host_update);
+        a.cb.tick();
+        a.sessions.modification_release(modification);
+    }
+
+    EOS_HSessionSearch search = bucket_search(b.sessions, b.id(), "Coop");
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = b.id();
+    g_found = false;
+    b.sessions.search_find(search, &find, 0, on_found);
+    pump3(a, b, b, [&]() { return g_found; });
+    CHECK(g_found);
+    const u32 rows = b.sessions.search_result_count(search);
+    CHECK(rows == 4); // three of half a MiB each and the small one
+    u32 small = 0;
+    for (u32 i = 0; i < rows; i++) {
+        EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+        pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+        pick.SessionIndex = i;
+        EOS_HSessionDetails details = 0;
+        REQUIRE(b.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+        EOS_SessionDetails_Info* info = 0;
+        REQUIRE(b.sessions.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+        small += info->Settings->NumPublicConnections == 2 ? 1 : 0;
+        release_session_details_info(info);
+        b.sessions.details_release(details);
+    }
+    CHECK(small == 1);
+    b.sessions.search_release(search);
+    a.stop();
+    b.stop();
+    platform::net_shutdown();
+}
+
 // The connection-bound-identity hardening: once a peer is in the mesh, the socket a frame arrives
 // on decides who it is from, and a frame meant for someone else is not delivered.
 namespace {

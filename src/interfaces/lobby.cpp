@@ -62,7 +62,6 @@ const std::size_t max_wire_bucket_length = EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_L
 // String values of one attribute set together, so that a lobby of 64 full members fits one frame.
 const std::size_t max_lobby_value_bytes = 128 * 1024;
 const std::size_t max_member_value_bytes = 32 * 1024;
-const std::size_t max_search_answer_bytes = max_message_size / 2;
 
 const char* const key_bucket = EOS_LOBBY_SEARCH_BUCKET_ID;
 const char* const key_min_members = EOS_LOBBY_SEARCH_MINCURRENTMEMBERS;

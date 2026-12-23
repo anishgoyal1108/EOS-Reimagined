@@ -45,4 +45,5 @@ Envelope `kSession` + `kSessionsSearch`. Sub `Session_Message_pb{ sessions_reque
 
 ## Reimpl notes / follow-ups
 - Reimpl: session store keyed by name; advertise `Session_Infos` to members; answer searches by attribute-matching local sessions; join = request/response with a pending FrameResult (5 s timeout).
+- `AddAttribute` and `SetParameter` answer `EOS_InvalidParameters` for a string value over 8,192 bytes, as in Lobby. A host whose matching sessions exceed 2 MiB leaves out of its answer those that do not fit.
 - Follow-ups: attribute comparison ops in `_SessionMatchFromAttributes`; `SendSessionNativeInviteRequested` (overlay/native invite integration).

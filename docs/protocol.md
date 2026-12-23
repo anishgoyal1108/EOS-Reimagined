@@ -206,6 +206,10 @@ collections additionally cap members, Lobby attributes, member attributes, and u
 value holds at most 8,192 bytes, the string values of one Lobby 128 KiB and those of one member 32 KiB,
 so every Lobby snapshot fits one frame. A search answer stops at 2 MiB of rows.
 
+A Session string value has the same limit of 8,192 bytes, and a Session that breaks it is not taken from
+a peer. An answer to a Session search holds 2 MiB of rows too: a Session that does not fit is left out,
+and smaller ones after it still go.
+
 ## Hard resource and work bounds
 
 The router enforces these limits before retaining bytes or admitting more work:
