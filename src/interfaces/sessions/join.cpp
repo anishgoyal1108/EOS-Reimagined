@@ -12,6 +12,17 @@
 
 namespace eosr {
 
+namespace {
+
+// A match already under way is only joinable if the host said so.
+bool is_joinable(const session_infos& infos) {
+    return infos.state == static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending) ||
+           (infos.state == static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_InProgress) &&
+            infos.allow_join_in_progress);
+}
+
+} // namespace
+
 void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, void* client_data,
                                 EOS_Sessions_OnJoinSessionCallback delegate) {
     if (delegate == 0) {
@@ -33,11 +44,7 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
         return;
     }
 
-    // A match already under way is only joinable if the host said so.
-    const i32 state = found->infos.state;
-    const bool in_progress = state == static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_InProgress);
-    const bool pending = state == static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
-    if (!(pending || (in_progress && found->infos.allow_join_in_progress))) {
+    if (!is_joinable(found->infos)) {
         complete(EOS_EResult::EOS_Sessions_NotAllowed);
         return;
     }
@@ -90,8 +97,9 @@ bool sdk_sessions::on_session_join_request(const net_envelope& message) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Sessions_NotAllowed);
     } else if (contains(entry->infos.registered_players, message.source_id)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
-    } else if (entry->infos.permission_level ==
-               static_cast<i32>(EOS_EOnlineSessionPermissionLevel::EOS_OSPF_InviteOnly)) {
+    } else if (!is_joinable(entry->infos) ||
+               entry->infos.permission_level ==
+                   static_cast<i32>(EOS_EOnlineSessionPermissionLevel::EOS_OSPF_InviteOnly)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Sessions_NotAllowed);
     } else if (entry->infos.registered_players.size() >= entry->infos.max_players) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Sessions_TooManyPlayers);

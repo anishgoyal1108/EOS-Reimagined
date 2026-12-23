@@ -2391,3 +2391,85 @@ TEST_CASE("a session search takes a row only from the host that owns it") {
     peer.stop();
     platform::net_shutdown();
 }
+
+TEST_CASE("a handle from before the start does not open a closed match") {
+    REQUIRE(platform::net_init());
+    mesh_node host;
+    mesh_node guest;
+    host.start("mesh-state", 45820);
+    guest.start("mesh-state", 45820);
+    pump(host.net, guest.net, [&]() {
+        return host.connect.known_peer_count() == 1 && guest.connect.known_peer_count() == 1;
+    });
+    REQUIRE(host.connect.known_peer_count() == 1);
+    REQUIRE(guest.connect.known_peer_count() == 1);
+    host_session_score(host, "match", 1);
+
+    // This handle goes on saying that the session is pending.
+    g_found = false;
+    EOS_HSessionSearch search = bucket_search(guest.sessions, guest.id(), "Coop");
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = guest.id();
+    guest.sessions.search_find(search, &find, 0, on_found);
+    const auto until = [&](const bool& done) {
+        pump(host.net, guest.net, [&]() {
+            host.cb.tick();
+            guest.cb.tick();
+            return done;
+        });
+    };
+    until(g_found);
+    REQUIRE(guest.sessions.search_result_count(search) == 1);
+    EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+    pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(guest.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+
+    const auto join = [&](const char* name) {
+        EOS_Sessions_JoinSessionOptions options = {};
+        options.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+        options.SessionName = name;
+        options.SessionHandle = details;
+        options.LocalUserId = guest.id();
+        g_joined = false;
+        guest.sessions.join_session(&options, 0, on_joined);
+        until(g_joined);
+        REQUIRE(g_joined);
+        return g_join_result;
+    };
+    const auto allow_join_in_progress = [&]() {
+        EOS_Sessions_UpdateSessionModificationOptions open = {};
+        open.ApiVersion = EOS_SESSIONS_UPDATESESSIONMODIFICATION_API_LATEST;
+        open.SessionName = "match";
+        EOS_HSessionModification modification = 0;
+        REQUIRE(host.sessions.update_session_modification(&open, &modification) ==
+                EOS_EResult::EOS_Success);
+        EOS_SessionModification_SetJoinInProgressAllowedOptions allow = {};
+        allow.ApiVersion = EOS_SESSIONMODIFICATION_SETJOININPROGRESSALLOWED_API_LATEST;
+        allow.bAllowJoinInProgress = EOS_TRUE;
+        REQUIRE(host.sessions.modification_set_join_in_progress(modification, &allow) ==
+                EOS_EResult::EOS_Success);
+        EOS_Sessions_UpdateSessionOptions update = {};
+        update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+        update.SessionModificationHandle = modification;
+        host.sessions.update_session(&update, 0, on_host_update);
+        host.cb.tick();
+        host.sessions.modification_release(modification);
+    };
+    EOS_Sessions_StartSessionOptions start = {};
+    start.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    start.SessionName = "match";
+    host.sessions.start_session(&start, 0, [](const EOS_Sessions_StartSessionCallbackInfo*) {});
+    host.cb.tick();
+
+    CHECK(join("closed") == EOS_EResult::EOS_Sessions_NotAllowed);
+    allow_join_in_progress();
+    CHECK(join("open") == EOS_EResult::EOS_Success);
+
+    guest.sessions.details_release(details);
+    guest.sessions.search_release(search);
+    guest.stop();
+    host.stop();
+    platform::net_shutdown();
+}

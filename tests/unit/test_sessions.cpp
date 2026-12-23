@@ -2004,3 +2004,85 @@ TEST_CASE("a host's update cannot give its session to another player") {
     fx.sessions.active_release(active);
     fx.sessions.details_release(details);
 }
+
+TEST_CASE("a host seats a joiner by the state of its session") {
+    sessions_fixture fx;
+    const std::string id = fx.host("match", "Coop", 4);
+    const std::string peer(32, 'a');
+    const auto send = [&](message_type type, const byte_writer& payload) {
+        net_envelope envelope;
+        envelope.type_tag = static_cast<u16>(type);
+        envelope.source_id = peer;
+        envelope.game_id = fx.settings.product_id();
+        envelope.payload = payload.data();
+        return envelope;
+    };
+    connect_infos infos;
+    infos.product_user_id = peer;
+    byte_writer hello;
+    serialize(hello, infos);
+    REQUIRE(fx.connect.on_network_message(send(message_type::connect_response, hello)));
+    REQUIRE(fx.connect.is_known_peer(peer));
+
+    const EOS_HActiveSession active = copy_active(fx, "match");
+    const auto seated = [&]() {
+        session_join_request request;
+        request.session_id = id;
+        byte_writer writer;
+        serialize(writer, request);
+        fx.sessions.on_network_message(send(message_type::session_join_request, writer));
+        return fx.sessions.active_registered_count(active) == 2;
+    };
+    const auto leave = [&]() {
+        session_members notice;
+        notice.session_id = id;
+        notice.player_ids.push_back(peer);
+        byte_writer writer;
+        serialize(writer, notice);
+        fx.sessions.on_network_message(send(message_type::session_unregister, writer));
+        REQUIRE(fx.sessions.active_registered_count(active) == 1);
+    };
+    const auto allow_join_in_progress = [&](EOS_Bool allowed) {
+        EOS_Sessions_UpdateSessionModificationOptions open = {};
+        open.ApiVersion = EOS_SESSIONS_UPDATESESSIONMODIFICATION_API_LATEST;
+        open.SessionName = "match";
+        EOS_HSessionModification modification = 0;
+        REQUIRE(fx.sessions.update_session_modification(&open, &modification) ==
+                EOS_EResult::EOS_Success);
+        EOS_SessionModification_SetJoinInProgressAllowedOptions allow = {};
+        allow.ApiVersion = EOS_SESSIONMODIFICATION_SETJOININPROGRESSALLOWED_API_LATEST;
+        allow.bAllowJoinInProgress = allowed;
+        REQUIRE(fx.sessions.modification_set_join_in_progress(modification, &allow) ==
+                EOS_EResult::EOS_Success);
+        EOS_Sessions_UpdateSessionOptions update = {};
+        update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+        update.SessionModificationHandle = modification;
+        fx.sessions.update_session(&update, 0, on_update);
+        fx.callbacks.tick();
+        fx.sessions.modification_release(modification);
+    };
+
+    CHECK(seated());
+    leave();
+    EOS_Sessions_StartSessionOptions start = {};
+    start.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    start.SessionName = "match";
+    fx.sessions.start_session(&start, 0, on_simple);
+    fx.callbacks.tick();
+    CHECK_FALSE(seated());
+    allow_join_in_progress(EOS_TRUE);
+    CHECK(seated());
+    allow_join_in_progress(EOS_FALSE);
+    CHECK(seated()); // a seat already taken stays
+    leave();
+
+    EOS_Sessions_EndSessionOptions end = {};
+    end.ApiVersion = EOS_SESSIONS_ENDSESSION_API_LATEST;
+    end.SessionName = "match";
+    fx.sessions.end_session(&end, 0,
+                            reinterpret_cast<EOS_Sessions_OnEndSessionCallback>(on_simple));
+    fx.callbacks.tick();
+    REQUIRE(active_state(fx, active) == EOS_EOnlineSessionState::EOS_OSS_Ended);
+    CHECK_FALSE(seated());
+    fx.sessions.active_release(active);
+}
