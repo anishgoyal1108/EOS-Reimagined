@@ -40,7 +40,7 @@ manager::run_io_result manager_run_filesystem::list_directory(
     DIR* directory = opendir(path.c_str());
     if (directory == 0) return errno_result(errno);
     errno = 0;
-    struct dirent* native = 0;
+    const struct dirent* native = 0;
     while (out.size() <= 4096 && (native = readdir(directory)) != 0) {
         const std::string name = native->d_name;
         if (name == "." || name == "..") continue;

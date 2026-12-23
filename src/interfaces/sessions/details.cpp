@@ -93,7 +93,7 @@ EOS_EResult sdk_sessions::details_copy_info(void* handle, EOS_SessionDetails_Inf
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    details_object* object = details_.find(handle);
+    const details_object* object = details_.find(handle);
     if (object == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
@@ -120,7 +120,7 @@ EOS_EResult sdk_sessions::details_copy_attribute_by_index(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    details_object* object = details_.find(handle);
+    const details_object* object = details_.find(handle);
     if (object == 0 || options == 0 ||
         !version_ok(options->ApiVersion,
                     EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYINDEX_API_LATEST)) {
@@ -139,7 +139,7 @@ EOS_EResult sdk_sessions::details_copy_attribute_by_key(
         return EOS_EResult::EOS_InvalidParameters;
     }
     *out = 0;
-    details_object* object = details_.find(handle);
+    const details_object* object = details_.find(handle);
     if (object == 0 || options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST) ||
         options->AttrKey == 0) {
@@ -188,7 +188,7 @@ EOS_EResult sdk_sessions::copy_active_session_handle(
         options->SessionName == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    session* entry = find_by_name(options->SessionName);
+    const session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
         return EOS_EResult::EOS_NotFound;
     }

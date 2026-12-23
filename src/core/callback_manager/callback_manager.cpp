@@ -266,7 +266,7 @@ bool callback_manager::add_callback(i_run_callback* owner,
         return false;
     }
     // Preserve the async correlation established by the exported call across later ticks.
-    tracer& trace = global_tracer();
+    const tracer& trace = global_tracer();
     if (trace.enabled() && result->trace_corr().empty()) {
         result->set_trace(trace.pending_fn(), trace.pending_corr());
     }

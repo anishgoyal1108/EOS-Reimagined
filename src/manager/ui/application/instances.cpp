@@ -542,7 +542,7 @@ void manager_window::delete_instance() {
 }
 
 void manager_window::open_instance_folder() {
-    stored_game* game = selected_game();
+    const stored_game* game = selected_game();
     if (game == 0 || selected_instance_ >= game->state.instances.size()) return;
     const platform::manager_action_result opened = platform::manager_open_location(
         game->state.instances[selected_instance_].data_dir, false);

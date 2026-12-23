@@ -126,7 +126,7 @@ manager::transaction_io_result manager_transaction_filesystem::in_use(
         return manager::transaction_io_result::io_error;
     }
     std::size_t inspected = 0;
-    struct dirent* entry = 0;
+    const struct dirent* entry = 0;
     while (inspected < 131072 && (entry = readdir(proc)) != 0) {
         if (!numeric_name(entry->d_name)) {
             continue;

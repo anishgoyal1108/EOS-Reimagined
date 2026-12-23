@@ -1090,7 +1090,7 @@ void sdk_p2p::fire_connection_notifications(const notification_batch& batch,
             if (!note) {
                 continue;
             }
-            EOS_P2P_SocketId* event_socket = new EOS_P2P_SocketId(socket);
+            const EOS_P2P_SocketId* event_socket = new EOS_P2P_SocketId(socket);
 
             if (event.type == pending_event::request) {
                 EOS_P2P_OnIncomingConnectionRequestInfo* info =

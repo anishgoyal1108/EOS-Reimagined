@@ -26,7 +26,7 @@ void add_adapter_broadcasts(std::vector<u32>& out) {
     }
 
     for (IP_ADAPTER_INFO* adapter = adapters; adapter != 0; adapter = adapter->Next) {
-        for (IP_ADDR_STRING* address = &adapter->IpAddressList; address != 0;
+        for (const IP_ADDR_STRING* address = &adapter->IpAddressList; address != 0;
              address = address->Next) {
             const u32 ip = ntohl(inet_addr(address->IpAddress.String));
             const u32 mask = ntohl(inet_addr(address->IpMask.String));

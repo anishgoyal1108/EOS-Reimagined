@@ -92,7 +92,7 @@ void sdk_lobby::send_pending_join_ack(const std::string& lobby_id) {
     if (pending == pending_join_acks_.end()) {
         return;
     }
-    lobby* entry = find_lobby(lobby_id);
+    const lobby* entry = find_lobby(lobby_id);
     if (entry == 0 || entry->local_membership_epoch != pending->second.local_membership_epoch ||
         entry->infos.incarnation != pending->second.ack.incarnation) {
         pending_join_acks_.erase(pending);
@@ -125,7 +125,7 @@ bool sdk_lobby::prepare_join_cleanup(pending_join& pending) {
         entry->infos.owner_id == settings_.product_user_id()) {
         return false;
     }
-    lobby_member* self = find_member(entry->infos, settings_.product_user_id());
+    const lobby_member* self = find_member(entry->infos, settings_.product_user_id());
     if (self == 0 || self->revision == 0) {
         return false;
     }
@@ -153,7 +153,7 @@ bool sdk_lobby::prepare_join_cleanup(pending_join& pending) {
 }
 
 void sdk_lobby::send_pending_join_cleanup(pending_join& pending) {
-    lobby* entry = find_lobby(pending.request.lobby_id);
+    const lobby* entry = find_lobby(pending.request.lobby_id);
     if (entry == 0 || entry->local_membership_epoch != pending.local_membership_epoch ||
         entry->infos.incarnation != pending.request.incarnation ||
         (entry->local_state != lobby::admitting && entry->local_state != lobby::joined &&
@@ -604,7 +604,7 @@ void sdk_lobby::reap_provisional_joins(std::chrono::steady_clock::time_point now
             entry->infos.incarnation != admission.incarnation) {
             continue;
         }
-        lobby_member* member = find_member(entry->infos, peer);
+        const lobby_member* member = find_member(entry->infos, peer);
         if (member == 0 || member->revision != admission.member_revision) {
             continue;
         }
@@ -657,7 +657,7 @@ void sdk_lobby::join_lobby(const EOS_Lobby_JoinLobbyOptions* options, void* clie
                    EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
-    details_object* details =
+    const details_object* details =
         (options != 0) ? details_.find(options->LobbyDetailsHandle) : 0;
     if (details == 0 || !is_local_user(options->LocalUserId)) {
         deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
@@ -1012,7 +1012,7 @@ bool sdk_lobby::on_lobby_join_response(const net_envelope& message) {
     }
     std::map<frame_result*, pending_join>::iterator it = pending_joins_.begin();
     for (; it != pending_joins_.end(); ++it) {
-        pending_join& pending = it->second;
+        const pending_join& pending = it->second;
         if (pending.request.request_id != answer.request_id || pending.probing_by_id ||
             pending.request.lobby_id != answer.lobby_id ||
             pending.target_authority != message.source_id) {
@@ -1044,7 +1044,7 @@ bool sdk_lobby::on_lobby_join_ack(const net_envelope& message) {
         provisional->second.lobby_id == acknowledgement.lobby_id &&
         provisional->second.incarnation == acknowledgement.incarnation) {
         lobby* entry = find_lobby(acknowledgement.lobby_id);
-        lobby_member* member = entry != 0 ? find_member(entry->infos, message.source_id) : 0;
+        const lobby_member* member = entry != 0 ? find_member(entry->infos, message.source_id) : 0;
         if (entry != 0 && entry->local_state == lobby::hosting &&
             entry->infos.incarnation == acknowledgement.incarnation && member != 0 &&
             member->revision == provisional->second.member_revision) {

@@ -419,7 +419,7 @@ int install_and_launch(int argc, char** argv) {
     }
 
     // 3. Target: scan and pick the unique recommended windows_x86_64 EOS target.
-    managed_target* target = 0;
+    const managed_target* target = 0;
     {
         const target_scan_result scan = scan_eos_targets(state.install_root, discovery_files);
         const target_recommendation recommendation =

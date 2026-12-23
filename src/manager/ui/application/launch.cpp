@@ -73,8 +73,8 @@ void manager_window::launch_watch_cb(void* self) {
 
 void manager_window::launch_game() {
     stored_game* game = selected_game();
-    managed_target* target = game == 0 ? 0 : active_target(*game);
-    managed_instance* instance = game == 0 ? 0 : active_instance(*game);
+    const managed_target* target = game == 0 ? 0 : active_target(*game);
+    const managed_instance* instance = game == 0 ? 0 : active_instance(*game);
     if (game == 0 || target == 0 || instance == 0 || game->state.manual ||
         game->state.steam_app_id.empty()) {
         set_status("LAUNCH UNAVAILABLE · standard launch requires a discovered Steam game", true);
@@ -115,8 +115,8 @@ void manager_window::launch_game() {
 
 void manager_window::launch_after_install() {
     stored_game* game = selected_game();
-    managed_target* target = game == 0 ? 0 : active_target(*game);
-    managed_instance* instance = game == 0 ? 0 : active_instance(*game);
+    const managed_target* target = game == 0 ? 0 : active_target(*game);
+    const managed_instance* instance = game == 0 ? 0 : active_instance(*game);
     if (game == 0 || target == 0 || instance == 0 ||
         game->state.id != pending_launch_game_id_ ||
         target->id != pending_launch_target_id_ ||
@@ -149,8 +149,8 @@ void manager_window::dispatch_steam_launch() {
         return;
     }
     stored_game* game = selected_game();
-    managed_target* target = game == 0 ? 0 : active_target(*game);
-    managed_instance* instance = game == 0 ? 0 : active_instance(*game);
+    const managed_target* target = game == 0 ? 0 : active_target(*game);
+    const managed_instance* instance = game == 0 ? 0 : active_instance(*game);
     if (game == 0 || target == 0 || instance == 0 ||
         game->state.id != pending_launch_game_id_ ||
         target->id != pending_launch_target_id_ ||

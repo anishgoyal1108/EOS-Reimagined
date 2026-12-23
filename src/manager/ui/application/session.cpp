@@ -136,7 +136,7 @@ void manager_window::start_session() {
     }
     manager_session_config config;
     config.display_name = "Manager";
-    managed_instance* instance = active_instance(*game);
+    const managed_instance* instance = active_instance(*game);
     if (instance != 0) {
         manager_configuration configuration;
         std::string bytes;

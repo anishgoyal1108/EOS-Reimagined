@@ -99,7 +99,7 @@ EOS_EResult sdk_sessions::update_session_modification(
         options->SessionName == 0 || options->SessionName[0] == '\0') {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    session* entry = find_by_name(options->SessionName);
+    const session* entry = find_by_name(options->SessionName);
     if (entry == 0) {
         return EOS_EResult::EOS_NotFound;
     }

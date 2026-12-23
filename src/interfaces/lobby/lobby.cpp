@@ -583,7 +583,7 @@ EOS_EResult sdk_lobby::update_lobby_modification(
     if (options->LobbyId == 0 || !is_local_user(options->LocalUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    lobby* entry = find_lobby(options->LobbyId);
+    const lobby* entry = find_lobby(options->LobbyId);
     if (entry == 0 || !is_game_visible(*entry)) {
         return EOS_EResult::EOS_NotFound;
     }
@@ -676,7 +676,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
     apply_attribute_deltas(effective_public_lobby_attributes,
                            effective_private_lobby_attributes, object->lobby_set,
                            object->lobby_deleted);
-    lobby_member* self = find_member(entry->infos, settings_.product_user_id());
+    const lobby_member* self = find_member(entry->infos, settings_.product_user_id());
     std::vector<session_attribute> effective_public_member_attributes;
     std::vector<session_attribute> effective_private_member_attributes =
         entry->private_member_attributes;
@@ -1320,7 +1320,7 @@ bool sdk_lobby::cb_run_frame() {
     std::map<std::string, pending_join_ack>::iterator acknowledgement =
         pending_join_acks_.begin();
     while (acknowledgement != pending_join_acks_.end()) {
-        lobby* entry = find_lobby(acknowledgement->first);
+        const lobby* entry = find_lobby(acknowledgement->first);
         if (now > acknowledgement->second.deadline || entry == 0 ||
             entry->local_membership_epoch !=
                 acknowledgement->second.local_membership_epoch ||
@@ -1425,7 +1425,7 @@ bool sdk_lobby::run_callbacks(frame_result& result) {
             return true;
         }
         if (join_it->second.cleaning_after_ack_timeout) {
-            lobby* entry = find_lobby(join_it->second.request.lobby_id);
+            const lobby* entry = find_lobby(join_it->second.request.lobby_id);
             if (entry == 0 ||
                 entry->local_membership_epoch != join_it->second.local_membership_epoch ||
                 entry->infos.incarnation != join_it->second.request.incarnation) {
@@ -1501,7 +1501,7 @@ void sdk_lobby::free_callback(frame_result& result) {
     std::string joined_lobby_id;
     std::map<frame_result*, pending_join>::iterator joined = pending_joins_.find(&result);
     if (joined != pending_joins_.end() && result.type_id() == cb_join && result.done()) {
-        common_completion_prefix* prefix = result.get_callback<common_completion_prefix>();
+        const common_completion_prefix* prefix = result.get_callback<common_completion_prefix>();
         if (prefix->result_code == EOS_EResult::EOS_Success) {
             lobby* entry = find_lobby(joined->second.request.lobby_id);
             if (entry != 0 &&

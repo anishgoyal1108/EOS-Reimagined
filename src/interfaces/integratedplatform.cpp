@@ -109,7 +109,7 @@ EOS_EResult add_container_entry(
 bool copy_container_entries(EOS_HIntegratedPlatformOptionsContainer handle,
                             std::vector<integrated_platform_entry>& out) {
     std::lock_guard<std::mutex> lock(g_container_mutex);
-    integrated_platform_container* container = g_containers.find(handle);
+    const integrated_platform_container* container = g_containers.find(handle);
     if (container == 0) {
         return false;
     }

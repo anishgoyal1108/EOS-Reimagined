@@ -89,7 +89,7 @@ bool manager_discovery_filesystem::list_file_names(const std::string& path,
         return false;
     }
     errno = 0;
-    struct dirent* entry = 0;
+    const struct dirent* entry = 0;
     while ((entry = readdir(directory)) != 0) {
         const std::string name = entry->d_name;
         if (name != "." && name != "..") {
@@ -114,7 +114,7 @@ bool manager_discovery_filesystem::list_directory(
         return false;
     }
     errno = 0;
-    struct dirent* entry = 0;
+    const struct dirent* entry = 0;
     while ((entry = readdir(directory)) != 0) {
         const std::string name = entry->d_name;
         if (name == "." || name == "..") {

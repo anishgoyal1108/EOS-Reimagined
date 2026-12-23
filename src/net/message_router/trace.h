@@ -28,7 +28,7 @@ inline trace_field peer_fp_field(const std::string& peer_id) {
 
 inline void net_reason(const std::string& event, const std::string& peer_id, const char* reason,
                        bool proved, bool failure = false) {
-    tracer& trace = global_tracer();
+    const tracer& trace = global_tracer();
     if (!trace.enabled()) {
         return;
     }

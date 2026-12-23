@@ -686,7 +686,7 @@ EOS_EResult sdk_presence::modification_set_join_info(
 // here. We accept a well-formed call so a game that uses them still runs; there is nothing to store.
 EOS_EResult sdk_presence::modification_set_template_id(
     void* handle, const EOS_PresenceModification_SetTemplateIdOptions* options) {
-    modification_object* object = modifications_.find(handle);
+    const modification_object* object = modifications_.find(handle);
     if (object == 0 || options == 0 ||
         !version_ok(options->ApiVersion, EOS_PRESENCEMODIFICATION_SETTEMPLATEID_API_LATEST) ||
         options->TemplateId == 0) {
@@ -697,7 +697,7 @@ EOS_EResult sdk_presence::modification_set_template_id(
 
 EOS_EResult sdk_presence::modification_set_template_data(
     void* handle, const EOS_PresenceModification_SetTemplateDataOptions* options) {
-    modification_object* object = modifications_.find(handle);
+    const modification_object* object = modifications_.find(handle);
     if (object == 0 || options == 0 ||
         !version_ok(options->ApiVersion, EOS_PRESENCEMODIFICATION_SETTEMPLATEDATA_API_LATEST) ||
         options->Key == 0) {

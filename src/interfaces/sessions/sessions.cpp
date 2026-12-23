@@ -661,7 +661,7 @@ bool sdk_sessions::run_callbacks(frame_result& result) {
     if (join_it != pending_joins_.end()) {
         if (now > join_it->second.deadline) {
             // The host never answered. The session we optimistically recorded is not ours.
-            session* entry = find_by_id(join_it->second.session_id);
+            const session* entry = find_by_id(join_it->second.session_id);
             if (entry != 0 && entry->local_state == session::joining) {
                 std::map<std::string, session>::iterator it = sessions_.begin();
                 for (; it != sessions_.end(); ++it) {

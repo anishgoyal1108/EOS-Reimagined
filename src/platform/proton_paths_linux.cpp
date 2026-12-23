@@ -135,7 +135,7 @@ bool select_runtime_mapping(const std::string& prefix, const std::string& runtim
         error = proton_path_error::prefix_missing;
         return false;
     }
-    struct dirent* entry = 0;
+    const struct dirent* entry = 0;
     while ((entry = readdir(directory)) != 0) {
         const std::string name = entry->d_name;
         if (!drive_mapping_name(name)) continue;
@@ -318,7 +318,7 @@ bool translate_host_path_for_proton(const std::string& prefix, const std::string
     std::string best_name;
     std::string best_target;
     char best_drive = 0;
-    struct dirent* entry = 0;
+    const struct dirent* entry = 0;
     while ((entry = readdir(directory)) != 0) {
         const std::string name = entry->d_name;
         if (!drive_mapping_name(name)) {

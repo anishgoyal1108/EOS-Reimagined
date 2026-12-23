@@ -126,7 +126,7 @@ EOS_EResult sdk_lobby::modification_set_allowed_platform_ids(
                     EOS_LOBBYMODIFICATION_SETALLOWEDPLATFORMIDS_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
-    modification_object* object = modifications_.find(handle);
+    const modification_object* object = modifications_.find(handle);
     if (object == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }

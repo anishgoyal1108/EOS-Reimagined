@@ -26,7 +26,7 @@ void sdk_lobby::send_pending_mutation(pending_mutation& pending) {
 
 void sdk_lobby::begin_remote_leave(lobby& entry, callback_type_id type, std::size_t info_size,
                                    completion_delegate delegate, void* client_data) {
-    lobby_member* self = find_member(entry.infos, settings_.product_user_id());
+    const lobby_member* self = find_member(entry.infos, settings_.product_user_id());
     if (self == 0 || self->revision == 0) {
         deliver_id(type, info_size, delegate, client_data, EOS_EResult::EOS_NotFound,
                    entry.infos.lobby_id);
@@ -373,7 +373,7 @@ bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
         answer.has_infos = true;
         answer.infos = public_network_snapshot(entry->infos);
     } else {
-        lobby_member* member = find_member(entry->infos, message.source_id);
+        const lobby_member* member = find_member(entry->infos, message.source_id);
         if (member == 0) {
             answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
             answer.has_infos = true;
@@ -685,7 +685,7 @@ bool sdk_lobby::on_lobby_mutation_response(const net_envelope& message) {
             : pending_mutation::updating;
     std::map<frame_result*, pending_mutation>::iterator it = pending_mutations_.begin();
     for (; it != pending_mutations_.end(); ++it) {
-        pending_mutation& pending = it->second;
+        const pending_mutation& pending = it->second;
         if (pending.kind != kind || pending.request_id != answer.request_id ||
             pending.lobby_id != answer.lobby_id ||
             pending.target_authority != message.source_id) {

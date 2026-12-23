@@ -226,7 +226,7 @@ bool manager_window::install_or_update(bool launch_after) {
 
 void manager_window::restore_target() {
     stored_game* game = selected_game();
-    managed_target* target = game == 0 ? 0 : active_target(*game);
+    const managed_target* target = game == 0 ? 0 : active_target(*game);
     if (game == 0 || target == 0) {
         set_status("Choose a managed EOS target first", true);
         return;
@@ -268,7 +268,7 @@ void manager_window::add_manual_game() {
 }
 
 void manager_window::open_game_folder() {
-    stored_game* game = selected_game();
+    const stored_game* game = selected_game();
     if (game == 0) return;
     const platform::manager_action_result opened =
         platform::manager_open_location(game->state.install_root, false);
