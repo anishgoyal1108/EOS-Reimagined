@@ -54,6 +54,9 @@ struct instance_operation {
     std::string instance_id;
 };
 
+// Lowercase letters, digits and single dashes, 24 at most; `fallback` when nothing is left.
+std::string instance_slug(const std::string& display, const std::string& fallback);
+
 instance_operation create_instance_model(game_state& game,
                                          const instance_create_request& request);
 instance_operation rename_instance_model(game_state& game, const std::string& id,

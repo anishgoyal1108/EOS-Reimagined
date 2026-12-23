@@ -25,11 +25,6 @@ namespace ui {
 
 namespace {
 
-std::string base_name(const std::string& path) {
-    const std::string::size_type at = path.find_last_of("/\\");
-    return at == std::string::npos ? path : path.substr(at + 1);
-}
-
 const char* target_evidence_name(const std::string& evidence) {
     if (evidence == "unity_x86_64_plugin_directory")
         return "Unity architecture-specific Plugins/x86_64 directory";

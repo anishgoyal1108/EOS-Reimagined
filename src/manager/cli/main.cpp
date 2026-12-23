@@ -81,33 +81,6 @@ const char* kind_name(eos_binary_kind kind) {
     return "unknown";
 }
 
-const char* install_code(install_result_code code) {
-    switch (code) {
-        case install_result_code::installed: return "installed";
-        case install_result_code::restored: return "restored";
-        case install_result_code::invalid_request: return "invalid_request";
-        case install_result_code::target_missing: return "target_missing";
-        case install_result_code::target_unsafe: return "target_unsafe";
-        case install_result_code::target_unwritable: return "target_unwritable";
-        case install_result_code::target_in_use: return "target_in_use";
-        case install_result_code::artifact_invalid: return "artifact_invalid";
-        case install_result_code::sidecar_exists: return "sidecar_exists";
-        case install_result_code::backup_failed: return "backup_failed";
-        case install_result_code::journal_failed: return "journal_failed";
-        case install_result_code::stage_failed: return "stage_failed";
-        case install_result_code::target_changed: return "target_changed";
-        case install_result_code::replace_failed: return "replace_failed";
-        case install_result_code::descriptor_failed: return "descriptor_failed";
-        case install_result_code::record_failed: return "record_failed";
-        case install_result_code::state_invalid: return "state_invalid";
-        case install_result_code::externally_changed: return "externally_changed";
-        case install_result_code::backup_invalid: return "backup_invalid";
-        case install_result_code::recovery_required: return "recovery_required";
-        case install_result_code::cleanup_incomplete: return "cleanup_incomplete";
-    }
-    return "unknown";
-}
-
 const char* state_name(installation_state state) {
     switch (state) {
         case installation_state::original: return "original";
@@ -164,7 +137,7 @@ int emit(const json_value& value, int code = 0) {
 
 json_value install_json(const install_result& result) {
     json_value out = json_object();
-    out.members["code"] = json_string(install_code(result.code));
+    out.members["code"] = json_string(install_code_name(result.code));
     out.members["detail"] = result.detail.empty() ? json_value() : json_string(result.detail);
     out.members["target_is_reimagined"] = json_bool(result.target_is_reimagined);
     return out;
@@ -273,29 +246,6 @@ int runs(const std::string& root) {
 }
 
 // --- install-and-launch: headless mirror of the GUI install_or_update + launch flow ------------
-
-std::string base_name(const std::string& path) {
-    const std::string::size_type at = path.find_last_of("/\\");
-    return at == std::string::npos ? path : path.substr(at + 1);
-}
-
-std::string safe_slug(const std::string& display) {
-    std::string out;
-    bool dash = false;
-    for (std::size_t i = 0; i < display.size() && out.size() < 24; i++) {
-        char c = display[i];
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
-            out.push_back(c);
-            dash = false;
-        } else if (!out.empty() && !dash) {
-            out.push_back('-');
-            dash = true;
-        }
-    }
-    while (!out.empty() && out[out.size() - 1] == '-') out.erase(out.size() - 1);
-    return out.empty() ? std::string("alpha") : out;
-}
 
 void emit_line(const json_value& value) { std::cout << serialize_json(value) << std::endl; }
 
@@ -561,7 +511,7 @@ int install_and_launch(int argc, char** argv) {
             request.model.id = platform::manager_random_id(id_error);
             if (request.model.id.empty())
                 return fail_phase("instance", "instance id unavailable: " + id_error);
-            request.model.slug = safe_slug(display_name);
+            request.model.slug = instance_slug(display_name, "alpha");
             request.model.display_name = display_name;
             request.model.instances_root = instance_storage;
             manager_configuration config =
@@ -639,13 +589,13 @@ int install_and_launch(int argc, char** argv) {
             run_installation(next, plan, transaction, transaction_files);
         if (result.code != install_result_code::installed)
             return fail_phase("install", std::string(action) + " failed: " +
-                                             install_code(result.code) +
+                                             install_code_name(result.code) +
                                              (result.detail.empty() ? "" : " (" + result.detail + ")"));
         json_value out = phase_object("install");
         out.members["ok"] = json_bool(true);
         out.members["action"] = json_string(action);
         out.members["state"] = json_string(state_name(health.state));
-        out.members["code"] = json_string(install_code(result.code));
+        out.members["code"] = json_string(install_code_name(result.code));
         out.members["target_is_reimagined"] = json_bool(result.target_is_reimagined);
         emit_line(out);
     }

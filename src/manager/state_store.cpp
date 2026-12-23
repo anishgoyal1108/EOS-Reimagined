@@ -93,14 +93,6 @@ bool write_new(const std::string& path, const std::string& bytes,
     return ok;
 }
 
-bool lowercase_hash(const std::string& value) {
-    if (value.size() != 64) return false;
-    for (std::size_t i = 0; i < value.size(); i++)
-        if (!((value[i] >= '0' && value[i] <= '9') ||
-              (value[i] >= 'a' && value[i] <= 'f'))) return false;
-    return true;
-}
-
 state_save_result save_result(state_save_code code, const std::string& detail) {
     state_save_result out;
     out.code = code;
@@ -112,7 +104,7 @@ state_save_result save_document(const state_save_request& request, const std::st
                                 transaction_filesystem& filesystem) {
     if (!manager_absolute_path(request.path) ||
         !manager_absolute_path(request.temporary_path) || request.path == request.temporary_path ||
-        (!request.expected_sha256.empty() && !lowercase_hash(request.expected_sha256))) {
+        (!request.expected_sha256.empty() && !is_lower_hex(request.expected_sha256, 64))) {
         return save_result(state_save_code::invalid_request,
                            "state path, stage path, or expected hash is invalid");
     }

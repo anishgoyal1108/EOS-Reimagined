@@ -134,6 +134,8 @@ struct installation_health {
     std::string detail;
 };
 
+const char* install_code_name(install_result_code code);
+
 install_result install_release(const install_request& request, transaction_filesystem& filesystem);
 install_result update_installation(const update_request& request,
                                    transaction_filesystem& filesystem);

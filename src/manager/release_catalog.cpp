@@ -5,6 +5,7 @@
 
 #include "manager/json.h"
 #include "manager/manager_state.h"
+#include "manager/sha256.h"
 
 namespace eosr {
 namespace manager {
@@ -28,14 +29,6 @@ bool release_version(const std::string& value) {
     if (value.compare(at, marker.size(), marker) != 0) return false;
     at += marker.size();
     return decimal_component(value, at) && at == value.size();
-}
-
-bool lower_hex(const std::string& value, std::size_t size) {
-    if (value.size() != size) return false;
-    for (std::size_t i = 0; i < value.size(); i++)
-        if (!((value[i] >= '0' && value[i] <= '9') ||
-              (value[i] >= 'a' && value[i] <= 'f'))) return false;
-    return true;
 }
 
 bool safe_relative(const std::string& value) {
@@ -100,7 +93,7 @@ bool parse_release_catalog(const std::string& bytes, const std::string& package_
     const json_value* files = json_member(root, "files");
     if (schema == 0 || schema->kind != json_kind::integer || schema->integer != 1 ||
         !string_member(root, "version", out.version) || !release_version(out.version) ||
-        !string_member(root, "commit", out.commit) || !lower_hex(out.commit, 40) ||
+        !string_member(root, "commit", out.commit) || !is_lower_hex(out.commit, 40) ||
         !string_member(root, "platform", out.platform) ||
         (out.platform != "linux" && out.platform != "windows") ||
         !string_member(root, "architecture", out.architecture) ||
@@ -121,7 +114,7 @@ bool parse_release_catalog(const std::string& bytes, const std::string& package_
             size == 0 || size->kind != json_kind::integer || size->integer < 0 ||
             static_cast<u64>(size->integer) >
                 static_cast<u64>((std::numeric_limits<std::size_t>::max)()) ||
-            !string_member(record, "sha256", hash) || !lower_hex(hash, 64) ||
+            !string_member(record, "sha256", hash) || !is_lower_hex(hash, 64) ||
             !string_member(record, "mode", mode) || !mode_string(mode)) {
             error = "package manifest contains an invalid or duplicate file record";
             return false;

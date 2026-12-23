@@ -12,26 +12,6 @@ const std::size_t max_token_bytes = 4096;
 const std::size_t max_depth = 16;
 const std::size_t max_entries = 100000;
 
-bool ascii_equal_case_insensitive(const std::string& left, const std::string& right) {
-    if (left.size() != right.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < left.size(); i++) {
-        char a = left[i];
-        char b = right[i];
-        if (a >= 'A' && a <= 'Z') {
-            a = static_cast<char>(a - 'A' + 'a');
-        }
-        if (b >= 'A' && b <= 'Z') {
-            b = static_cast<char>(b - 'A' + 'a');
-        }
-        if (a != b) {
-            return false;
-        }
-    }
-    return true;
-}
-
 class vdf_parser {
 public:
     explicit vdf_parser(const std::string& text) : text_(text), position_(0), entry_count_(0) {}
@@ -193,6 +173,26 @@ private:
 };
 
 } // namespace
+
+bool ascii_equal_case_insensitive(const std::string& left, const std::string& right) {
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < left.size(); i++) {
+        char a = left[i];
+        char b = right[i];
+        if (a >= 'A' && a <= 'Z') {
+            a = static_cast<char>(a - 'A' + 'a');
+        }
+        if (b >= 'A' && b <= 'Z') {
+            b = static_cast<char>(b - 'A' + 'a');
+        }
+        if (a != b) {
+            return false;
+        }
+    }
+    return true;
+}
 
 bool parse_vdf(const std::string& bytes, vdf_document& out, std::string& error) {
     out = vdf_document();

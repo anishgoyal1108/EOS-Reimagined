@@ -29,6 +29,7 @@ private:
 
 std::string sha256_hex(const unsigned char* data, std::size_t size);
 std::string sha256_hex(const std::string& data);
+bool is_lower_hex(const std::string& value, std::size_t size);
 
 } // namespace manager
 } // namespace eosr

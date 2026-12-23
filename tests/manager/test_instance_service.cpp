@@ -239,6 +239,15 @@ TEST_CASE("failed instance provisioning cleans owned paths and leaves the model 
     CHECK(store.directories.count(root + "/alice") == 1);
 }
 
+TEST_CASE("an instance slug is made from the display name") {
+    CHECK(instance_slug("Player One", "alpha") == "player-one");
+    CHECK(instance_slug("  --\xc3\x84" "b  C7--", "alpha") == "b-c7");
+    CHECK(instance_slug("", "alpha") == "alpha");
+    CHECK(instance_slug("!!!", "player") == "player");
+    CHECK(instance_slug(std::string(30, 'x'), "alpha") == std::string(24, 'x'));
+    CHECK(instance_slug(std::string(23, 'x') + " y", "alpha") == std::string(23, 'x'));
+}
+
 TEST_CASE("instance ids slugs and paths cannot collide") {
     game_state game = empty_game();
     REQUIRE(create_instance_model(

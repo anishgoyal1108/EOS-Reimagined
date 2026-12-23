@@ -1,5 +1,6 @@
 #include "manager/zip_writer.h"
 
+#include "manager/manager_paths.h"
 #include "manager/run_service.h"
 
 namespace eosr {
@@ -148,17 +149,6 @@ bool build_zip(const std::vector<zip_entry>& entries, std::vector<u8>& out) {
 
 namespace {
 
-std::string join_path(const std::string& base, const std::string& child) {
-    if (base.empty()) {
-        return child;
-    }
-    const char last = base[base.size() - 1];
-    if (last == '/' || last == '\\') {
-        return base + child;
-    }
-    return base + "/" + child;
-}
-
 std::string join_rel(const std::string& base, const std::string& child) {
     return base.empty() ? child : base + "/" + child;
 }
@@ -199,7 +189,7 @@ bool gather_zip_entries(run_filesystem& filesystem, const std::string& root, std
             if (item.name.empty() || item.name == "." || item.name == "..") {
                 continue;
             }
-            const std::string child_path = join_path(current.path, item.name);
+            const std::string child_path = join_with_slash(current.path, item.name);
             const std::string child_rel = join_rel(current.rel, item.name);
             if (item.kind == run_entry_kind::directory) {
                 if (current.depth + 1 > max_depth) {

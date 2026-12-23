@@ -24,6 +24,8 @@ struct vdf_document {
 // discovery policy can diagnose or deduplicate them rather than the parser silently choosing one.
 bool parse_vdf(const std::string& bytes, vdf_document& out, std::string& error);
 
+bool ascii_equal_case_insensitive(const std::string& left, const std::string& right);
+
 const vdf_entry* find_vdf_entry(const std::vector<vdf_entry>& entries, const std::string& key);
 const vdf_entry* find_vdf_entry_case_insensitive(const std::vector<vdf_entry>& entries,
                                                  const std::string& key);

@@ -147,5 +147,13 @@ std::string sha256_hex(const std::string& data) {
     return sha256_hex(reinterpret_cast<const unsigned char*>(data.data()), data.size());
 }
 
+bool is_lower_hex(const std::string& value, std::size_t size) {
+    if (value.size() != size) return false;
+    for (std::size_t i = 0; i < value.size(); i++)
+        if (!((value[i] >= '0' && value[i] <= '9') ||
+              (value[i] >= 'a' && value[i] <= 'f'))) return false;
+    return true;
+}
+
 } // namespace manager
 } // namespace eosr

@@ -4,7 +4,9 @@
 #include <limits>
 #include <set>
 
+#include "manager/manager_paths.h"
 #include "manager/sha256.h"
+#include "manager/vdf.h"
 
 namespace eosr {
 namespace manager {
@@ -12,35 +14,6 @@ namespace manager {
 namespace {
 
 const std::size_t max_binary_bytes = 256 * 1024 * 1024;
-
-std::string join_path(const std::string& parent, const std::string& child) {
-    if (parent.empty()) {
-        return child;
-    }
-    const char last = parent[parent.size() - 1];
-    return (last == '/' || last == '\\') ? parent + child : parent + "/" + child;
-}
-
-bool ascii_equal_case_insensitive(const std::string& left, const char* right) {
-    const std::string expected = right;
-    if (left.size() != expected.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < left.size(); i++) {
-        char a = left[i];
-        char b = expected[i];
-        if (a >= 'A' && a <= 'Z') {
-            a = static_cast<char>(a - 'A' + 'a');
-        }
-        if (b >= 'A' && b <= 'Z') {
-            b = static_cast<char>(b - 'A' + 'a');
-        }
-        if (a != b) {
-            return false;
-        }
-    }
-    return true;
-}
 
 eos_binary_kind expected_kind_for_name(const std::string& name) {
     if (ascii_equal_case_insensitive(name, "EOSSDK-Win64-Shipping.dll")) {
@@ -130,7 +103,7 @@ void scan_directory(const std::string& path, std::size_t depth, target_filesyste
             add_diagnostic(result, "unsafe_directory_entry", path, entries[i].name);
             continue;
         }
-        const std::string child = join_path(path, entries[i].name);
+        const std::string child = join_with_slash(path, entries[i].name);
         if (entries[i].kind == target_entry_kind::directory) {
             if (depth >= limits.max_depth) {
                 add_diagnostic(result, "scan_depth_limit", child);
@@ -176,18 +149,6 @@ void scan_directory(const std::string& path, std::size_t depth, target_filesyste
         target.is_symlink = entries[i].kind == target_entry_kind::symlink;
         result.targets.push_back(target);
     }
-}
-
-bool valid_hash(const std::string& hash) {
-    if (hash.size() != 64) {
-        return false;
-    }
-    for (std::size_t i = 0; i < hash.size(); i++) {
-        if (!((hash[i] >= '0' && hash[i] <= '9') || (hash[i] >= 'a' && hash[i] <= 'f'))) {
-            return false;
-        }
-    }
-    return true;
 }
 
 } // namespace
@@ -282,7 +243,7 @@ artifact_verification verify_release_artifact(const release_artifact& artifact,
     result.actual_bytes = 0;
     result.actual_kind = eos_binary_kind::unknown;
     if (artifact.path.empty() || artifact.kind == eos_binary_kind::unknown ||
-        artifact.bytes > max_binary_bytes || !valid_hash(artifact.sha256)) {
+        artifact.bytes > max_binary_bytes || !is_lower_hex(artifact.sha256, 64)) {
         return result;
     }
     std::string bytes;

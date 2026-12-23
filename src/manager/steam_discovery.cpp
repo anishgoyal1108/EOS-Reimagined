@@ -6,6 +6,7 @@
 #include <set>
 
 #include "common/types.h"
+#include "manager/manager_paths.h"
 #include "manager/vdf.h"
 
 namespace eosr {
@@ -20,14 +21,6 @@ struct app_manifest {
     std::string name;
     std::string install_dir;
 };
-
-std::string join_path(const std::string& parent, const std::string& child) {
-    if (parent.empty()) {
-        return child;
-    }
-    const char last = parent[parent.size() - 1];
-    return (last == '/' || last == '\\') ? parent + child : parent + "/" + child;
-}
 
 bool decimal_app_id(const std::string& text) {
     if (text.empty()) {
@@ -70,26 +63,6 @@ bool safe_install_dir(const std::string& path) {
             break;
         }
         start = end + 1;
-    }
-    return true;
-}
-
-bool ascii_equal_case_insensitive(const std::string& left, const std::string& right) {
-    if (left.size() != right.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < left.size(); i++) {
-        char a = left[i];
-        char b = right[i];
-        if (a >= 'A' && a <= 'Z') {
-            a = static_cast<char>(a - 'A' + 'a');
-        }
-        if (b >= 'A' && b <= 'Z') {
-            b = static_cast<char>(b - 'A' + 'a');
-        }
-        if (a != b) {
-            return false;
-        }
     }
     return true;
 }
@@ -234,7 +207,7 @@ std::string flatpak_host_library_path(const steam_installation& installation,
 void scan_library(const steam_installation& installation, const std::string& library,
                   discovery_filesystem& filesystem, std::set<std::string>& seen_games,
                   steam_discovery_result& result) {
-    const std::string steamapps = join_path(library, "steamapps");
+    const std::string steamapps = join_with_slash(library, "steamapps");
     std::vector<std::string> names;
     if (!filesystem.list_file_names(steamapps, names)) {
         diagnostic(result, "steamapps_unreadable", steamapps);
@@ -246,7 +219,7 @@ void scan_library(const steam_installation& installation, const std::string& lib
         if (!manifest_file_name(names[i], file_app_id)) {
             continue;
         }
-        const std::string manifest_path = join_path(steamapps, names[i]);
+        const std::string manifest_path = join_with_slash(steamapps, names[i]);
         std::string bytes;
         const discovery_read read = filesystem.read_file(
             manifest_path, max_steam_metadata_bytes, bytes);
@@ -266,8 +239,8 @@ void scan_library(const steam_installation& installation, const std::string& lib
             diagnostic(result, "appid_mismatch", manifest_path);
             continue;
         }
-        const std::string requested = join_path(join_path(steamapps, "common"),
-                                                manifest.install_dir);
+        const std::string requested = join_with_slash(join_with_slash(steamapps, "common"),
+                                                      manifest.install_dir);
         std::string install_root;
         if (!filesystem.canonical_directory(requested, install_root)) {
             diagnostic(result, "install_missing", requested);
@@ -335,8 +308,8 @@ steam_discovery_result discover_steam_games(const std::vector<steam_root_candida
         steam_installation installation;
         installation.root = canonical_root;
         installation.kind = roots[root_index].kind;
-        const std::string folders_path = join_path(
-            join_path(canonical_root, "steamapps"), "libraryfolders.vdf");
+        const std::string folders_path = join_with_slash(
+            join_with_slash(canonical_root, "steamapps"), "libraryfolders.vdf");
         std::string bytes;
         const discovery_read folders_read = filesystem.read_file(
             folders_path, max_steam_metadata_bytes, bytes);

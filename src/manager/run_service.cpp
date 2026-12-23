@@ -6,6 +6,7 @@
 #include <set>
 
 #include "manager/json.h"
+#include "manager/manager_paths.h"
 #include "manager/manager_state.h"
 #include "manager/sha256.h"
 
@@ -22,18 +23,12 @@ const std::size_t max_root_entries = 4096;
 const std::size_t max_trace_files = 64;
 const u64 max_trace_records = 50000000;
 
-std::string join_path(const std::string& left, const std::string& right) {
-    if (left.empty()) return right;
-    const char last = left[left.size() - 1];
-    return (last == '/' || last == '\\') ? left + right : left + "/" + right;
-}
-
 bool safe_name(const std::string& name) {
     return !name.empty() && name != "." && name != ".." && name.size() <= 255 &&
            name.find('/') == std::string::npos && name.find('\\') == std::string::npos;
 }
 
-std::string parent_path(const std::string& path) {
+std::string trimmed_parent_path(const std::string& path) {
     if (path.empty()) return std::string();
     std::string value = path;
     while (value.size() > 1 && (value[value.size() - 1] == '/' || value[value.size() - 1] == '\\'))
@@ -44,7 +39,7 @@ std::string parent_path(const std::string& path) {
     return value.substr(0, at);
 }
 
-std::string base_name(const std::string& path) {
+std::string trimmed_base_name(const std::string& path) {
     if (path.empty()) return path;
     std::string value = path;
     while (value.size() > 1 && (value[value.size() - 1] == '/' || value[value.size() - 1] == '\\'))
@@ -55,13 +50,13 @@ std::string base_name(const std::string& path) {
 
 bool same_parent(const std::string& first, const std::string& second) {
 #ifdef _WIN32
-    std::string a = parent_path(first);
-    std::string b = parent_path(second);
+    std::string a = trimmed_parent_path(first);
+    std::string b = trimmed_parent_path(second);
     std::transform(a.begin(), a.end(), a.begin(), ::tolower);
     std::transform(b.begin(), b.end(), b.begin(), ::tolower);
     return a == b;
 #else
-    return parent_path(first) == parent_path(second);
+    return trimmed_parent_path(first) == trimmed_parent_path(second);
 #endif
 }
 
@@ -167,7 +162,7 @@ bool parse_runtime(const std::string& bytes, const std::string& directory, run_s
     const json_value* schema = json_member(root, "schema_version");
     if (schema == 0 || schema->kind != json_kind::integer || schema->integer != 1 ||
         !value_string(root, "run_id", out.run_id, false) || !safe_name(out.run_id) ||
-        out.run_id != base_name(directory) ||
+        out.run_id != trimmed_base_name(directory) ||
         !value_string(root, "emulator_build", out.emulator_build, false) ||
         !value_string(root, "created_utc", out.created_utc, true) ||
         !value_string(root, "instance_label", out.instance_label, true)) {
@@ -487,7 +482,8 @@ void index_diagnostic(run_index_result& result, const std::string& directory,
 
     std::string runtime_bytes;
     const run_io_result runtime_read =
-        filesystem.read_file(join_path(directory, "runtime.json"), max_runtime_bytes, runtime_bytes);
+        filesystem.read_file(join_with_slash(directory, "runtime.json"), max_runtime_bytes,
+                             runtime_bytes);
     run_summary summary;
     summary.directory = directory;
     std::string runtime_error;
@@ -510,7 +506,7 @@ void index_diagnostic(run_index_result& result, const std::string& directory,
         std::sort(traces.begin(), traces.end(), trace_chronological);
         for (std::size_t i = 0; i < traces.size(); i++) {
             const trace_stream_result streamed =
-                stream_trace(join_path(directory, traces[i].name), filesystem, &summary, 0);
+                stream_trace(join_with_slash(directory, traces[i].name), filesystem, &summary, 0);
             trace_file_signature signature;
             signature.name = traces[i].name;
             signature.size = traces[i].size;
@@ -588,7 +584,7 @@ json_value sanitize_owned(const json_value& source, bool source_origins = false)
         return out;
     }
     if (source.kind == json_kind::string && absolute_string(source.text))
-        return json_string(base_name(source.text));
+        return json_string(trimmed_base_name(source.text));
     return source;
 }
 
@@ -701,7 +697,7 @@ bool preflight_owned_tree(const std::string& directory, std::size_t depth,
             plan.detail = "owned directory entry limit exceeded";
             return false;
         }
-        const std::string child = join_path(directory, entries[i].name);
+        const std::string child = join_with_slash(directory, entries[i].name);
         if (entries[i].kind == run_entry_kind::file) {
             plan.files.push_back(child);
         } else if (entries[i].kind == run_entry_kind::directory) {
@@ -768,8 +764,8 @@ run_index_result index_diagnostic_runs(const std::string& trace_root, run_filesy
               [](const run_entry& a, const run_entry& b) { return a.name < b.name; });
     for (std::size_t i = 0; i < entries.size(); i++) {
         if (entries[i].kind == run_entry_kind::directory && safe_name(entries[i].name))
-            index_diagnostic(result, join_path(trace_root, entries[i].name), filesystem, cache,
-                             active_run_ids);
+            index_diagnostic(result, join_with_slash(trace_root, entries[i].name), filesystem,
+                             cache, active_run_ids);
     }
     std::sort(result.runs.begin(), result.runs.end(),
               [](const run_summary& a, const run_summary& b) {
@@ -786,7 +782,7 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
     if (!manager_absolute_path(request.run_directory) ||
         !manager_absolute_path(request.bundle_directory) ||
         request.run_directory == request.bundle_directory ||
-        !safe_name(base_name(request.bundle_directory)) ||
+        !safe_name(trimmed_base_name(request.bundle_directory)) ||
         !same_parent(request.run_directory, request.bundle_directory) ||
         request.generated_utc.empty()) {
         result.detail = "bundle must be a new direct sibling of an absolute run directory";
@@ -836,7 +832,7 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
         if (target != 0) {
             std::string bytes;
             std::string error;
-            if (filesystem.read_file(join_path(request.run_directory, entries[i].name),
+            if (filesystem.read_file(join_with_slash(request.run_directory, entries[i].name),
                                      max_owned_json_bytes, bytes) == run_io_result::ok &&
                 parse_json(bytes, *target, error) && target->kind == json_kind::object) {
                 *target = sanitize_owned(*target);
@@ -860,7 +856,7 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
     }
     std::sort(traces.begin(), traces.end(), trace_bundle_order);
     for (std::size_t i = 0; i < traces.size(); i++) {
-        const std::string output_path = join_path(request.bundle_directory, traces[i].name);
+        const std::string output_path = join_with_slash(request.bundle_directory, traces[i].name);
         run_handle output = 0;
         if (filesystem.create_new(output_path, output) != run_io_result::ok) {
             result.code = support_bundle_code::write_failed;
@@ -871,7 +867,8 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
         }
         created.push_back(output_path);
         const trace_stream_result streamed =
-            stream_trace(join_path(request.run_directory, traces[i].name), filesystem, 0, &output);
+            stream_trace(join_with_slash(request.run_directory, traces[i].name), filesystem, 0,
+                         &output);
         bool complete = streamed.ok && filesystem.flush(output) == run_io_result::ok;
         if (filesystem.close(output) != run_io_result::ok) complete = false;
         if (complete) complete = filesystem.flush_parent(output_path) == run_io_result::ok;
@@ -919,7 +916,7 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
     for (std::size_t i = 0; i < result.excluded_files.size(); i++)
         excluded.elements.push_back(exclusion_json(result.excluded_files[i]));
     summary.members["excluded_files"] = excluded;
-    if (!write_new_file(join_path(request.bundle_directory, "summary.json"),
+    if (!write_new_file(join_with_slash(request.bundle_directory, "summary.json"),
                         serialize_json(summary), filesystem, created)) {
         result.code = support_bundle_code::write_failed;
         result.detail = "sanitized bundle summary could not be durably written";
@@ -944,8 +941,8 @@ owned_tree_remove_result remove_owned_tree(const owned_tree_remove_request& requ
     owned_tree_remove_result result;
     if (!manager_absolute_path(request.parent_directory) ||
         !manager_absolute_path(request.directory) || request.max_depth == 0 ||
-        request.max_entries == 0 || !safe_name(base_name(request.directory)) ||
-        !same_path(parent_path(request.directory), request.parent_directory)) {
+        request.max_entries == 0 || !safe_name(trimmed_base_name(request.directory)) ||
+        !same_path(trimmed_parent_path(request.directory), request.parent_directory)) {
         result.detail = "removal target must be a safe direct child of its declared owner";
         return result;
     }

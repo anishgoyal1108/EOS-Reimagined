@@ -1,5 +1,6 @@
 #include "manager/instance_service.h"
 
+#include "manager/manager_paths.h"
 #include "manager/sha256.h"
 
 namespace eosr {
@@ -14,16 +15,6 @@ instance_operation operation(instance_operation_code code, const std::string& de
     out.detail = detail;
     out.instance_id = id;
     return out;
-}
-
-std::string join_path(const std::string& parent, const std::string& child) {
-    if (parent.empty()) {
-        return child;
-    }
-    const char separator = parent.find('\\') != std::string::npos &&
-                           parent.find('/') == std::string::npos ? '\\' : '/';
-    const char last = parent[parent.size() - 1];
-    return last == '/' || last == '\\' ? parent + child : parent + separator + child;
 }
 
 bool valid_display_name(const std::string& value) {
@@ -42,12 +33,6 @@ std::size_t find_instance(const game_state& game, const std::string& id) {
         }
     }
     return game.instances.size();
-}
-
-std::string parent_path(const std::string& path) {
-    const std::string::size_type at = path.find_last_of("/\\");
-    if (at == std::string::npos) return std::string();
-    return at == 0 ? path.substr(0, 1) : path.substr(0, at);
 }
 
 bool hash_file(const std::string& path, transaction_filesystem& files, std::string& out) {
@@ -89,6 +74,24 @@ instance_provision_result provision_result(instance_provision_code code,
 }
 
 } // namespace
+
+std::string instance_slug(const std::string& display, const std::string& fallback) {
+    std::string out;
+    bool dash = false;
+    for (std::size_t i = 0; i < display.size() && out.size() < 24; i++) {
+        char c = display[i];
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            out.push_back(c);
+            dash = false;
+        } else if (!out.empty() && !dash) {
+            out.push_back('-');
+            dash = true;
+        }
+    }
+    while (!out.empty() && out[out.size() - 1] == '-') out.erase(out.size() - 1);
+    return out.empty() ? fallback : out;
+}
 
 instance_delete_request::instance_delete_request()
     : confirmed(false), profile_key_exists(false), identity(identity_disposition::unspecified) {}

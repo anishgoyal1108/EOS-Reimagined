@@ -24,24 +24,6 @@ namespace ui {
 
 namespace {
 
-std::string safe_slug(const std::string& display) {
-    std::string out;
-    bool dash = false;
-    for (std::size_t i = 0; i < display.size() && out.size() < 24; i++) {
-        char c = display[i];
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
-            out.push_back(c);
-            dash = false;
-        } else if (!out.empty() && !dash) {
-            out.push_back('-');
-            dash = true;
-        }
-    }
-    while (!out.empty() && out[out.size() - 1] == '-') out.erase(out.size() - 1);
-    return out.empty() ? std::string("player") : out;
-}
-
 const char* config_code_name(configuration_save_code code) {
     switch (code) {
         case configuration_save_code::saved: return "saved";
@@ -273,7 +255,7 @@ void manager_window::create_instance() {
         "EOS Reimagined network display name (the game/Steam nickname is separate):", "Player");
     if (name_value == 0) return;
     const std::string display_name = name_value;
-    const std::string suggested = safe_slug(display_name);
+    const std::string suggested = instance_slug(display_name, "player");
     const char* slug_value = fl_input("Short local instance label (letters, digits, hyphen):",
                                       suggested.c_str());
     if (slug_value == 0) return;

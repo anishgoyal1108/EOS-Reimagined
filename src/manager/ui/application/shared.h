@@ -24,7 +24,6 @@ const Fl_Color moss = fl_rgb_color(66, 111, 86);
 const Fl_Color danger = fl_rgb_color(154, 55, 48);
 
 const char* kind_name(eos_binary_kind kind);
-const char* install_code_name(install_result_code code);
 bool configuration_dialog(manager_configuration& configuration, bool malformed,
                           bool& replace_confirmed);
 

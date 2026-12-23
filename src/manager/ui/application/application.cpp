@@ -18,33 +18,6 @@ namespace eosr {
 namespace manager {
 namespace ui {
 
-const char* install_code_name(install_result_code code) {
-    switch (code) {
-        case install_result_code::installed: return "installed";
-        case install_result_code::restored: return "restored";
-        case install_result_code::invalid_request: return "invalid_request";
-        case install_result_code::target_missing: return "target_missing";
-        case install_result_code::target_unsafe: return "target_unsafe";
-        case install_result_code::target_unwritable: return "target_unwritable";
-        case install_result_code::target_in_use: return "target_in_use";
-        case install_result_code::artifact_invalid: return "artifact_invalid";
-        case install_result_code::sidecar_exists: return "sidecar_exists";
-        case install_result_code::backup_failed: return "backup_failed";
-        case install_result_code::journal_failed: return "journal_failed";
-        case install_result_code::stage_failed: return "stage_failed";
-        case install_result_code::target_changed: return "target_changed";
-        case install_result_code::replace_failed: return "replace_failed";
-        case install_result_code::descriptor_failed: return "descriptor_failed";
-        case install_result_code::record_failed: return "record_failed";
-        case install_result_code::state_invalid: return "state_invalid";
-        case install_result_code::externally_changed: return "externally_changed";
-        case install_result_code::backup_invalid: return "backup_invalid";
-        case install_result_code::recovery_required: return "recovery_required";
-        case install_result_code::cleanup_incomplete: return "cleanup_incomplete";
-    }
-    return "unknown";
-}
-
 manager_window::manager_window(bool smoke_test)
     : Fl_Double_Window(1080, 720), smoke_test_(smoke_test),
       ready_(false), catalog_valid_(false), run_worker_job_(run_worker_job::none),
