@@ -235,6 +235,7 @@ private:
                               std::exception_ptr& callback_exception);
     void deliver_callback(managed_result& item, const owner_state_ptr& call_owner, bool live,
                           std::exception_ptr& callback_exception);
+    void merge_next_tick_locked(std::vector<managed_result>& discarded);
     void requeue_undelivered_locked(std::vector<managed_result>& discarded);
 
     std::map<i_run_callback*, owner_state_ptr> owners_;

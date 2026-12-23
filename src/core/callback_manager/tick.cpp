@@ -291,6 +291,18 @@ void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& pr
     }
 }
 
+void callback_manager::merge_next_tick_locked(std::vector<managed_result>& discarded) {
+    while (!callbacks_next_tick_.empty()) {
+        managed_result item = std::move(callbacks_next_tick_.front());
+        callbacks_next_tick_.pop_front();
+        if (callbacks_live_locked(item.owner, item.generation)) {
+            callbacks_to_run_.push_back(std::move(item));
+        } else {
+            discarded.push_back(std::move(item));
+        }
+    }
+}
+
 void callback_manager::requeue_undelivered_locked(std::vector<managed_result>& discarded) {
     std::deque<managed_result> callback_carry;
     while (!callbacks_in_flight_.empty()) {
@@ -314,15 +326,7 @@ void callback_manager::requeue_undelivered_locked(std::vector<managed_result>& d
     }
     queued_notifications_.swap(notification_carry);
 
-    while (!callbacks_next_tick_.empty()) {
-        managed_result item = std::move(callbacks_next_tick_.front());
-        callbacks_next_tick_.pop_front();
-        if (callbacks_live_locked(item.owner, item.generation)) {
-            callbacks_to_run_.push_back(std::move(item));
-        } else {
-            discarded.push_back(std::move(item));
-        }
-    }
+    merge_next_tick_locked(discarded);
 }
 
 void callback_manager::tick() {
@@ -362,15 +366,7 @@ void callback_manager::tick() {
     discarded.clear();
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
-        while (!callbacks_next_tick_.empty()) {
-            managed_result item = std::move(callbacks_next_tick_.front());
-            callbacks_next_tick_.pop_front();
-            if (callbacks_live_locked(item.owner, item.generation)) {
-                callbacks_to_run_.push_back(std::move(item));
-            } else {
-                discarded.push_back(std::move(item));
-            }
-        }
+        merge_next_tick_locked(discarded);
         reserve_owner_calls_locked(discarded);
     }
     free_reserved_results(discarded);
