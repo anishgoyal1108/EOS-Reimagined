@@ -117,9 +117,9 @@ public:
     bool fire_join_lobby_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
     // Ask a peer for its lobby and raise the join. The id finds the outcome in requests(); 0 if full.
     u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
-                          const std::string& lobby_id = std::string());
-    u64 begin_room_list(const std::set<std::string>& peers);
-    join_requests& requests() { return requests_; }
+                          const std::string& lobby_id = std::string()) override;
+    u64 begin_room_list(const std::set<std::string>& peers) override;
+    join_requests& requests() override { return requests_; }
 
     // Register a notification that never fires (invites, RTC, overlay -- deferred), so a game that
     // subscribes still gets a valid id and does not break.
@@ -214,9 +214,9 @@ public:
     void details_release(void* handle);
 
     // --- i_run_callback ---
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
     // Diagnostics used by the adversarial resource-bound regression.
     std::size_t response_cache_entry_count() const;
@@ -248,7 +248,7 @@ public:
     }
 
     // --- i_run_network ---
-    bool on_network_message(const net_envelope& message);
+    bool on_network_message(const net_envelope& message) override;
 
 private:
     // A lobby we host or joined. One map for both; which it is shows in `local_state`.

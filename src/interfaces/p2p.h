@@ -98,12 +98,12 @@ public:
     bool is_local_user(EOS_ProductUserId user) const;
 
     // --- i_run_callback ---
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
     // --- i_run_network ---
-    bool on_network_message(const net_envelope& message);
+    bool on_network_message(const net_envelope& message) override;
 
 private:
     // One received packet, tagged with where it came from so ReceivePacket can report it.

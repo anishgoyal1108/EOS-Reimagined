@@ -132,9 +132,9 @@ public:
         const EOS_Sessions_CopySessionHandleByUiEventIdOptions* options, EOS_HSessionDetails* out);
     // The Lobby pair's twins: zero when too many wait, the outcome is read from requests().
     u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
-                          const std::string& session_id = std::string());
-    u64 begin_room_list(const std::set<std::string>& peers);
-    join_requests& requests() { return requests_; }
+                          const std::string& session_id = std::string()) override;
+    u64 begin_room_list(const std::set<std::string>& peers) override;
+    join_requests& requests() override { return requests_; }
 
     // Notifications the invite path needs. They register and never fire until invites land.
     EOS_NotificationId add_stub_notification(void* client_data, completion_delegate delegate,
@@ -143,16 +143,16 @@ public:
     void queue_stub_result(void* client_data, completion_delegate delegate, std::size_t info_size);
 
     // --- i_run_callback ---
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
     // Diagnostics used by callback-retention coupling regressions.
     std::size_t pending_operation_count() const;
     std::size_t outbound_message_count() const { return outbound_messages_; }
 
     // --- i_run_network ---
-    bool on_network_message(const net_envelope& message);
+    bool on_network_message(const net_envelope& message) override;
 
 private:
     // A session we host or joined. There is one map for both: which it is shows in `local_state`.

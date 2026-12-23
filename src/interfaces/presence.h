@@ -66,9 +66,9 @@ public:
 
     // The companion's join path, as in Lobby, but answered from the presence the peer already sent.
     u64 begin_join_accept(EOS_ProductUserId target_peer, EOS_ProductUserId local_user,
-                          const std::string& epic_id = std::string());
-    u64 begin_room_list(const std::set<std::string>& peers);
-    join_requests& requests() { return requests_; }
+                          const std::string& epic_id = std::string()) override;
+    u64 begin_room_list(const std::set<std::string>& peers) override;
+    join_requests& requests() override { return requests_; }
 
     // --- PresenceModification sub-handle ---
     EOS_EResult modification_set_status(void* handle,
@@ -88,15 +88,15 @@ public:
     void modification_release(void* handle);
 
     // --- i_run_callback ---
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
     // Diagnostics used by the callback-retention coupling regression.
     std::size_t pending_query_count() const;
 
     // --- i_run_network ---
-    bool on_network_message(const net_envelope& message);
+    bool on_network_message(const net_envelope& message) override;
 
 private:
     // A staged set of changes to our own presence, applied all at once by SetPresence. Each field

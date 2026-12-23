@@ -99,9 +99,9 @@ public:
     void remove_notify(EOS_NotificationId id);
 
     // i_run_callback
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
 private:
     // Queue an async completion that carries a result code and up to two account ids, which is the

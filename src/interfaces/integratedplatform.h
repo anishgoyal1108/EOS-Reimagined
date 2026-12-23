@@ -107,9 +107,9 @@ public:
         const EOS_IntegratedPlatform_ClearUserPreLogoutCallbackOptions* options);
 
     // i_run_callback
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
 private:
     // A login-status change we owe the game, delivered on the tick like every other callback.

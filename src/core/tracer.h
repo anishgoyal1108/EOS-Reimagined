@@ -109,7 +109,7 @@ public:
 
     // trace_meta_source: the envelope for the sink's own run_start / rotate / shutdown records, sharing
     // this run's sequence counter and clock with everything else.
-    trace_envelope next_envelope();
+    trace_envelope next_envelope() override;
 
 private:
     // The logical thread label for the calling thread (t#0, t#1, ...), assigned on first sight.

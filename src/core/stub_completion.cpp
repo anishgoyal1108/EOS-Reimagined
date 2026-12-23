@@ -24,9 +24,9 @@ struct callback_info_head {
 // a stub's payload is plain zeroed bytes, never a heap field we duplicated.
 class stub_owner : public i_run_callback {
 public:
-    bool cb_run_frame() { return false; }
-    bool run_callbacks(frame_result&) { return false; }
-    void free_callback(frame_result&) {}
+    bool cb_run_frame() override { return false; }
+    bool run_callbacks(frame_result&) override { return false; }
+    void free_callback(frame_result&) override {}
 };
 
 stub_owner& owner() {

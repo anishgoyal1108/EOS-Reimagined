@@ -118,12 +118,12 @@ public:
     void queue_stub_result(void* client_data, completion_delegate delegate, std::size_t info_size);
 
     // --- i_run_callback ---
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
     // --- i_run_network ---
-    bool on_network_message(const net_envelope& message);
+    bool on_network_message(const net_envelope& message) override;
 
 private:
     // A queued login-status transition, fired to the registered notifications on the next frame

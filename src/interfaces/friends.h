@@ -75,12 +75,12 @@ public:
     void remove_notify_blocked_users_update(EOS_NotificationId id);
 
     // i_run_callback
-    bool cb_run_frame();
-    bool run_callbacks(frame_result& result);
-    void free_callback(frame_result& result);
+    bool cb_run_frame() override;
+    bool run_callbacks(frame_result& result) override;
+    void free_callback(frame_result& result) override;
 
     // i_run_network
-    bool on_network_message(const net_envelope& message);
+    bool on_network_message(const net_envelope& message) override;
 
 private:
     // A friend list change we owe the registered notifications, delivered on the next tick.
