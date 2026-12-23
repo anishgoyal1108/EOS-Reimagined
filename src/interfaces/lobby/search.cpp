@@ -22,7 +22,7 @@ const char* const key_bucket = EOS_LOBBY_SEARCH_BUCKET_ID;
 const char* const key_min_members = EOS_LOBBY_SEARCH_MINCURRENTMEMBERS;
 const char* const key_min_slots = EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE;
 
-// Distance, any-of and the rest are not answerable here and never match.
+// A search with such a number is refused before it gets here.
 const bool unknown_op_matches = false;
 
 bool has_one_search_mode(const lobby_search& query) {
@@ -109,14 +109,18 @@ std::vector<lobby_infos> sdk_lobby::hosted_search_results(const lobby_search& qu
         }
         return results;
     }
+    const bool by_distance = prefers_distance(query.parameters);
     for (const auto& item : lobbies_) {
         const lobby& entry = item.second;
         if (entry.local_state == lobby::hosting && lobby_matches(entry.infos, query)) {
             results.push_back(public_search_summary(entry.infos));
-            if (results.size() == query.max_results) {
+            if (!by_distance && results.size() == query.max_results) {
                 break;
             }
         }
+    }
+    if (by_distance) {
+        keep_nearest(results, query.parameters, query.max_results);
     }
     return results;
 }
@@ -444,10 +448,11 @@ bool sdk_lobby::on_lobby_search_response(const net_envelope& message) {
         global_tracer().record_search("lobby_response", message.source_id,
                                       answer.lobbies.size());
         object->awaiting.erase(peer);
-        // In order of arrival, by which CopySearchResultByIndex counts.
+        // In order of arrival unless a distance orders them; CopySearchResultByIndex counts this way.
+        const bool by_distance = prefers_distance(object->active_query.parameters);
         std::map<std::string, std::size_t> positions;
         for (lobby_infos& row : answer.lobbies) {
-            if (object->results.size() >= object->active_query.max_results) {
+            if (!by_distance && object->results.size() >= object->active_query.max_results) {
                 break;
             }
             const auto position = positions.emplace(row.lobby_id, object->results.size());
@@ -459,6 +464,10 @@ bool sdk_lobby::on_lobby_search_response(const net_envelope& message) {
                     existing = std::move(row);
                 }
             }
+        }
+        if (by_distance) {
+            keep_nearest(object->results, object->active_query.parameters,
+                         object->active_query.max_results);
         }
         break;
     }

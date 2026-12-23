@@ -3,8 +3,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "eos_common.h"
 #include "eos_sessions_types.h"
@@ -171,6 +173,88 @@ u32 find_attribute_count(sessions_fixture& fx, const EOS_Sessions_AttributeData&
     const u32 count = fx.sessions.search_result_count(search);
     fx.sessions.search_release(search);
     return count;
+}
+
+EOS_Sessions_AttributeData double_attribute(const char* key, f64 value) {
+    EOS_Sessions_AttributeData data = {};
+    data.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+    data.Key = key;
+    data.ValueType = EOS_EAttributeType::EOS_AT_DOUBLE;
+    data.Value.AsDouble = value;
+    return data;
+}
+
+EOS_Sessions_AttributeData bool_attribute(const char* key, bool value) {
+    EOS_Sessions_AttributeData data = {};
+    data.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+    data.Key = key;
+    data.ValueType = EOS_EAttributeType::EOS_AT_BOOLEAN;
+    data.Value.AsBool = value ? EOS_TRUE : EOS_FALSE;
+    return data;
+}
+
+std::string host_with(sessions_fixture& fx, const char* name,
+                      const std::vector<EOS_Sessions_AttributeData>& attributes) {
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = name;
+    create.BucketId = "Coop";
+    create.MaxPlayers = 4;
+    create.LocalUserId = fx.me();
+    EOS_HSessionModification handle = 0;
+    REQUIRE(fx.sessions.create_session_modification(&create, &handle) == EOS_EResult::EOS_Success);
+    for (const EOS_Sessions_AttributeData& attribute : attributes) {
+        EOS_SessionModification_AddAttributeOptions add = {};
+        add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+        add.SessionAttribute = &attribute;
+        add.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
+        REQUIRE(fx.sessions.modification_add_attribute(handle, &add) == EOS_EResult::EOS_Success);
+    }
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = handle;
+    fx.sessions.update_session(&update, 0, on_update);
+    fx.callbacks.tick();
+    fx.sessions.modification_release(handle);
+    REQUIRE(g_update_result == EOS_EResult::EOS_Success);
+    return g_update_id;
+}
+
+std::vector<std::string> nearest_ids(sessions_fixture& fx,
+                                     const std::vector<EOS_Sessions_AttributeData>& wanted,
+                                     u32 maximum) {
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = maximum;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    for (const EOS_Sessions_AttributeData& attribute : wanted) {
+        EOS_SessionSearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &attribute;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_DISTANCE;
+        REQUIRE(fx.sessions.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+    }
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    std::vector<std::string> ids;
+    for (u32 i = 0; i < fx.sessions.search_result_count(search); ++i) {
+        EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+        pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+        pick.SessionIndex = i;
+        EOS_HSessionDetails details = 0;
+        REQUIRE(fx.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+        EOS_SessionDetails_Info* info = 0;
+        REQUIRE(fx.sessions.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+        ids.push_back(info->SessionId);
+        release_session_details_info(info);
+        fx.sessions.details_release(details);
+    }
+    fx.sessions.search_release(search);
+    return ids;
 }
 
 EOS_HActiveSession copy_active(sessions_fixture& fx, const char* name) {
@@ -547,41 +631,82 @@ TEST_CASE("a search only returns the sessions that answer it") {
     fx.sessions.search_release(search);
 }
 
-TEST_CASE("a session search with an operator nobody implements lets the session match") {
+TEST_CASE("a session search with an operator nobody knows lets the session match") {
     sessions_fixture fx;
-    EOS_Sessions_CreateSessionModificationOptions create = {};
-    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
-    create.SessionName = "unknown-operator";
-    create.BucketId = "Coop";
-    create.MaxPlayers = 4;
-    create.LocalUserId = fx.me();
-    EOS_HSessionModification handle = 0;
-    REQUIRE(fx.sessions.create_session_modification(&create, &handle) == EOS_EResult::EOS_Success);
-    EOS_Sessions_AttributeData level = int_attribute("difficulty", 1);
-    EOS_SessionModification_AddAttributeOptions add = {};
-    add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
-    add.SessionAttribute = &level;
-    add.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
-    REQUIRE(fx.sessions.modification_add_attribute(handle, &add) == EOS_EResult::EOS_Success);
-    EOS_Sessions_UpdateSessionOptions update = {};
-    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
-    update.SessionModificationHandle = handle;
-    fx.sessions.update_session(&update, 0, on_update);
-    fx.callbacks.tick();
-    fx.sessions.modification_release(handle);
-
+    host_with(fx, "unknown-operator", {int_attribute("difficulty", 1)});
     EOS_Sessions_AttributeData others[] = {
         int_attribute("difficulty", 5), string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Versus"),
         int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 99)};
-    const EOS_EComparisonOp unknown[] = {EOS_EComparisonOp::EOS_CO_DISTANCE,
-                                         EOS_EComparisonOp::EOS_CO_ANYOF,
-                                         EOS_EComparisonOp::EOS_CO_CONTAINS};
     for (EOS_Sessions_AttributeData& attribute : others) {
         CHECK(find_attribute_count(fx, attribute, EOS_EComparisonOp::EOS_CO_EQUAL) == 0);
-        for (EOS_EComparisonOp op : unknown) {
-            CHECK(find_attribute_count(fx, attribute, op) == 1);
+        for (int op : {-1, 14}) {
+            CHECK(find_attribute_count(fx, attribute, static_cast<EOS_EComparisonOp>(op)) == 1);
         }
     }
+}
+
+TEST_CASE("a session search by distance lists the nearest first and leaves none out") {
+    sessions_fixture fx;
+    const std::string far_above = host_with(fx, "a", {int_attribute("skill", 90)});
+    const std::string below = host_with(fx, "b", {int_attribute("skill", 7)});
+    const std::string above = host_with(fx, "c", {int_attribute("skill", 13)});
+    const std::string equal = host_with(fx, "d", {int_attribute("skill", 10)});
+    host_with(fx, "e", {string_attribute("skill", "10")});
+    host_with(fx, "f", {});
+
+    const std::vector<EOS_Sessions_AttributeData> wanted = {int_attribute("skill", 10)};
+    CHECK(nearest_ids(fx, wanted, 10) ==
+          std::vector<std::string>{equal, below, above, far_above});
+    CHECK(nearest_ids(fx, wanted, 2) == std::vector<std::string>{equal, below});
+    CHECK(find_attribute_count(fx, string_attribute("skill", "10"),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
+}
+
+TEST_CASE("a second distance of a session search breaks a tie of the first") {
+    sessions_fixture fx;
+    const std::string slow = host_with(
+        fx, "a", {int_attribute("skill", 5), int_attribute("ping", 80)});
+    const std::string fast = host_with(
+        fx, "b", {int_attribute("skill", 5), int_attribute("ping", 20)});
+    const std::string better = host_with(
+        fx, "c", {int_attribute("skill", 6), int_attribute("ping", 300)});
+    CHECK(nearest_ids(fx, {int_attribute("skill", 6), int_attribute("ping", 0)}, 10) ==
+          std::vector<std::string>{better, fast, slow});
+}
+
+TEST_CASE("a session distance holds at the ends of the range and without a number") {
+    sessions_fixture fx;
+    const std::string lowest = host_with(
+        fx, "a", {int_attribute("score", std::numeric_limits<i64>::min())});
+    const std::string zero = host_with(fx, "b", {int_attribute("score", 0)});
+    CHECK(nearest_ids(fx, {int_attribute("score", std::numeric_limits<i64>::max())}, 10) ==
+          std::vector<std::string>{zero, lowest});
+
+    const std::string nothing = host_with(
+        fx, "c", {double_attribute("rank", std::numeric_limits<f64>::quiet_NaN())});
+    const std::string high = host_with(fx, "d", {double_attribute("rank", 8.5)});
+    const std::string low = host_with(fx, "e", {double_attribute("rank", 1.25)});
+    CHECK(nearest_ids(fx, {double_attribute("rank", 1.0)}, 10) ==
+          std::vector<std::string>{low, high, nothing});
+
+    host_with(fx, "f", {double_attribute("reach", 2.0)});
+    const std::string endless = host_with(
+        fx, "g", {double_attribute("reach", std::numeric_limits<f64>::infinity())});
+    CHECK(nearest_ids(fx, {double_attribute("reach", std::numeric_limits<f64>::infinity())}, 1) ==
+          std::vector<std::string>{endless});
+
+    host_with(fx, "h", {bool_attribute("open", true)});
+    CHECK(find_attribute_count(fx, bool_attribute("open", true),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
+}
+
+TEST_CASE("a session search by distance on a special key") {
+    sessions_fixture fx;
+    host_with(fx, "a", {});
+    CHECK(find_attribute_count(fx, int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 99),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 1);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Coop"),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
 }
 
 TEST_CASE("a search must ask something, and cannot ask two things at once") {

@@ -1,8 +1,57 @@
 #include "interfaces/attribute_compare.h"
 
+#include <cmath>
+#include <limits>
 #include <string>
 
 namespace eosr {
+
+namespace {
+
+const i32 distance_op = static_cast<i32>(EOS_EComparisonOp::EOS_CO_DISTANCE);
+
+// Unsigned, because the two ends of the range are further apart than an i64 can say.
+u64 distance(i64 a, i64 b) {
+    return a > b ? static_cast<u64>(a) - static_cast<u64>(b)
+                 : static_cast<u64>(b) - static_cast<u64>(a);
+}
+
+// Not a number comes last, or the sort would have no order to go by.
+f64 distance(f64 a, f64 b) {
+    if (a == b) {
+        return 0.0;
+    }
+    const f64 apart = std::fabs(a - b);
+    return std::isnan(apart) ? std::numeric_limits<f64>::infinity() : apart;
+}
+
+const session_attribute* find_comparable(const std::vector<session_attribute>& attributes,
+                                         const session_attribute& wanted) {
+    for (const session_attribute& attribute : attributes) {
+        if (attribute.key == wanted.key) {
+            return attribute.value_type == wanted.value_type ? &attribute : 0;
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+bool compare_special(bool, bool, i32) {
+    return false;
+}
+
+bool compare_special(i64, i64, i32 op) {
+    return op == distance_op;
+}
+
+bool compare_special(f64, f64, i32 op) {
+    return op == distance_op;
+}
+
+bool compare_special(const std::string&, const std::string&, i32) {
+    return false;
+}
 
 bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op,
                        bool unknown_op_matches) {
@@ -11,8 +60,7 @@ bool compare_attribute(const session_attribute& mine, const session_attribute& t
     }
     switch (mine.value_type) {
         case attribute_bool:
-            return compare_ordered<i64>(mine.as_bool ? 1 : 0, theirs.as_bool ? 1 : 0, op,
-                                        unknown_op_matches);
+            return compare_ordered<bool>(mine.as_bool, theirs.as_bool, op, unknown_op_matches);
         case attribute_int64:
             return compare_ordered<i64>(mine.as_int64, theirs.as_int64, op, unknown_op_matches);
         case attribute_double:
@@ -21,6 +69,47 @@ bool compare_attribute(const session_attribute& mine, const session_attribute& t
             return compare_ordered<std::string>(mine.as_string, theirs.as_string, op,
                                                 unknown_op_matches);
     }
+}
+
+bool prefers_distance(const std::vector<search_parameter>& parameters) {
+    for (const search_parameter& parameter : parameters) {
+        if (parameter.comparison_op == distance_op) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool is_nearer(const std::vector<session_attribute>& a, const std::vector<session_attribute>& b,
+               const std::vector<search_parameter>& parameters) {
+    for (const search_parameter& parameter : parameters) {
+        if (parameter.comparison_op != distance_op) {
+            continue;
+        }
+        const session_attribute& wanted = parameter.attribute;
+        const session_attribute* first = find_comparable(a, wanted);
+        const session_attribute* second = find_comparable(b, wanted);
+        if (first == 0 || second == 0) {
+            if (first != second) {
+                return first != 0;
+            }
+            continue;
+        }
+        if (wanted.value_type == attribute_int64) {
+            const u64 mine = distance(first->as_int64, wanted.as_int64);
+            const u64 theirs = distance(second->as_int64, wanted.as_int64);
+            if (mine != theirs) {
+                return mine < theirs;
+            }
+        } else if (wanted.value_type == attribute_double) {
+            const f64 mine = distance(first->as_double, wanted.as_double);
+            const f64 theirs = distance(second->as_double, wanted.as_double);
+            if (mine != theirs) {
+                return mine < theirs;
+            }
+        }
+    }
+    return false;
 }
 
 } // namespace eosr

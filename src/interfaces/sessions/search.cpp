@@ -23,7 +23,7 @@ const char* const key_empty_only = EOS_SESSIONS_SEARCH_EMPTY_SERVERS_ONLY;
 const char* const key_nonempty_only = EOS_SESSIONS_SEARCH_NONEMPTY_SERVERS_ONLY;
 const char* const key_min_slots = EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE;
 
-// Distance, any-of and the rest match: a game that uses one gets sessions rather than silence.
+// A game that sends a number we do not know gets sessions rather than silence.
 const bool unknown_op_matches = true;
 
 } // namespace
@@ -169,15 +169,19 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
     std::vector<session_infos> results;
 
     // A session we only joined is its host's to show.
+    const bool by_distance = prefers_distance(query.parameters);
     std::map<std::string, session>::const_iterator local = sessions_.begin();
     for (; local != sessions_.end(); ++local) {
-        if (results.size() >= object->max_results) {
+        if (!by_distance && results.size() >= object->max_results) {
             break;
         }
         if (local->second.local_state == session::hosting &&
             session_matches(local->second.infos, query)) {
             results.push_back(local->second.infos);
         }
+    }
+    if (by_distance) {
+        keep_nearest(results, query.parameters, object->max_results);
     }
 
     // Every peer answers, even with nothing, so the search need not wait for its deadline.
@@ -342,21 +346,28 @@ bool sdk_sessions::on_session_search(const net_envelope& message) {
 
     // Another game gets an empty answer, so its search can end. Sessions we only joined are not ours to show.
     if (message.game_id == settings_.product_id()) {
+        std::vector<session_infos> found;
         std::map<std::string, session>::const_iterator it = sessions_.begin();
-        std::size_t answer_bytes = 0;
         for (; it != sessions_.end(); ++it) {
             if (it->second.local_state == session::hosting &&
                 session_matches(it->second.infos, query)) {
-                byte_writer row;
-                serialize(row, it->second.infos);
-                if (answer_bytes + row.data().size() > max_search_answer_bytes) {
-                    continue;
-                }
-                answer_bytes += row.data().size();
-                answer.sessions.push_back(it->second.infos);
-                if (answer.sessions.size() == query.max_results) {
-                    break;
-                }
+                found.push_back(it->second.infos);
+            }
+        }
+        if (prefers_distance(query.parameters)) {
+            keep_nearest(found, query.parameters, found.size());
+        }
+        std::size_t answer_bytes = 0;
+        for (const session_infos& infos : found) {
+            byte_writer row;
+            serialize(row, infos);
+            if (answer_bytes + row.data().size() > max_search_answer_bytes) {
+                continue;
+            }
+            answer_bytes += row.data().size();
+            answer.sessions.push_back(infos);
+            if (answer.sessions.size() == query.max_results) {
+                break;
             }
         }
     }
@@ -393,14 +404,18 @@ bool sdk_sessions::on_session_search_response(const net_envelope& message) {
         global_tracer().record_search("sessions_response", message.source_id,
                                       answer.sessions.size());
         object->awaiting.erase(message.source_id);
+        const bool by_distance = prefers_distance(object->query.parameters);
         for (std::size_t s = 0; s < answer.sessions.size(); s++) {
-            if (object->results.size() >= object->max_results) {
+            if (!by_distance && object->results.size() >= object->max_results) {
                 break;
             }
             // Tested again here, because the peer may not have filtered.
             if (session_matches(answer.sessions[s], object->query)) {
                 object->results.push_back(answer.sessions[s]);
             }
+        }
+        if (by_distance) {
+            keep_nearest(object->results, object->query.parameters, object->max_results);
         }
     }
     requests_.answer(answer.search_id, message.source_id, answer.sessions,

@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include <chrono>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
@@ -4393,6 +4394,99 @@ u32 find_score(lobby_fixture& fx, i64 wanted, EOS_EComparisonOp comparison) {
     return find_attribute_count(fx, int64_attr("score", wanted), comparison);
 }
 
+EOS_Lobby_AttributeData double_attr(const char* key, f64 value) {
+    EOS_Lobby_AttributeData data = {};
+    data.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
+    data.Key = key;
+    data.ValueType = EOS_EAttributeType::EOS_AT_DOUBLE;
+    data.Value.AsDouble = value;
+    return data;
+}
+
+EOS_Lobby_AttributeData bool_attr(const char* key, bool value) {
+    EOS_Lobby_AttributeData data = {};
+    data.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
+    data.Key = key;
+    data.ValueType = EOS_EAttributeType::EOS_AT_BOOLEAN;
+    data.Value.AsBool = value ? EOS_TRUE : EOS_FALSE;
+    return data;
+}
+
+std::string host_with(lobby_fixture& fx, const std::vector<EOS_Lobby_AttributeData>& attributes) {
+    const std::string lobby_id =
+        fx.host("Coop", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    for (const EOS_Lobby_AttributeData& attribute : attributes) {
+        EOS_LobbyModification_AddAttributeOptions add = {};
+        add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+        add.Attribute = &attribute;
+        add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+        REQUIRE(fx.lobby.modification_add_attribute(modification, &add) ==
+                EOS_EResult::EOS_Success);
+    }
+    commit_host_modification(fx, modification);
+    return lobby_id;
+}
+
+EOS_EResult set_operator(lobby_fixture& fx, const EOS_Lobby_AttributeData& wanted,
+                         EOS_EComparisonOp comparison) {
+    EOS_Lobby_CreateLobbySearchOptions create = {};
+    create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    create.MaxResults = 10;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_LobbySearch_SetParameterOptions parameter = {};
+    parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+    parameter.Parameter = &wanted;
+    parameter.ComparisonOp = comparison;
+    const EOS_EResult result = fx.lobby.search_set_parameter(search, &parameter);
+    fx.lobby.search_release(search);
+    return result;
+}
+
+EOS_HLobbySearch start_distance_search(lobby_fixture& fx,
+                                       const std::vector<EOS_Lobby_AttributeData>& wanted,
+                                       u32 maximum) {
+    EOS_Lobby_CreateLobbySearchOptions create = {};
+    create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    create.MaxResults = maximum;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+    for (const EOS_Lobby_AttributeData& attribute : wanted) {
+        EOS_LobbySearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &attribute;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_DISTANCE;
+        REQUIRE(fx.lobby.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+    }
+    EOS_LobbySearch_FindOptions find = {};
+    find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.lobby.search_find(search, &find, 0, on_find);
+    return search;
+}
+
+std::vector<std::string> finish_search(lobby_fixture& fx, EOS_HLobbySearch search) {
+    fx.callbacks.tick();
+    std::vector<std::string> ids;
+    EOS_LobbySearch_GetSearchResultCountOptions count = {};
+    count.ApiVersion = EOS_LOBBYSEARCH_GETSEARCHRESULTCOUNT_API_LATEST;
+    for (u32 i = 0; i < fx.lobby.search_result_count(search, &count); ++i) {
+        EOS_LobbySearch_CopySearchResultByIndexOptions pick = {};
+        pick.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+        pick.LobbyIndex = i;
+        EOS_HLobbyDetails details = 0;
+        REQUIRE(fx.lobby.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+        EOS_LobbyDetails_Info* info = 0;
+        REQUIRE(fx.lobby.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+        ids.push_back(info->LobbyId);
+        release_lobby_details_info(info);
+        fx.lobby.details_release(details);
+    }
+    fx.lobby.search_release(search);
+    return ids;
+}
+
 lobby_infos public_score_summary(const std::string& lobby_id, const std::string& owner_id,
                                  i64 score) {
     lobby_infos infos;
@@ -5316,31 +5410,103 @@ TEST_CASE("numeric Lobby search comparisons implement the ordered operator matri
     CHECK(find_score(fx, 9, EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL) == 0);
 }
 
-TEST_CASE("a lobby search with an operator nobody implements finds nothing") {
+TEST_CASE("a lobby search takes no operator that nobody knows") {
     lobby_fixture fx;
-    const std::string lobby_id = fx.host(
-        "unknown-operator", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
-    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
     EOS_Lobby_AttributeData score = int64_attr("score", 10);
-    EOS_LobbyModification_AddAttributeOptions add = {};
-    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
-    add.Attribute = &score;
-    add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
-    REQUIRE(fx.lobby.modification_add_attribute(modification, &add) == EOS_EResult::EOS_Success);
-    commit_host_modification(fx, modification);
-
-    EOS_Lobby_AttributeData wanted[] = {
-        score, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "unknown-operator"),
-        int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1)};
-    const EOS_EComparisonOp unknown[] = {EOS_EComparisonOp::EOS_CO_DISTANCE,
-                                         EOS_EComparisonOp::EOS_CO_ANYOF,
-                                         EOS_EComparisonOp::EOS_CO_CONTAINS};
-    for (EOS_Lobby_AttributeData& attribute : wanted) {
-        CHECK(find_attribute_count(fx, attribute, EOS_EComparisonOp::EOS_CO_EQUAL) == 1);
-        for (EOS_EComparisonOp op : unknown) {
-            CHECK(find_attribute_count(fx, attribute, op) == 0);
-        }
+    for (int op : {-1, 14}) {
+        CHECK(set_operator(fx, score, static_cast<EOS_EComparisonOp>(op)) ==
+              EOS_EResult::EOS_InvalidParameters);
     }
+}
+
+TEST_CASE("a lobby search by distance lists the nearest first and leaves none out") {
+    lobby_fixture fx;
+    const std::string far_above = host_with(fx, {int64_attr("skill", 90)});
+    const std::string below = host_with(fx, {int64_attr("skill", 7)});
+    const std::string equal = host_with(fx, {int64_attr("skill", 10)});
+    const std::string above = host_with(fx, {int64_attr("skill", 14)});
+    host_with(fx, {string_attr("skill", "10")});
+    host_with(fx, {});
+
+    const std::vector<EOS_Lobby_AttributeData> wanted = {int64_attr("skill", 10)};
+    CHECK(finish_search(fx, start_distance_search(fx, wanted, 10)) ==
+          std::vector<std::string>{equal, below, above, far_above});
+    CHECK(finish_search(fx, start_distance_search(fx, wanted, 2)) ==
+          std::vector<std::string>{equal, below});
+    CHECK(find_attribute_count(fx, string_attr("skill", "10"),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
+}
+
+TEST_CASE("a second distance of a lobby search breaks a tie of the first") {
+    lobby_fixture fx;
+    const std::string slow = host_with(fx, {int64_attr("skill", 5), int64_attr("ping", 80)});
+    const std::string fast = host_with(fx, {int64_attr("skill", 5), int64_attr("ping", 20)});
+    const std::string better = host_with(fx, {int64_attr("skill", 6), int64_attr("ping", 300)});
+    CHECK(finish_search(fx, start_distance_search(
+                                fx, {int64_attr("skill", 6), int64_attr("ping", 0)}, 10)) ==
+          std::vector<std::string>{better, fast, slow});
+}
+
+TEST_CASE("a lobby distance holds at the ends of the range and without a number") {
+    lobby_fixture fx;
+    const std::string lowest =
+        host_with(fx, {int64_attr("score", std::numeric_limits<i64>::min())});
+    const std::string zero = host_with(fx, {int64_attr("score", 0)});
+    CHECK(finish_search(fx, start_distance_search(
+                                fx, {int64_attr("score", std::numeric_limits<i64>::max())}, 10)) ==
+          std::vector<std::string>{zero, lowest});
+
+    const std::string nothing =
+        host_with(fx, {double_attr("rank", std::numeric_limits<f64>::quiet_NaN())});
+    const std::string high = host_with(fx, {double_attr("rank", 8.5)});
+    const std::string low = host_with(fx, {double_attr("rank", 1.25)});
+    CHECK(finish_search(fx, start_distance_search(fx, {double_attr("rank", 1.0)}, 10)) ==
+          std::vector<std::string>{low, high, nothing});
+
+    host_with(fx, {double_attr("reach", 2.0)});
+    const std::string endless =
+        host_with(fx, {double_attr("reach", std::numeric_limits<f64>::infinity())});
+    CHECK(finish_search(fx, start_distance_search(
+                                fx, {double_attr("reach", std::numeric_limits<f64>::infinity())},
+                                1)) == std::vector<std::string>{endless});
+
+    host_with(fx, {bool_attr("open", true)});
+    CHECK(find_attribute_count(fx, bool_attr("open", true),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
+}
+
+TEST_CASE("a lobby search by distance on a special key") {
+    lobby_fixture fx;
+    host_with(fx, {});
+    CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 99),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 1);
+    CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINCURRENTMEMBERS, 99),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 1);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Coop"),
+                               EOS_EComparisonOp::EOS_CO_DISTANCE) == 0);
+}
+
+TEST_CASE("a lobby search by distance orders the answers of several hosts") {
+    lobby_fixture fx;
+    const std::string first_host(32, '8');
+    const std::string second_host(32, '9');
+    connect_lifecycle(fx, first_host);
+    connect_lifecycle(fx, second_host);
+    const EOS_HLobbySearch search = start_distance_search(fx, {int64_attr("score", 10)}, 3);
+
+    lobby_search_response first;
+    first.search_id = "1";
+    first.lobbies.push_back(public_score_summary("tie-first", first_host, 13));
+    first.lobbies.push_back(public_score_summary("far", first_host, 40));
+    first.lobbies.push_back(public_score_summary("farther", first_host, 60));
+    inject_message(fx, message_type::lobby_search_response, first_host, first);
+    lobby_search_response second;
+    second.search_id = "1";
+    second.lobbies.push_back(public_score_summary("near", second_host, 11));
+    second.lobbies.push_back(public_score_summary("tie-second", second_host, 7));
+    inject_message(fx, message_type::lobby_search_response, second_host, second);
+    CHECK(finish_search(fx, search) ==
+          std::vector<std::string>{"near", "tie-first", "tie-second"});
 }
 
 TEST_CASE("multiple search filters reject partial matches and cap deduplicated results") {

@@ -1359,6 +1359,7 @@ void EOS_CALL on_l_join(const EOS_Lobby_JoinLobbyCallbackInfo* info) {
     g_l_join_result = info->ResultCode;
 }
 void EOS_CALL on_l_kick(const EOS_Lobby_KickMemberCallbackInfo*) {}
+void EOS_CALL on_l_update(const EOS_Lobby_UpdateLobbyCallbackInfo*) {}
 
 u32 lobby_member_count(sdk_lobby& lobby, const std::string& id, EOS_ProductUserId who) {
     EOS_Lobby_CopyLobbyDetailsHandleOptions copy = {};
@@ -1555,6 +1556,231 @@ TEST_CASE("one instance opens a lobby and another finds it and joins") {
     guest_connect.emu_deinit();
     host_net.stop();
     guest_net.stop();
+    platform::net_shutdown();
+}
+
+namespace {
+
+struct lobby_mesh_node : mesh_node {
+    sdk_lobby lobby;
+
+    lobby_mesh_node() : lobby(settings, cb, net, connect, events) {}
+
+    void start_all(const char* product, u16 port) {
+        lobby.emu_init();
+        start(product, port);
+    }
+
+    void stop_all() {
+        lobby.emu_deinit();
+        stop();
+    }
+};
+
+void host_session_score(mesh_node& node, const char* name, i64 score) {
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = name;
+    create.BucketId = "Coop";
+    create.MaxPlayers = 4;
+    create.LocalUserId = node.id();
+    EOS_HSessionModification modification = 0;
+    REQUIRE(node.sessions.create_session_modification(&create, &modification) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_AttributeData data = {};
+    data.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+    data.Key = "score";
+    data.ValueType = EOS_EAttributeType::EOS_AT_INT64;
+    data.Value.AsInt64 = score;
+    EOS_SessionModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.SessionAttribute = &data;
+    add.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
+    REQUIRE(node.sessions.modification_add_attribute(modification, &add) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = modification;
+    g_host_updated = false;
+    node.sessions.update_session(&update, 0, on_host_update);
+    node.cb.tick();
+    node.sessions.modification_release(modification);
+    REQUIRE(g_host_updated);
+}
+
+void host_lobby_score(lobby_mesh_node& node, i64 score) {
+    EOS_Lobby_CreateLobbyOptions create = {};
+    create.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
+    create.LocalUserId = node.id();
+    create.MaxLobbyMembers = 4;
+    create.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+    create.BucketId = "Coop";
+    g_l_created = false;
+    node.lobby.create_lobby(&create, 0, on_l_create);
+    node.cb.tick();
+    REQUIRE(g_l_created);
+    EOS_Lobby_UpdateLobbyModificationOptions open = {};
+    open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+    open.LobbyId = g_l_id.c_str();
+    open.LocalUserId = node.id();
+    EOS_HLobbyModification modification = 0;
+    REQUIRE(node.lobby.update_lobby_modification(&open, &modification) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_AttributeData data = {};
+    data.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
+    data.Key = "score";
+    data.ValueType = EOS_EAttributeType::EOS_AT_INT64;
+    data.Value.AsInt64 = score;
+    EOS_LobbyModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.Attribute = &data;
+    add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+    REQUIRE(node.lobby.modification_add_attribute(modification, &add) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    node.lobby.update_lobby(&update, 0, on_l_update);
+    node.cb.tick();
+    node.lobby.modification_release(modification);
+}
+
+} // namespace
+
+TEST_CASE("a distance search over real routers keeps the nearest sessions of every host") {
+    REQUIRE(platform::net_init());
+    mesh_node a;
+    mesh_node b;
+    mesh_node c;
+    a.start("mesh-near", 45820);
+    b.start("mesh-near", 45820);
+    c.start("mesh-near", 45820);
+    pump3(a, b, c, [&]() {
+        return a.connect.known_peer_count() == 2 && b.connect.known_peer_count() == 2 &&
+               c.connect.known_peer_count() == 2;
+    });
+    REQUIRE(c.connect.known_peer_count() == 2);
+    host_session_score(a, "1", 90);
+    host_session_score(a, "2", 50);
+    host_session_score(a, "3", 12);
+    host_session_score(b, "1", 80);
+    host_session_score(b, "2", 70);
+    host_session_score(b, "3", 9);
+
+    EOS_Sessions_CreateSessionSearchOptions options = {};
+    options.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    options.MaxSearchResults = 2;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(c.sessions.create_session_search(&options, &search) == EOS_EResult::EOS_Success);
+    EOS_Sessions_AttributeData wanted = {};
+    wanted.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+    wanted.Key = "score";
+    wanted.ValueType = EOS_EAttributeType::EOS_AT_INT64;
+    wanted.Value.AsInt64 = 10;
+    EOS_SessionSearch_SetParameterOptions parameter = {};
+    parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+    parameter.Parameter = &wanted;
+    parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_DISTANCE;
+    REQUIRE(c.sessions.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = c.id();
+    g_found = false;
+    c.sessions.search_find(search, &find, 0, on_found);
+    pump3(a, b, c, [&]() { return g_found; });
+    REQUIRE(g_found);
+
+    std::vector<i64> scores;
+    for (u32 i = 0; i < c.sessions.search_result_count(search); ++i) {
+        EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+        pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+        pick.SessionIndex = i;
+        EOS_HSessionDetails details = 0;
+        REQUIRE(c.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+        EOS_SessionDetails_CopySessionAttributeByKeyOptions key = {};
+        key.ApiVersion = EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST;
+        key.AttrKey = "score";
+        EOS_SessionDetails_Attribute* attribute = 0;
+        REQUIRE(c.sessions.details_copy_attribute_by_key(details, &key, &attribute) ==
+                EOS_EResult::EOS_Success);
+        scores.push_back(attribute->Data->Value.AsInt64);
+        release_session_details_attribute(attribute);
+        c.sessions.details_release(details);
+    }
+    CHECK(scores == std::vector<i64>{9, 12});
+    c.sessions.search_release(search);
+    a.stop();
+    b.stop();
+    c.stop();
+    platform::net_shutdown();
+}
+
+TEST_CASE("a distance search over real routers keeps the nearest lobbies of every host") {
+    REQUIRE(platform::net_init());
+    lobby_mesh_node a;
+    lobby_mesh_node b;
+    lobby_mesh_node c;
+    a.start_all("mesh-near-lobby", 45820);
+    b.start_all("mesh-near-lobby", 45820);
+    c.start_all("mesh-near-lobby", 45820);
+    pump3(a, b, c, [&]() {
+        return a.connect.known_peer_count() == 2 && b.connect.known_peer_count() == 2 &&
+               c.connect.known_peer_count() == 2;
+    });
+    REQUIRE(c.connect.known_peer_count() == 2);
+    // The ids are random, so with this many a host that does not sort almost surely sends a far one.
+    for (i64 score = 20; score < 28; ++score) {
+        host_lobby_score(a, score * 10);
+        host_lobby_score(b, score * 10 + 5);
+    }
+    host_lobby_score(a, 12);
+    host_lobby_score(b, 9);
+
+    EOS_Lobby_CreateLobbySearchOptions options = {};
+    options.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    options.MaxResults = 2;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(c.lobby.create_lobby_search(&options, &search) == EOS_EResult::EOS_Success);
+    EOS_Lobby_AttributeData wanted = {};
+    wanted.ApiVersion = EOS_LOBBY_ATTRIBUTEDATA_API_LATEST;
+    wanted.Key = "score";
+    wanted.ValueType = EOS_EAttributeType::EOS_AT_INT64;
+    wanted.Value.AsInt64 = 10;
+    EOS_LobbySearch_SetParameterOptions parameter = {};
+    parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+    parameter.Parameter = &wanted;
+    parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_DISTANCE;
+    REQUIRE(c.lobby.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+    EOS_LobbySearch_FindOptions find = {};
+    find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+    find.LocalUserId = c.id();
+    g_l_found = false;
+    c.lobby.search_find(search, &find, 0, on_l_find);
+    pump3(a, b, c, [&]() { return g_l_found; });
+    REQUIRE(g_l_found);
+
+    std::vector<i64> scores;
+    for (u32 i = 0; i < c.lobby.search_result_count(search); ++i) {
+        EOS_LobbySearch_CopySearchResultByIndexOptions pick = {};
+        pick.ApiVersion = EOS_LOBBYSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+        pick.LobbyIndex = i;
+        EOS_HLobbyDetails details = 0;
+        REQUIRE(c.lobby.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+        EOS_LobbyDetails_CopyAttributeByKeyOptions key = {};
+        key.ApiVersion = EOS_LOBBYDETAILS_COPYATTRIBUTEBYKEY_API_LATEST;
+        key.AttrKey = "score";
+        EOS_Lobby_Attribute* attribute = 0;
+        REQUIRE(c.lobby.details_copy_attribute_by_key(details, &key, &attribute) ==
+                EOS_EResult::EOS_Success);
+        scores.push_back(attribute->Data->Value.AsInt64);
+        release_lobby_attribute(attribute);
+        c.lobby.details_release(details);
+    }
+    CHECK(scores == std::vector<i64>{9, 12});
+    c.lobby.search_release(search);
+    a.stop_all();
+    b.stop_all();
+    c.stop_all();
     platform::net_shutdown();
 }
 

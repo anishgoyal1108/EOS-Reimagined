@@ -44,5 +44,5 @@ Envelope `kLobby` + `kLobbiesSearch`. Sub `Lobby_Message_pb{ lobby_update | lobb
 - **`EOSSDK_LobbyDetails`** (12): `CopyInfo`/`GetLobbyOwner`/attribute + member-attribute copies/`GetMemberCount`/`GetMemberByIndex`/`Release`.
 
 ## Reimpl notes / follow-ups
-- Reimpl: lobby store with members map + owner; member join/leave/promote propagation; owner authority; attribute matching for search. RTC room optional.
+- Reimpl: lobby store with members map + owner; member join/leave/promote propagation; owner authority; attribute matching for search, with the operators listed on the [Sessions page](sessions.qmd). RTC room optional.
 - Follow-ups: owner-migration on owner leave; `HardMuteMember`/RTC coupling; connect-string format.
