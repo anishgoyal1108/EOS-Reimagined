@@ -275,7 +275,7 @@ private:
         // established JOINED -> join callback barrier until that callback has actually returned.
         bool suppress_notifications_until_join_callback;
         // Process-local identity of this particular membership. It changes on every create/join so
-        // delayed callbacks and stale handles cannot cross a leave/destroy + same-LobbyId rejoin.
+        // delayed callbacks and modification handles cannot cross a leave/destroy + same-LobbyId rejoin.
         u64 local_membership_epoch;
         // First authoritative revision of the current local host tenure. A Leave prepared before
         // ownership moved away must not become executable if ownership later cycles back while the
