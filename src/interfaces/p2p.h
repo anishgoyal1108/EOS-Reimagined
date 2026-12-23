@@ -147,7 +147,7 @@ private:
         connection_state state;
         std::vector<delayed_packet> delayed;
         bool interrupted = false; // was open until the mesh lost the peer; pending again
-        bool closing = false; // closes once `waited` reaches the grace time
+        bool expiring = false; // closes once `waited` reaches the grace time
         bool handshake_due = false; // the mesh has not taken our request, or our answer, yet
         bool close_due = false; // nor the close of the connection that had this name before
         std::chrono::milliseconds waited = std::chrono::milliseconds(0);

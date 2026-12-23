@@ -457,7 +457,7 @@ bool sdk_p2p::begin_connection(const connection_key& key) {
     }
     connection& entry = connections_[key];
     entry.state = connection_pending;
-    entry.closing = false;
+    entry.expiring = false;
     entry.handshake_due = true;
     send_waiting(key, entry);
     return true;
@@ -473,7 +473,7 @@ void sdk_p2p::establish(const connection_key& key, connection& entry) {
     queue_event(pending_event::established, key.peer, key.socket,
                 EOS_EConnectionClosedReason::EOS_CCR_Unknown, entry.interrupted);
     entry.interrupted = false;
-    entry.closing = false;
+    entry.expiring = false;
     send_waiting(key, entry);
 }
 
@@ -502,7 +502,7 @@ std::map<sdk_p2p::connection_key, sdk_p2p::connection>::iterator sdk_p2p::end_co
     connection& entry = it->second;
     entry = connection();
     entry.state = connection_closed;
-    entry.closing = true;
+    entry.expiring = true;
     entry.close_due = true;
     send_waiting(it->first, entry);
     return entry.close_due ? ++it : connections_.erase(it);
@@ -527,7 +527,7 @@ void sdk_p2p::lose_peer(const std::string& peer) {
             queue_event(pending_event::interrupted, peer, it->first.socket,
                         EOS_EConnectionClosedReason::EOS_CCR_Unknown);
         }
-        entry.closing = true;
+        entry.expiring = true;
         entry.waited = std::chrono::milliseconds(0);
         ++it;
     }
@@ -544,7 +544,7 @@ void sdk_p2p::ask_again(const std::string& peer) {
         if (it->first.peer == peer && entry.state == connection_pending) {
             entry.close_due = false;
             entry.waited = std::chrono::milliseconds(0);
-            entry.closing = entry.interrupted;
+            entry.expiring = entry.interrupted;
             entry.handshake_due = true;
             send_waiting(it->first, entry);
         }
@@ -560,10 +560,10 @@ void sdk_p2p::expire_connections() {
     std::map<connection_key, connection>::iterator it = connections_.begin();
     while (it != connections_.end()) {
         connection& entry = it->second;
-        if (entry.closing) {
+        if (entry.expiring) {
             entry.waited += frame;
         }
-        if (!entry.closing || entry.waited < network_.peer_timeout()) {
+        if (!entry.expiring || entry.waited < network_.peer_timeout()) {
             ++it;
             continue;
         }

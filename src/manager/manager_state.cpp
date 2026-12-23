@@ -33,7 +33,7 @@ bool valid_label(const std::string& value, std::size_t max_bytes, bool allow_emp
     return (allow_empty || !value.empty()) && value.size() <= max_bytes && !string_has_nul(value);
 }
 
-bool valid_release_id(const std::string& value) {
+bool empty_or_valid_release_id(const std::string& value) {
     if (value.empty()) {
         return true;
     }
@@ -51,7 +51,7 @@ bool valid_release_id(const std::string& value) {
     return true;
 }
 
-bool decimal_app_id(const std::string& value) {
+bool is_decimal_app_id(const std::string& value) {
     if (value.empty() || value.size() > 10) {
         return false;
     }
@@ -327,7 +327,7 @@ bool parse_manager_index(const std::string& bytes, manager_index& out, std::stri
     if (version->integer != manager_state_version) {
         return fail(error, "unsupported manager state version");
     }
-    if (!valid_release_id(release->text)) {
+    if (!empty_or_valid_release_id(release->text)) {
         return fail(error, "invalid selected release id");
     }
     std::set<std::string> ids;
@@ -436,7 +436,7 @@ bool parse_game_state(const std::string& bytes, game_state& out, std::string& er
         return fail(error, "invalid Steam install kind");
     }
     if ((manual->boolean && !app_id->text.empty()) ||
-        (!manual->boolean && !decimal_app_id(app_id->text))) {
+        (!manual->boolean && !is_decimal_app_id(app_id->text))) {
         return fail(error, "manual and Steam app identity disagree");
     }
     if ((manual->boolean && (!steam_root->text.empty() || !library_root->text.empty())) ||

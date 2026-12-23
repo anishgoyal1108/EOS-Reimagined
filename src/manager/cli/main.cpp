@@ -68,7 +68,7 @@ bool decimal_size(const std::string& text, std::size_t& out) {
     return true;
 }
 
-bool binary_kind(const std::string& text, eos_binary_kind& out) {
+bool parse_binary_kind(const std::string& text, eos_binary_kind& out) {
     if (text == "windows") out = eos_binary_kind::windows_x86_64;
     else if (text == "linux") out = eos_binary_kind::linux_x86_64;
     else return false;
@@ -146,7 +146,7 @@ json_value install_json(const install_result& result) {
 release_artifact artifact_from(char** argv, int kind_at, int path_at, int size_at, int hash_at,
                                bool& ok) {
     release_artifact artifact;
-    ok = binary_kind(argv[kind_at], artifact.kind) &&
+    ok = parse_binary_kind(argv[kind_at], artifact.kind) &&
          decimal_size(argv[size_at], artifact.bytes);
     artifact.path = argv[path_at];
     artifact.sha256 = argv[hash_at];

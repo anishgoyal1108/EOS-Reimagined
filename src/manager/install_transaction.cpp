@@ -75,7 +75,7 @@ bool parse_kind(const std::string& value, eos_binary_kind& out) {
     return false;
 }
 
-bool release_id_valid(const std::string& value) {
+bool valid_release_id(const std::string& value) {
     if (value.empty() || value.size() > 128) {
         return false;
     }
@@ -321,7 +321,7 @@ bool parse_record_json(const std::string& bytes, bool expect_journal_hash,
         return false;
     }
     if (version->integer != transaction_version || !valid_manager_id(transaction_id->text) ||
-        !release_id_valid(release_id->text) || !manager_absolute_path(target->text) ||
+        !valid_release_id(release_id->text) || !manager_absolute_path(target->text) ||
         !manager_absolute_path(artifact->text) || !manager_absolute_path(backup->text) ||
         !manager_absolute_path(journal->text) || !manager_absolute_path(descriptor->text) ||
         !manager_absolute_path(record->text) || !manager_absolute_path(data_dir->text) ||
@@ -429,7 +429,7 @@ bool parse_update_intent(const std::string& bytes, update_intent& out, std::stri
 }
 
 bool validate_request(const install_request& request) {
-    if (!valid_manager_id(request.transaction_id) || !release_id_valid(request.release_id) ||
+    if (!valid_manager_id(request.transaction_id) || !valid_release_id(request.release_id) ||
         !manager_absolute_path(request.target_path) ||
         !manager_absolute_path(request.artifact.path) ||
         !manager_absolute_path(request.backup_path) ||
@@ -820,7 +820,7 @@ install_result install_release(const install_request& request,
 
 install_result update_installation(const update_request& request,
                                    transaction_filesystem& filesystem) {
-    if (!valid_manager_id(request.transaction_id) || !release_id_valid(request.release_id) ||
+    if (!valid_manager_id(request.transaction_id) || !valid_release_id(request.release_id) ||
         !manager_absolute_path(request.record_path) ||
         !manager_absolute_path(request.artifact.path) ||
         request.artifact.kind == eos_binary_kind::unknown || request.artifact.bytes == 0 ||

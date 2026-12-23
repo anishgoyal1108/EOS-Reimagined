@@ -22,7 +22,7 @@ struct app_manifest {
     std::string install_dir;
 };
 
-bool decimal_app_id(const std::string& text) {
+bool is_decimal_app_id(const std::string& text) {
     if (text.empty()) {
         return false;
     }
@@ -104,7 +104,7 @@ bool parse_manifest(const std::string& bytes, app_manifest& out, std::string& er
         error = "missing, duplicate, or mistyped manifest field";
         return false;
     }
-    if (!decimal_app_id(out.app_id)) {
+    if (!is_decimal_app_id(out.app_id)) {
         error = "invalid app id";
         return false;
     }
@@ -124,11 +124,11 @@ bool manifest_file_name(const std::string& name, std::string& app_id) {
         return false;
     }
     app_id = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
-    return decimal_app_id(app_id);
+    return is_decimal_app_id(app_id);
 }
 
-void diagnostic(steam_discovery_result& result, const char* code, const std::string& path,
-                const std::string& detail = std::string()) {
+void add_diagnostic(steam_discovery_result& result, const char* code, const std::string& path,
+                    const std::string& detail = std::string()) {
     steam_discovery_diagnostic value;
     value.code = code;
     value.path = path;
@@ -210,7 +210,7 @@ void scan_library(const steam_installation& installation, const std::string& lib
     const std::string steamapps = join_with_slash(library, "steamapps");
     std::vector<std::string> names;
     if (!filesystem.list_file_names(steamapps, names)) {
-        diagnostic(result, "steamapps_unreadable", steamapps);
+        add_diagnostic(result, "steamapps_unreadable", steamapps);
         return;
     }
     std::sort(names.begin(), names.end());
@@ -224,26 +224,26 @@ void scan_library(const steam_installation& installation, const std::string& lib
         const discovery_read read = filesystem.read_file(
             manifest_path, max_steam_metadata_bytes, bytes);
         if (read != discovery_read::ok) {
-            diagnostic(result, read == discovery_read::too_large ? "manifest_too_large" :
-                       "manifest_unreadable", manifest_path);
+            add_diagnostic(result, read == discovery_read::too_large ? "manifest_too_large" :
+                           "manifest_unreadable", manifest_path);
             continue;
         }
         app_manifest manifest;
         std::string error;
         if (!parse_manifest(bytes, manifest, error)) {
-            diagnostic(result, error == "unsafe install directory" ? "unsafe_install_dir" :
-                       "manifest_invalid", manifest_path, error);
+            add_diagnostic(result, error == "unsafe install directory" ? "unsafe_install_dir" :
+                           "manifest_invalid", manifest_path, error);
             continue;
         }
         if (manifest.app_id != file_app_id) {
-            diagnostic(result, "appid_mismatch", manifest_path);
+            add_diagnostic(result, "appid_mismatch", manifest_path);
             continue;
         }
         const std::string requested = join_with_slash(join_with_slash(steamapps, "common"),
                                                       manifest.install_dir);
         std::string install_root;
         if (!filesystem.canonical_directory(requested, install_root)) {
-            diagnostic(result, "install_missing", requested);
+            add_diagnostic(result, "install_missing", requested);
             continue;
         }
         const std::string identity = manifest.app_id + "\n" + install_root;
@@ -318,14 +318,14 @@ steam_discovery_result discover_steam_games(const std::vector<steam_root_candida
         if (folders_read == discovery_read::ok) {
             candidates = library_paths(canonical_root, bytes, parse_error);
             if (!parse_error.empty()) {
-                diagnostic(result, "libraryfolders_invalid", folders_path, parse_error);
+                add_diagnostic(result, "libraryfolders_invalid", folders_path, parse_error);
             }
         } else {
             candidates.push_back(canonical_root);
             if (folders_read == discovery_read::too_large) {
-                diagnostic(result, "libraryfolders_too_large", folders_path);
+                add_diagnostic(result, "libraryfolders_too_large", folders_path);
             } else if (folders_read == discovery_read::unreadable) {
-                diagnostic(result, "libraryfolders_unreadable", folders_path);
+                add_diagnostic(result, "libraryfolders_unreadable", folders_path);
             }
         }
 
@@ -335,7 +335,7 @@ steam_discovery_result discover_steam_games(const std::vector<steam_root_candida
             const std::string host_candidate =
                 flatpak_host_library_path(installation, candidates[i]);
             if (!filesystem.canonical_directory(host_candidate, library)) {
-                diagnostic(result, "library_missing", candidates[i]);
+                add_diagnostic(result, "library_missing", candidates[i]);
                 continue;
             }
             if (seen_libraries.insert(library).second) {

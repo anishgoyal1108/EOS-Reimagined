@@ -24,7 +24,7 @@ configuration_field field(const char* key, const char* environment, const char* 
     return value;
 }
 
-void import_issue(std::vector<configuration_import_issue>& issues, const char* key) {
+void add_import_issue(std::vector<configuration_import_issue>& issues, const char* key) {
     configuration_import_issue issue;
     issue.field = key;
     issue.reason = "wrong type";
@@ -40,7 +40,7 @@ void get_string(const json_value& root, const char* key, std::string& out, bool&
         return;
     }
     if (value->kind != json_kind::string) {
-        import_issue(issues, key);
+        add_import_issue(issues, key);
         return;
     }
     out = value->text;
@@ -53,7 +53,7 @@ void get_bool(const json_value& root, const char* key, bool& out,
         return;
     }
     if (value->kind != json_kind::boolean) {
-        import_issue(issues, key);
+        add_import_issue(issues, key);
         return;
     }
     out = value->boolean;
@@ -66,7 +66,7 @@ void get_int(const json_value& root, const char* key, i64& out,
         return;
     }
     if (value->kind != json_kind::integer) {
-        import_issue(issues, key);
+        add_import_issue(issues, key);
         return;
     }
     out = value->integer;
@@ -83,7 +83,7 @@ void get_ports(const json_value& root, u16& first, u16& last,
         value->elements[1].kind != json_kind::integer || value->elements[0].integer < 0 ||
         value->elements[0].integer > 65535 || value->elements[1].integer < 0 ||
         value->elements[1].integer > 65535) {
-        import_issue(issues, "discovery_ports");
+        add_import_issue(issues, "discovery_ports");
         return;
     }
     first = static_cast<u16>(value->elements[0].integer);
@@ -97,13 +97,13 @@ void get_seeds(const json_value& root, std::vector<std::string>& out,
         return;
     }
     if (value->kind != json_kind::array) {
-        import_issue(issues, "peer_seeds");
+        add_import_issue(issues, "peer_seeds");
         return;
     }
     std::vector<std::string> seeds;
     for (std::size_t i = 0; i < value->elements.size(); i++) {
         if (value->elements[i].kind != json_kind::string) {
-            import_issue(issues, "peer_seeds");
+            add_import_issue(issues, "peer_seeds");
             return;
         }
         seeds.push_back(value->elements[i].text);
@@ -111,8 +111,8 @@ void get_seeds(const json_value& root, std::vector<std::string>& out,
     out = seeds;
 }
 
-void diagnostic(configuration_validation& out, const char* field_name, const char* reason,
-                const char* action, bool invalid = false) {
+void add_diagnostic(configuration_validation& out, const char* field_name, const char* reason,
+                    const char* action, bool invalid = false) {
     configuration_diagnostic value;
     value.field = field_name;
     value.reason = reason;
@@ -204,7 +204,7 @@ bool valid_locale(const std::string& value) {
     return true;
 }
 
-bool valid_slug(const std::string& value) {
+bool empty_or_valid_slug(const std::string& value) {
     if (value.empty()) {
         return true;
     }
@@ -221,7 +221,7 @@ bool valid_slug(const std::string& value) {
     return true;
 }
 
-bool ipv4(const std::string& value) {
+bool is_ipv4(const std::string& value) {
     std::size_t position = 0;
     unsigned int address = 0;
     for (int part = 0; part < 4; part++) {
@@ -247,9 +247,9 @@ bool ipv4(const std::string& value) {
     return position == value.size() && address != 0 && (address >> 24) < 224;
 }
 
-bool peer_seed(const std::string& value) {
+bool is_peer_seed(const std::string& value) {
     const std::size_t colon = value.find(':');
-    if (!ipv4(value.substr(0, colon))) {
+    if (!is_ipv4(value.substr(0, colon))) {
         return false;
     }
     if (colon == std::string::npos) {
@@ -279,7 +279,7 @@ std::string normalize_log_level(const std::string& value) {
     return value;
 }
 
-bool choice(const std::string& value, const char* const* choices, std::size_t count) {
+bool is_choice(const std::string& value, const char* const* choices, std::size_t count) {
     for (std::size_t i = 0; i < count; i++) {
         if (value == choices[i]) {
             return true;
@@ -427,50 +427,50 @@ configuration_validation validate_manager_configuration(const manager_configurat
     configuration_validation out;
     out.normalized = config;
     if (config.display_name.find('\0') != std::string::npos || !valid_utf8(config.display_name)) {
-        diagnostic(out, "display_name", "invalid UTF-8 or embedded NUL", "reject", true);
+        add_diagnostic(out, "display_name", "invalid UTF-8 or embedded NUL", "reject", true);
     } else if (config.display_name.empty()) {
         out.normalized.display_name = "Player";
-        diagnostic(out, "display_name", "empty value uses the SDK default", "defaulted");
+        add_diagnostic(out, "display_name", "empty value uses the SDK default", "defaulted");
     } else {
         const std::string bounded = truncate_display(config.display_name);
         if (bounded != config.display_name) {
             out.normalized.display_name = bounded;
-            diagnostic(out, "display_name", "exceeds SDK character or byte cap", "truncated");
+            add_diagnostic(out, "display_name", "exceeds SDK character or byte cap", "truncated");
         }
     }
     if (!valid_locale(config.locale)) {
-        diagnostic(out, "locale", "not a supported language tag", "reject", true);
+        add_diagnostic(out, "locale", "not a supported language tag", "reject", true);
     }
     if (config.discovery_first == 0 || config.discovery_last == 0 ||
         config.discovery_first > config.discovery_last ||
         static_cast<unsigned int>(config.discovery_last - config.discovery_first) + 1 > 64) {
-        diagnostic(out, "discovery_ports", "invalid or over-wide port range", "reject", true);
+        add_diagnostic(out, "discovery_ports", "invalid or over-wide port range", "reject", true);
     }
     if (config.mesh_port < 0 || config.mesh_port > 65535) {
-        diagnostic(out, "mesh_port", "not a port from 0 through 65535", "reject", true);
+        add_diagnostic(out, "mesh_port", "not a port from 0 through 65535", "reject", true);
     }
     if (config.peer_timeout_seconds < 5 || config.peer_timeout_seconds > 600) {
-        diagnostic(out, "peer_timeout_seconds", "not from 5 through 600", "reject", true);
+        add_diagnostic(out, "peer_timeout_seconds", "not from 5 through 600", "reject", true);
     }
     if (config.dial_timeout_seconds < 1 || config.dial_timeout_seconds > 60) {
-        diagnostic(out, "dial_timeout_seconds", "not from 1 through 60", "reject", true);
+        add_diagnostic(out, "dial_timeout_seconds", "not from 1 through 60", "reject", true);
     }
     if (config.handshake_timeout_seconds < 1 || config.handshake_timeout_seconds > 60) {
-        diagnostic(out, "handshake_timeout_seconds", "not from 1 through 60", "reject", true);
+        add_diagnostic(out, "handshake_timeout_seconds", "not from 1 through 60", "reject", true);
     }
     if (config.peer_seeds.size() > 16) {
-        diagnostic(out, "peer_seeds", "more than 16 addresses", "reject", true);
+        add_diagnostic(out, "peer_seeds", "more than 16 addresses", "reject", true);
     } else {
         std::set<std::string> seeds;
         bool duplicate = false;
         for (std::size_t i = 0; i < config.peer_seeds.size(); i++) {
-            if (!peer_seed(config.peer_seeds[i])) {
-                diagnostic(out, "peer_seeds", "invalid unicast IPv4 literal or port", "reject",
-                           true);
+            if (!is_peer_seed(config.peer_seeds[i])) {
+                add_diagnostic(out, "peer_seeds", "invalid unicast IPv4 literal or port", "reject",
+                               true);
                 break;
             }
             if (!seeds.insert(config.peer_seeds[i]).second) {
-                diagnostic(out, "peer_seeds", "duplicate address", "removed");
+                add_diagnostic(out, "peer_seeds", "duplicate address", "removed");
                 duplicate = true;
             }
         }
@@ -479,42 +479,42 @@ configuration_validation validate_manager_configuration(const manager_configurat
         }
     }
     const char* trace_choices[] = {"off", "errors", "lifecycle", "full"};
-    if (!choice(config.trace_level, trace_choices, 4)) {
-        diagnostic(out, "trace_level", "unrecognized trace level", "reject", true);
+    if (!is_choice(config.trace_level, trace_choices, 4)) {
+        add_diagnostic(out, "trace_level", "unrecognized trace level", "reject", true);
     }
     const char* log_choices[] = {"off", "fatal", "err", "error", "warn", "warning",
                                  "info", "debug", "trace"};
-    if (!choice(config.log_level, log_choices, 9)) {
-        diagnostic(out, "log_level", "unrecognized log level", "reject", true);
+    if (!is_choice(config.log_level, log_choices, 9)) {
+        add_diagnostic(out, "log_level", "unrecognized log level", "reject", true);
     } else {
         out.normalized.log_level = normalize_log_level(config.log_level);
     }
     if (config.trace_dir.find('\0') != std::string::npos || config.trace_dir.empty()) {
-        diagnostic(out, "trace_dir", "empty path or embedded NUL", "reject", true);
+        add_diagnostic(out, "trace_dir", "empty path or embedded NUL", "reject", true);
     }
     if (config.trace_max_bytes < 65536) {
         out.normalized.trace_max_bytes = 65536;
-        diagnostic(out, "trace_max_bytes", "below 64 KiB", "clamped");
+        add_diagnostic(out, "trace_max_bytes", "below 64 KiB", "clamped");
     } else if (config.trace_max_bytes > 1073741824LL) {
         out.normalized.trace_max_bytes = 1073741824LL;
-        diagnostic(out, "trace_max_bytes", "above 1 GiB", "clamped");
+        add_diagnostic(out, "trace_max_bytes", "above 1 GiB", "clamped");
     }
     if (config.trace_max_rotated_files < 0) {
         out.normalized.trace_max_rotated_files = 0;
-        diagnostic(out, "trace_max_rotated_files", "negative value", "clamped");
+        add_diagnostic(out, "trace_max_rotated_files", "negative value", "clamped");
     } else if (config.trace_max_rotated_files > 64) {
         out.normalized.trace_max_rotated_files = 64;
-        diagnostic(out, "trace_max_rotated_files", "above 64", "clamped");
+        add_diagnostic(out, "trace_max_rotated_files", "above 64", "clamped");
     }
-    if (!valid_slug(config.instance_label)) {
-        diagnostic(out, "instance_label", "not a path-safe SDK label", "reject", true);
+    if (!empty_or_valid_slug(config.instance_label)) {
+        add_diagnostic(out, "instance_label", "not a path-safe SDK label", "reject", true);
     }
     if (config.enable_overlay) {
-        diagnostic(out, "enable_overlay", "the SDK has no overlay", "unavailable");
+        add_diagnostic(out, "enable_overlay", "the SDK has no overlay", "unavailable");
     }
     if (config.unlock_dlcs) {
-        diagnostic(out, "unlock_dlcs", "the SDK has no Ecom entitlement implementation",
-                   "unavailable");
+        add_diagnostic(out, "unlock_dlcs", "the SDK has no Ecom entitlement implementation",
+                       "unavailable");
     }
     return out;
 }
