@@ -562,6 +562,53 @@ TEST_CASE("an installed release updates without replacing its original backup") 
     CHECK(fs.bytes(install.target_path) == original);
 }
 
+TEST_CASE("a file that could not be flushed never counts as installed") {
+    const std::string original = pe("original");
+    const std::string artifact = pe("reimagined");
+    const install_request request = request_for(original, artifact);
+    memory_transaction_filesystem baseline;
+    seed(baseline, request, original, artifact);
+    REQUIRE(install_release(request, baseline).code == install_result_code::installed);
+    const std::vector<std::string> operations = baseline.operations();
+    std::size_t flushes = 0;
+    for (std::size_t i = 0; i < operations.size(); i++) {
+        if (operations[i] != "flush") continue;
+        flushes++;
+        memory_transaction_filesystem fs;
+        seed(fs, request, original, artifact);
+        fs.fail_on_call(i + 1);
+        CAPTURE(i);
+        CHECK(install_release(request, fs).code != install_result_code::installed);
+    }
+    CHECK(flushes > 2);
+}
+
+TEST_CASE("a record that names one obsolete journal twice is refused with its reason") {
+    const std::string original = pe("original");
+    const std::string first = pe("reimagined-one");
+    const std::string second = pe("reimagined-two");
+    const install_request install = request_for(original, first);
+    const update_request update = update_for(install, "/release/EOSSDK-Win64-Shipping-v2.dll",
+                                             second);
+    memory_transaction_filesystem fs;
+    seed(fs, install, original, first);
+    fs.file(update.artifact.path, second);
+    REQUIRE(install_release(install, fs).code == install_result_code::installed);
+    REQUIRE(update_installation(update, fs).code == install_result_code::installed);
+    std::string record = fs.bytes(install.record_path);
+    const std::size_t open = record.find("\"obsolete_journals\":[");
+    REQUIRE(open != std::string::npos);
+    const std::size_t start = record.find('[', open) + 1;
+    const std::string entry = "{\"path\":\"/game/old.json\",\"sha256\":\"" +
+                              std::string(64, 'a') + "\"}";
+    record.replace(start, record.find(']', start) - start, entry + "," + entry);
+    fs.file(install.record_path, record);
+    const install_result refused = restore_installation(install.record_path, fs);
+    CHECK(refused.code == install_result_code::state_invalid);
+    CHECK(refused.detail == "invalid obsolete journal ownership record");
+    CHECK(fs.bytes(install.target_path) == second);
+}
+
 TEST_CASE("interrupted updates recover from their own durable journal") {
     const std::string original = pe("original");
     const std::string first = pe("reimagined-one");

@@ -383,6 +383,34 @@ TEST_CASE("bundle failures remove every partial output and never claim shareabil
     }
 }
 
+TEST_CASE("a failed bundle that leaves a file behind says so") {
+    memory_run_filesystem fs;
+    make_run(fs, "run-h", record("\"kind\":\"meta\",\"event\":\"run_start\"", 1));
+    support_bundle_request request;
+    request.run_directory = "/runs/run-h";
+    request.bundle_directory = "/runs/run-h-support";
+    request.generated_utc = "2026-07-15T13:00:00Z";
+    const std::map<std::string, memory_entry> before = fs.entries;
+    REQUIRE(create_support_bundle(request, fs).code == support_bundle_code::created);
+    std::vector<std::string> bundled;
+    for (const std::pair<const std::string, memory_entry>& entry : fs.entries)
+        if (entry.first.find("/runs/run-h-support/") == 0) bundled.push_back(entry.first);
+    REQUIRE_FALSE(bundled.empty());
+    std::size_t incomplete = 0;
+    for (const std::string& stuck : bundled) {
+        fs.entries = before;
+        fs.fail_writes = true;
+        fs.fail_remove_path = stuck;
+        const support_bundle_result result = create_support_bundle(request, fs);
+        CHECK_FALSE(result.shareable);
+        if (fs.entries.count(stuck) != 0) {
+            CHECK(result.code == support_bundle_code::cleanup_incomplete);
+            incomplete++;
+        }
+    }
+    CHECK(incomplete == 1);
+}
+
 TEST_CASE("owned tree removal preflights the whole direct child before mutation") {
     memory_run_filesystem fs;
     fs.directory("/runs");
