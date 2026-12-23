@@ -146,7 +146,7 @@ private:
     // Queue a completion whose callback info holds nothing but the result and the client data.
     bool queue_result(EOS_EResult code, void* client_data, completion_delegate delegate,
                       std::size_t info_size);
-    void enter_session(EOS_ProductUserId self, bool by_device_id);
+    void record_login(EOS_ProductUserId self, bool by_device_id);
     EOS_EResult check_token(const EOS_Connect_VerifyIdTokenOptions* options,
                             id_token_claims& claims) const;
     bool deliver_login_result(EOS_EResult result_code, EOS_ProductUserId user, void* client_data,

@@ -287,10 +287,10 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     c.joining = true;
     c.join_peer = peer_id;
     c.join_room = room != rooms_.end() ? room->second.room_id : std::string();
-    c.join_route = room != rooms_.end() ? room->second.route : 0;
-    c.told = join_outcome::no_room;
-    if (c.join_route != 0) {
-        ask_route(c, c.join_route);
+    c.named_route = room != rooms_.end() ? room->second.route : 0;
+    c.fallback_outcome = join_outcome::no_room;
+    if (c.named_route != 0) {
+        ask_route(c, c.named_route);
     } else {
         // JoinLobby refuses a peer not signed in to Connect, so only its join string is asked for.
         ask_route(c, connect_.is_known_peer(peer_id) ? control::route_lobby
@@ -310,7 +310,7 @@ void control_broker::ask_route(connection& c, u8 route) {
     const EOS_ProductUserId peer = id_registry::instance().get_product_user_id(c.join_peer);
     const EOS_ProductUserId me =
         id_registry::instance().get_product_user_id(settings_.product_user_id());
-    c.asked_route = route;
+    c.current_route = route;
     c.requests[route] = route_of(route).begin_join_accept(peer, me, c.join_room);
 }
 
@@ -318,7 +318,7 @@ void control_broker::advance_join(connection& c) {
     if (!c.joining) {
         return;
     }
-    const u8 route = c.asked_route;
+    const u8 route = c.current_route;
     const join_request* request = route_of(route).requests().find(c.requests[route]);
     if (request != 0 && request->outcome == join_outcome::waiting) {
         return;
@@ -330,11 +330,11 @@ void control_broker::advance_join(connection& c) {
         finish_join(c, outcome);
         return;
     }
-    if (outcome != join_outcome::no_room && c.told != join_outcome::room_full) {
-        c.told = outcome;
+    if (outcome != join_outcome::no_room && c.fallback_outcome != join_outcome::room_full) {
+        c.fallback_outcome = outcome;
     }
-    if (c.join_route != 0 || route == control::route_presence) {
-        finish_join(c, c.told);
+    if (c.named_route != 0 || route == control::route_presence) {
+        finish_join(c, c.fallback_outcome);
         return;
     }
     ask_route(c, static_cast<u8>(route + 1));

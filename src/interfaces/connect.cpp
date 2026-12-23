@@ -211,12 +211,12 @@ void sdk_connect::login(const EOS_Connect_LoginOptions* options, void* client_da
         id_registry::instance().get_product_user_id(settings_.product_user_id());
     // A completion dropped by callback backpressure must not leave a login the game was never told about.
     if (deliver_login_result(EOS_EResult::EOS_Success, self, client_data, delegate)) {
-        enter_session(self, options->Credentials->Type ==
-                                EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN);
+        record_login(self, options->Credentials->Type ==
+                               EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN);
     }
 }
 
-void sdk_connect::enter_session(EOS_ProductUserId self, bool by_device_id) {
+void sdk_connect::record_login(EOS_ProductUserId self, bool by_device_id) {
     logged_in_by_device_id_ = by_device_id;
     if (is_logged_in()) {
         return;
@@ -294,7 +294,7 @@ void sdk_connect::create_user(const EOS_Connect_CreateUserOptions* options, void
     info->LocalUserId = self;
     result->set_done(true);
     if (callbacks_.add_callback(this, std::move(result)) && self != 0) {
-        enter_session(self, false);
+        record_login(self, false);
     }
 }
 

@@ -8,6 +8,7 @@
 #include "core/frame_result.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
+#include "interfaces/callback_info.h"
 
 namespace eosr {
 
@@ -18,7 +19,7 @@ i32 api_version(const options_type* options) {
 
 template <class options_type>
 bool supported_options(const options_type* options, i32 latest) {
-    return options != 0 && options->ApiVersion > 0 && options->ApiVersion <= latest;
+    return options != 0 && version_ok(options->ApiVersion, latest);
 }
 
 // Takes the export's name, because __func__ in here would be the constructor's.

@@ -60,14 +60,14 @@ private:
         bool joining;
         bool listing;
         std::string join_peer;
-        std::string join_room; // with join_route, the one room to join; empty takes any
-        u8 join_route;
-        u8 asked_route;
+        std::string join_room; // with named_route, the one room to join; empty takes any
+        u8 named_route;
+        u8 current_route;
         u64 requests[control::route_presence + 1]; // by route
-        join_outcome told; // what the companion hears if no route raises the join
+        join_outcome fallback_outcome; // what the companion hears if no route raises the join
         connection()
-            : dead(false), joining(false), listing(false), join_route(0), asked_route(0),
-              requests(), told(join_outcome::no_room) {}
+            : dead(false), joining(false), listing(false), named_route(0), current_route(0),
+              requests(), fallback_outcome(join_outcome::no_room) {}
     };
 
     void accept_connections();
