@@ -6,6 +6,7 @@
 #include "manager/json.h"
 #include "manager/manager_state.h"
 #include "manager/sha256.h"
+#include "manager/transaction_files.h"
 
 namespace eosr {
 namespace manager {
@@ -127,9 +128,9 @@ bool read_all(const std::string& path, std::size_t cap, transaction_filesystem& 
     return ok;
 }
 
-bool hash_file(const std::string& path, transaction_filesystem& filesystem,
-               std::string& hash, std::size_t* bytes, std::string* prefix,
-               bool* eosr_signature = 0) {
+bool hash_file_details(const std::string& path, transaction_filesystem& filesystem,
+                       std::string& hash, std::size_t* bytes, std::string* prefix,
+                       bool* eosr_signature = 0) {
     hash.clear();
     if (bytes != 0) {
         *bytes = 0;
@@ -192,85 +193,10 @@ bool hash_file(const std::string& path, transaction_filesystem& filesystem,
     return true;
 }
 
-bool copy_to_new(const std::string& source, const std::string& destination,
-                 transaction_filesystem& filesystem) {
-    transaction_handle input = 0;
-    if (filesystem.open_read(source, input) != transaction_io_result::ok) {
-        return false;
-    }
-    transaction_handle output = 0;
-    if (filesystem.create_new(destination, output) != transaction_io_result::ok) {
-        filesystem.close(input);
-        return false;
-    }
-    unsigned char buffer[io_buffer_size];
-    bool ok = true;
-    while (ok) {
-        std::size_t count = 0;
-        const transaction_io_result read = filesystem.read(input, buffer, sizeof(buffer), count);
-        if (read == transaction_io_result::end_of_file) {
-            break;
-        }
-        if (read != transaction_io_result::ok || count == 0) {
-            ok = false;
-            break;
-        }
-        std::size_t offset = 0;
-        while (offset < count) {
-            std::size_t written = 0;
-            const transaction_io_result write = filesystem.write(
-                output, buffer + offset, count - offset, written);
-            if (write != transaction_io_result::ok || written == 0 || written > count - offset) {
-                ok = false;
-                break;
-            }
-            offset += written;
-        }
-    }
-    if (ok && filesystem.flush(output) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (filesystem.close(input) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (filesystem.close(output) != transaction_io_result::ok) {
-        ok = false;
-    }
-    return ok;
-}
-
-bool write_new(const std::string& path, const std::string& bytes,
-               transaction_filesystem& filesystem) {
-    transaction_handle handle = 0;
-    if (filesystem.create_new(path, handle) != transaction_io_result::ok) {
-        return false;
-    }
-    std::size_t offset = 0;
-    bool ok = true;
-    while (offset < bytes.size()) {
-        std::size_t written = 0;
-        const transaction_io_result write = filesystem.write(
-            handle, reinterpret_cast<const unsigned char*>(bytes.data()) + offset,
-            bytes.size() - offset, written);
-        if (write != transaction_io_result::ok || written == 0 || written > bytes.size() - offset) {
-            ok = false;
-            break;
-        }
-        offset += written;
-    }
-    if (ok && filesystem.flush(handle) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (filesystem.close(handle) != transaction_io_result::ok) {
-        ok = false;
-    }
-    return ok;
-}
-
 bool atomic_new(const std::string& final_path, const std::string& temporary,
                 const std::string& bytes, unsigned int mode,
                 transaction_filesystem& filesystem) {
-    if (!write_new(temporary, bytes, filesystem) ||
+    if (!write_new_file(temporary, bytes, filesystem) ||
         filesystem.set_mode(temporary, mode) != transaction_io_result::ok ||
         filesystem.rename_no_replace(temporary, final_path) != transaction_io_result::ok ||
         filesystem.flush_parent(final_path) != transaction_io_result::ok) {
@@ -536,11 +462,6 @@ bool parse_update_intent(const std::string& bytes, update_intent& out, std::stri
     return true;
 }
 
-bool path_missing(const std::string& path, transaction_filesystem& filesystem) {
-    transaction_file_info info;
-    return filesystem.inspect(path, info) == transaction_io_result::missing;
-}
-
 bool validate_request(const install_request& request) {
     if (!valid_manager_id(request.transaction_id) || !release_id_valid(request.release_id) ||
         !manager_absolute_path(request.target_path) ||
@@ -566,7 +487,7 @@ bool validate_request(const install_request& request) {
 bool verify_hash(const std::string& path, const std::string& expected,
                  transaction_filesystem& filesystem) {
     std::string actual;
-    return hash_file(path, filesystem, actual, 0, 0) && actual == expected;
+    return hash_file(path, filesystem, actual) && actual == expected;
 }
 
 bool remove_owned_or_missing(const std::string& path, const std::string& expected_hash,
@@ -589,26 +510,27 @@ install_result finish_from_record(installation_record record, const std::string&
     std::string artifact_hash;
     std::size_t artifact_bytes = 0;
     std::string prefix;
-    if (!hash_file(record.artifact_path, filesystem, artifact_hash, &artifact_bytes, &prefix) ||
+    if (!hash_file_details(record.artifact_path, filesystem, artifact_hash, &artifact_bytes,
+                           &prefix) ||
         artifact_hash != record.staged_sha256 || artifact_bytes != record.staged_bytes ||
         classify_eos_binary(prefix) != record.kind) {
         return result(install_result_code::artifact_invalid, "release artifact no longer verifies");
     }
 
     std::string live_hash;
-    if (!hash_file(record.target_path, filesystem, live_hash, 0, 0)) {
+    if (!hash_file(record.target_path, filesystem, live_hash)) {
         return result(install_result_code::recovery_required, "target cannot be read");
     }
     const std::string stage = record.target_path + ".eosr-stage-" + record.transaction_id;
     if (live_hash == record.original_sha256) {
-        if (!path_missing(stage, filesystem)) {
+        if (!path_is_missing(stage, filesystem)) {
             if (!verify_hash(stage, record.staged_sha256, filesystem) ||
                 filesystem.remove(stage) != transaction_io_result::ok) {
                 return result(install_result_code::recovery_required,
                               "existing transaction stage is not safely reusable");
             }
         }
-        if (!copy_to_new(record.artifact_path, stage, filesystem) ||
+        if (!copy_to_new_file(record.artifact_path, stage, filesystem) ||
             filesystem.set_mode(stage, record.original_mode) != transaction_io_result::ok ||
             !verify_hash(stage, record.staged_sha256, filesystem) ||
             !verify_hash(record.target_path, record.original_sha256, filesystem)) {
@@ -634,7 +556,7 @@ install_result finish_from_record(installation_record record, const std::string&
     const transaction_io_result descriptor_status = filesystem.inspect(
         record.descriptor_path, descriptor_info);
     if (descriptor_status == transaction_io_result::missing) {
-        if (!path_missing(descriptor_temporary, filesystem)) {
+        if (!path_is_missing(descriptor_temporary, filesystem)) {
             return result(install_result_code::recovery_required,
                           "descriptor staging path already exists", true);
         }
@@ -656,7 +578,7 @@ install_result finish_from_record(installation_record record, const std::string&
     transaction_file_info record_info;
     const transaction_io_result record_status = filesystem.inspect(record.record_path, record_info);
     if (record_status == transaction_io_result::missing) {
-        if (!path_missing(record_temporary, filesystem) ||
+        if (!path_is_missing(record_temporary, filesystem) ||
             !atomic_new(record.record_path, record_temporary, record_bytes, 0600, filesystem)) {
             return result(install_result_code::record_failed,
                           "central installation record could not be committed", true);
@@ -677,13 +599,13 @@ bool replace_owned_text(const std::string& path, const std::string& temporary,
                         const std::string& bytes, const std::string& expected_current_hash,
                         unsigned int mode, transaction_filesystem& filesystem) {
     const std::string expected_new_hash = sha256_hex(bytes);
-    if (!path_missing(temporary, filesystem)) {
+    if (!path_is_missing(temporary, filesystem)) {
         if (!verify_hash(temporary, expected_new_hash, filesystem) ||
             filesystem.remove(temporary) != transaction_io_result::ok) {
             return false;
         }
     }
-    if (!write_new(temporary, bytes, filesystem) ||
+    if (!write_new_file(temporary, bytes, filesystem) ||
         filesystem.set_mode(temporary, mode) != transaction_io_result::ok ||
         !verify_hash(temporary, expected_new_hash, filesystem) ||
         !verify_hash(path, expected_current_hash, filesystem) ||
@@ -705,26 +627,27 @@ install_result finish_update(update_intent intent, const std::string& journal_by
     std::string artifact_hash;
     std::size_t artifact_bytes = 0;
     std::string prefix;
-    if (!hash_file(next.artifact_path, filesystem, artifact_hash, &artifact_bytes, &prefix) ||
+    if (!hash_file_details(next.artifact_path, filesystem, artifact_hash, &artifact_bytes,
+                           &prefix) ||
         artifact_hash != next.staged_sha256 || artifact_bytes != next.staged_bytes ||
         classify_eos_binary(prefix) != next.kind) {
         return result(install_result_code::artifact_invalid,
                       "updated release artifact no longer verifies", true);
     }
     std::string live_hash;
-    if (!hash_file(next.target_path, filesystem, live_hash, 0, 0)) {
+    if (!hash_file(next.target_path, filesystem, live_hash)) {
         return result(install_result_code::recovery_required, "target cannot be hashed", true);
     }
     const std::string target_stage = next.target_path + ".eosr-stage-" + next.transaction_id;
     if (live_hash == intent.previous_staged_sha256) {
-        if (!path_missing(target_stage, filesystem)) {
+        if (!path_is_missing(target_stage, filesystem)) {
             if (!verify_hash(target_stage, next.staged_sha256, filesystem) ||
                 filesystem.remove(target_stage) != transaction_io_result::ok) {
                 return result(install_result_code::recovery_required,
                               "updated artifact stage is incomplete or changed", true);
             }
         }
-        if (!copy_to_new(next.artifact_path, target_stage, filesystem) ||
+        if (!copy_to_new_file(next.artifact_path, target_stage, filesystem) ||
             filesystem.set_mode(target_stage, next.original_mode) != transaction_io_result::ok ||
             !verify_hash(target_stage, next.staged_sha256, filesystem) ||
             !verify_hash(next.target_path, intent.previous_staged_sha256, filesystem)) {
@@ -746,7 +669,7 @@ install_result finish_update(update_intent intent, const std::string& journal_by
 
     const std::string descriptor = descriptor_json(next.data_dir);
     std::string descriptor_hash;
-    if (!hash_file(next.descriptor_path, filesystem, descriptor_hash, 0, 0)) {
+    if (!hash_file(next.descriptor_path, filesystem, descriptor_hash)) {
         return result(install_result_code::externally_changed,
                       "bootstrap descriptor is missing or unreadable", true);
     }
@@ -863,7 +786,8 @@ install_result install_release(const install_request& request,
     std::string staged_hash;
     std::size_t staged_bytes = 0;
     std::string prefix;
-    if (!hash_file(request.artifact.path, filesystem, staged_hash, &staged_bytes, &prefix) ||
+    if (!hash_file_details(request.artifact.path, filesystem, staged_hash, &staged_bytes,
+                           &prefix) ||
         staged_hash != request.artifact.sha256 || staged_bytes != request.artifact.bytes ||
         classify_eos_binary(prefix) != request.artifact.kind) {
         return result(install_result_code::artifact_invalid, "release artifact failed verification");
@@ -880,14 +804,14 @@ install_result install_release(const install_request& request,
                               stage.c_str(), journal_temporary.c_str(),
                               descriptor_temporary.c_str(), record_temporary.c_str()};
     for (std::size_t i = 0; i < sizeof(sidecars) / sizeof(sidecars[0]); i++) {
-        if (!path_missing(sidecars[i], filesystem)) {
+        if (!path_is_missing(sidecars[i], filesystem)) {
             return result(install_result_code::sidecar_exists,
                           std::string("transaction path already exists: ") + sidecars[i]);
         }
     }
     std::string original_hash;
     bool original_is_eosr = false;
-    if (!hash_file(request.target_path, filesystem, original_hash, 0, 0,
+    if (!hash_file_details(request.target_path, filesystem, original_hash, 0, 0,
                    &original_is_eosr)) {
         return result(install_result_code::target_unsafe, "EOS target could not be hashed");
     }
@@ -897,7 +821,7 @@ install_result install_release(const install_request& request,
                       "backup; use Steam Verify Installed Files before installing",
                       true);
     }
-    if (!copy_to_new(request.target_path, request.backup_path, filesystem) ||
+    if (!copy_to_new_file(request.target_path, request.backup_path, filesystem) ||
         filesystem.set_mode(request.backup_path, target_info.mode) != transaction_io_result::ok ||
         filesystem.flush_parent(request.backup_path) != transaction_io_result::ok ||
         !verify_hash(request.backup_path, original_hash, filesystem)) {
@@ -979,7 +903,8 @@ install_result update_installation(const update_request& request,
     std::string prefix;
     if (filesystem.inspect(request.artifact.path, artifact) != transaction_io_result::ok ||
         !artifact.regular || artifact.symlink ||
-        !hash_file(request.artifact.path, filesystem, artifact_hash, &artifact_bytes, &prefix) ||
+        !hash_file_details(request.artifact.path, filesystem, artifact_hash, &artifact_bytes,
+                           &prefix) ||
         artifact_hash != request.artifact.sha256 || artifact_bytes != request.artifact.bytes ||
         classify_eos_binary(prefix) != request.artifact.kind) {
         return result(install_result_code::artifact_invalid,
@@ -1017,7 +942,7 @@ install_result update_installation(const update_request& request,
                               target_stage.c_str(), descriptor_stage.c_str(),
                               record_stage.c_str()};
     for (std::size_t i = 0; i < sizeof(sidecars) / sizeof(sidecars[0]); i++) {
-        if (!path_missing(sidecars[i], filesystem)) {
+        if (!path_is_missing(sidecars[i], filesystem)) {
             return result(install_result_code::sidecar_exists,
                           std::string("update path already exists: ") + sidecars[i], true);
         }
@@ -1104,7 +1029,7 @@ install_result restore_installation(const std::string& record_path,
         return result(install_result_code::target_in_use, "restore target is in use");
     }
     std::string live_hash;
-    if (!hash_file(record.target_path, filesystem, live_hash, 0, 0) ||
+    if (!hash_file(record.target_path, filesystem, live_hash) ||
         (live_hash != record.staged_sha256 && live_hash != record.original_sha256)) {
         return result(install_result_code::externally_changed,
                       "live target matches neither the installed artifact nor verified original",
@@ -1129,14 +1054,14 @@ install_result restore_installation(const std::string& record_path,
 
         const std::string restore_stage = record.target_path + ".eosr-restore-" +
                                           record.transaction_id;
-        if (!path_missing(restore_stage, filesystem)) {
+        if (!path_is_missing(restore_stage, filesystem)) {
             if (!verify_hash(restore_stage, record.original_sha256, filesystem) ||
                 filesystem.remove(restore_stage) != transaction_io_result::ok) {
                 return result(install_result_code::recovery_required,
                               "existing restore stage is incomplete or changed", true);
             }
         }
-        if (!copy_to_new(record.backup_path, restore_stage, filesystem) ||
+        if (!copy_to_new_file(record.backup_path, restore_stage, filesystem) ||
             filesystem.set_mode(restore_stage, record.original_mode) != transaction_io_result::ok ||
             !verify_hash(restore_stage, record.original_sha256, filesystem) ||
             !verify_hash(record.target_path, record.staged_sha256, filesystem)) {
@@ -1207,7 +1132,7 @@ installation_health inspect_installation(const installation_probe& probe,
         return health;
     }
     bool eosr_signature = false;
-    if (!hash_file(probe.target_path, filesystem, health.live_sha256, 0, 0,
+    if (!hash_file_details(probe.target_path, filesystem, health.live_sha256, 0, 0,
                    &eosr_signature)) {
         health.state = installation_state::unwritable;
         health.detail = "target cannot be hashed";

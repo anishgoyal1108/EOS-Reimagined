@@ -2,6 +2,7 @@
 
 #include "manager/manager_paths.h"
 #include "manager/sha256.h"
+#include "manager/transaction_files.h"
 
 namespace eosr {
 namespace manager {
@@ -33,28 +34,6 @@ std::size_t find_instance(const game_state& game, const std::string& id) {
         }
     }
     return game.instances.size();
-}
-
-bool hash_file(const std::string& path, transaction_filesystem& files, std::string& out) {
-    out.clear();
-    transaction_handle handle = 0;
-    if (files.open_read(path, handle) != transaction_io_result::ok) return false;
-    sha256_hasher hash;
-    unsigned char buffer[4096];
-    bool ok = true;
-    while (ok) {
-        std::size_t count = 0;
-        const transaction_io_result read = files.read(handle, buffer, sizeof(buffer), count);
-        if (read == transaction_io_result::end_of_file) break;
-        if (read != transaction_io_result::ok || count == 0) {
-            ok = false;
-            break;
-        }
-        hash.update(buffer, count);
-    }
-    if (files.close(handle) != transaction_io_result::ok) ok = false;
-    if (ok) out = hash.final_hex();
-    return ok;
 }
 
 bool removed_or_missing(transaction_io_result result) {

@@ -4,6 +4,7 @@
 
 #include "manager/manager_state.h"
 #include "manager/sha256.h"
+#include "manager/transaction_files.h"
 
 namespace eosr {
 namespace manager {
@@ -285,116 +286,6 @@ bool choice(const std::string& value, const char* const* choices, std::size_t co
         }
     }
     return false;
-}
-
-bool hash_transaction_file(const std::string& path, transaction_filesystem& filesystem,
-                           std::string& out) {
-    out.clear();
-    transaction_handle handle = 0;
-    if (filesystem.open_read(path, handle) != transaction_io_result::ok) {
-        return false;
-    }
-    sha256_hasher hasher;
-    unsigned char buffer[4096];
-    bool ok = true;
-    while (ok) {
-        std::size_t count = 0;
-        const transaction_io_result read = filesystem.read(handle, buffer, sizeof(buffer), count);
-        if (read == transaction_io_result::end_of_file) {
-            break;
-        }
-        if (read != transaction_io_result::ok || count == 0) {
-            ok = false;
-            break;
-        }
-        hasher.update(buffer, count);
-    }
-    if (filesystem.close(handle) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (ok) {
-        out = hasher.final_hex();
-    }
-    return ok;
-}
-
-bool write_transaction_file(const std::string& path, const std::string& bytes,
-                            transaction_filesystem& filesystem) {
-    transaction_handle handle = 0;
-    if (filesystem.create_new(path, handle) != transaction_io_result::ok) {
-        return false;
-    }
-    std::size_t offset = 0;
-    bool ok = true;
-    while (offset < bytes.size()) {
-        std::size_t written = 0;
-        if (filesystem.write(handle,
-                reinterpret_cast<const unsigned char*>(bytes.data()) + offset,
-                bytes.size() - offset, written) != transaction_io_result::ok || written == 0 ||
-            written > bytes.size() - offset) {
-            ok = false;
-            break;
-        }
-        offset += written;
-    }
-    if (ok && filesystem.flush(handle) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (filesystem.close(handle) != transaction_io_result::ok) {
-        ok = false;
-    }
-    return ok;
-}
-
-bool copy_transaction_file(const std::string& from, const std::string& to,
-                           transaction_filesystem& filesystem) {
-    transaction_handle input = 0;
-    transaction_handle output = 0;
-    if (filesystem.open_read(from, input) != transaction_io_result::ok) {
-        return false;
-    }
-    if (filesystem.create_new(to, output) != transaction_io_result::ok) {
-        filesystem.close(input);
-        return false;
-    }
-    unsigned char buffer[4096];
-    bool ok = true;
-    while (ok) {
-        std::size_t count = 0;
-        const transaction_io_result read = filesystem.read(input, buffer, sizeof(buffer), count);
-        if (read == transaction_io_result::end_of_file) {
-            break;
-        }
-        if (read != transaction_io_result::ok || count == 0) {
-            ok = false;
-            break;
-        }
-        std::size_t offset = 0;
-        while (offset < count) {
-            std::size_t written = 0;
-            if (filesystem.write(output, buffer + offset, count - offset, written) !=
-                    transaction_io_result::ok || written == 0 || written > count - offset) {
-                ok = false;
-                break;
-            }
-            offset += written;
-        }
-    }
-    if (ok && filesystem.flush(output) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (filesystem.close(input) != transaction_io_result::ok) {
-        ok = false;
-    }
-    if (filesystem.close(output) != transaction_io_result::ok) {
-        ok = false;
-    }
-    return ok;
-}
-
-bool path_is_missing(const std::string& path, transaction_filesystem& filesystem) {
-    transaction_file_info info;
-    return filesystem.inspect(path, info) == transaction_io_result::missing;
 }
 
 configuration_save_result save_result(configuration_save_code code, const std::string& detail) {
@@ -689,7 +580,7 @@ configuration_save_result save_manager_configuration(
             return save_result(configuration_save_code::backup_exists,
                                "an unowned configuration backup already exists");
         }
-        if (!write_transaction_file(request.temporary_path, bytes, filesystem) ||
+        if (!write_new_file(request.temporary_path, bytes, filesystem) ||
             filesystem.set_mode(request.temporary_path, 0600) != transaction_io_result::ok) {
             return save_result(configuration_save_code::write_failed,
                                "configuration staging write failed");
@@ -697,7 +588,7 @@ configuration_save_result save_manager_configuration(
         if (filesystem.rename_no_replace(request.temporary_path, request.path) !=
                 transaction_io_result::ok ||
             filesystem.flush_parent(request.path) != transaction_io_result::ok ||
-            !hash_transaction_file(request.path, filesystem, out.saved_sha256) ||
+            !hash_file(request.path, filesystem, out.saved_sha256) ||
             out.saved_sha256 != saved_hash) {
             return save_result(configuration_save_code::replace_failed,
                                "configuration publication did not verify");
@@ -711,7 +602,7 @@ configuration_save_result save_manager_configuration(
                            "existing configuration is unsafe or lacks an expected hash");
     }
     std::string current_hash;
-    if (!hash_transaction_file(request.path, filesystem, current_hash) ||
+    if (!hash_file(request.path, filesystem, current_hash) ||
         current_hash != request.expected_sha256) {
         return save_result(configuration_save_code::externally_changed,
                            "configuration changed since it was opened");
@@ -720,34 +611,34 @@ configuration_save_result save_manager_configuration(
     const transaction_io_result backup_status = filesystem.inspect(request.backup_path, backup_info);
     if (backup_status == transaction_io_result::missing) {
         if (!request.owned_backup_sha256.empty() ||
-            !copy_transaction_file(request.path, request.backup_path, filesystem) ||
+            !copy_to_new_file(request.path, request.backup_path, filesystem) ||
             filesystem.set_mode(request.backup_path, 0600) != transaction_io_result::ok ||
             filesystem.flush_parent(request.backup_path) != transaction_io_result::ok ||
-            !hash_transaction_file(request.backup_path, filesystem, out.backup_sha256) ||
+            !hash_file(request.backup_path, filesystem, out.backup_sha256) ||
             out.backup_sha256 != current_hash) {
             return save_result(configuration_save_code::backup_failed,
                                "existing configuration backup did not verify");
         }
     } else {
         if (backup_status != transaction_io_result::ok || request.owned_backup_sha256.size() != 64 ||
-            !hash_transaction_file(request.backup_path, filesystem, out.backup_sha256) ||
+            !hash_file(request.backup_path, filesystem, out.backup_sha256) ||
             out.backup_sha256 != request.owned_backup_sha256) {
             return save_result(configuration_save_code::backup_exists,
                                "configuration backup is unowned or changed");
         }
     }
-    if (!write_transaction_file(request.temporary_path, bytes, filesystem) ||
+    if (!write_new_file(request.temporary_path, bytes, filesystem) ||
         filesystem.set_mode(request.temporary_path, current_info.mode) != transaction_io_result::ok ||
-        !hash_transaction_file(request.temporary_path, filesystem, out.saved_sha256) ||
+        !hash_file(request.temporary_path, filesystem, out.saved_sha256) ||
         out.saved_sha256 != saved_hash ||
-        !hash_transaction_file(request.path, filesystem, current_hash) ||
+        !hash_file(request.path, filesystem, current_hash) ||
         current_hash != request.expected_sha256) {
         return save_result(configuration_save_code::write_failed,
                            "configuration staging or final ownership check failed");
     }
     if (filesystem.rename_replace(request.temporary_path, request.path) != transaction_io_result::ok ||
         filesystem.flush_parent(request.path) != transaction_io_result::ok ||
-        !hash_transaction_file(request.path, filesystem, out.saved_sha256) ||
+        !hash_file(request.path, filesystem, out.saved_sha256) ||
         out.saved_sha256 != saved_hash) {
         return save_result(configuration_save_code::replace_failed,
                            "configuration replacement did not verify");

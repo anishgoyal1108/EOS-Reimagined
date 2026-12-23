@@ -344,6 +344,7 @@ if(BUILD_MANAGER)
         src/manager/manager_state.cpp
         src/manager/state_store.cpp
         src/manager/install_transaction.cpp
+        src/manager/transaction_files.cpp
         src/manager/configuration_model.cpp
         src/manager/instance_service.cpp
         src/manager/operation_log.cpp

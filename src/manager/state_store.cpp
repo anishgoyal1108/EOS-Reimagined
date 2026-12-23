@@ -1,6 +1,7 @@
 #include "manager/state_store.h"
 
 #include "manager/sha256.h"
+#include "manager/transaction_files.h"
 
 namespace eosr {
 namespace manager {
@@ -8,28 +9,6 @@ namespace manager {
 namespace {
 
 const std::size_t max_state_bytes = 1024 * 1024;
-
-bool hash_file(const std::string& path, transaction_filesystem& filesystem, std::string& out) {
-    out.clear();
-    transaction_handle handle = 0;
-    if (filesystem.open_read(path, handle) != transaction_io_result::ok) return false;
-    sha256_hasher hash;
-    unsigned char buffer[8192];
-    bool ok = true;
-    while (ok) {
-        std::size_t count = 0;
-        const transaction_io_result read = filesystem.read(handle, buffer, sizeof(buffer), count);
-        if (read == transaction_io_result::end_of_file) break;
-        if (read != transaction_io_result::ok || count == 0) {
-            ok = false;
-            break;
-        }
-        hash.update(buffer, count);
-    }
-    if (filesystem.close(handle) != transaction_io_result::ok) ok = false;
-    if (ok) out = hash.final_hex();
-    return ok;
-}
 
 state_load_code read_bounded(const std::string& path, transaction_filesystem& filesystem,
                              std::string& bytes, std::string& hash, std::string& detail) {
@@ -69,28 +48,6 @@ state_load_code read_bounded(const std::string& path, transaction_filesystem& fi
     if (code == state_load_code::loaded) hash = hasher.final_hex();
     else bytes.clear();
     return code;
-}
-
-bool write_new(const std::string& path, const std::string& bytes,
-               transaction_filesystem& filesystem) {
-    transaction_handle handle = 0;
-    if (filesystem.create_new(path, handle) != transaction_io_result::ok) return false;
-    std::size_t offset = 0;
-    bool ok = true;
-    while (offset < bytes.size()) {
-        std::size_t count = 0;
-        if (filesystem.write(handle,
-                reinterpret_cast<const unsigned char*>(bytes.data()) + offset,
-                bytes.size() - offset, count) != transaction_io_result::ok || count == 0 ||
-            count > bytes.size() - offset) {
-            ok = false;
-            break;
-        }
-        offset += count;
-    }
-    if (ok && filesystem.flush(handle) != transaction_io_result::ok) ok = false;
-    if (filesystem.close(handle) != transaction_io_result::ok) ok = false;
-    return ok;
 }
 
 state_save_result save_result(state_save_code code, const std::string& detail) {
@@ -133,7 +90,7 @@ state_save_result save_document(const state_save_request& request, const std::st
     }
 
     const std::string expected = sha256_hex(bytes);
-    if (!write_new(request.temporary_path, bytes, filesystem) ||
+    if (!write_new_file(request.temporary_path, bytes, filesystem) ||
         filesystem.set_mode(request.temporary_path, 0600) != transaction_io_result::ok) {
         filesystem.remove(request.temporary_path); // exclusively created by this attempt
         return save_result(state_save_code::write_failed, "state staging write failed");
