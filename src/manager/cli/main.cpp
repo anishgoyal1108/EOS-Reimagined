@@ -463,10 +463,46 @@ int check_artifact(install_job& job) {
     return 0;
 }
 
+// Writes the level that was asked for; false when the instance's settings cannot be read or changed.
+bool apply_trace_level(install_job& job, manager_configuration& config, std::string& error) {
+    const std::string path = join_path(job.instance->data_dir, "eosr.json");
+    std::string bytes;
+    if (job.run_files.read_file(path, 1024 * 1024, bytes) != run_io_result::ok) {
+        error = "eosr.json is missing or cannot be read";
+        return false;
+    }
+    if (!parse_manager_configuration(bytes, config, error)) return false;
+    if (job.trace_level.empty() || config.trace_level == job.trace_level) return true;
+    config.trace_level = job.trace_level;
+    const std::string transaction = platform::manager_random_id(error);
+    if (transaction.empty()) return false;
+    configuration_save_request save;
+    save.path = path;
+    save.temporary_path = path + ".eosr-stage-" + transaction;
+    save.backup_path = path + ".eosr-import-backup";
+    save.expected_sha256 = sha256_hex(bytes);
+    save.owned_backup_sha256 = job.instance->config_backup_sha256;
+    const configuration_save_result saved =
+        save_manager_configuration(save, config, job.transaction_files);
+    if (saved.code != configuration_save_code::saved) {
+        error = "eosr.json was not changed: " + saved.detail;
+        return false;
+    }
+    apply_saved_configuration_metadata(*job.instance, saved);
+    return true;
+}
+
 int prepare_instance(install_job& job) {
     job.instance = active_instance_of(job.state);
     const bool reused = job.instance != 0;
-    if (job.instance == 0) {
+    manager_configuration config;
+    bool config_known = true;
+    if (reused) {
+        std::string error;
+        config_known = apply_trace_level(job, config, error);
+        if (!config_known && !job.trace_level.empty())
+            return fail_phase("instance", "--trace was not applied: " + error);
+    } else {
         std::string storage_error;
         std::string root_error;
         const std::string instance_storage = instances_root(job.root, job.state, root_error);
@@ -488,9 +524,8 @@ int prepare_instance(install_job& job) {
         request.model.slug = instance_slug(job.display_name, "alpha");
         request.model.display_name = job.display_name;
         request.model.instances_root = instance_storage;
-        manager_configuration config =
-            new_instance_configuration(job.display_name, request.model.slug, true);
-        config.trace_level = job.trace_level;
+        config = new_instance_configuration(job.display_name, request.model.slug, true);
+        config.trace_level = job.trace_level.empty() ? "full" : job.trace_level;
         config.log_level = "trace";
         request.configuration = config;
         const instance_provision_result provisioned =
@@ -507,8 +542,10 @@ int prepare_instance(install_job& job) {
     out.members["slug"] = json_string(job.instance->slug);
     out.members["reused"] = json_bool(reused);
     out.members["data_dir"] = json_string(job.instance->data_dir);
-    out.members["trace_level"] = json_string(job.trace_level);
-    out.members["log_level"] = json_string("trace");
+    if (config_known) {
+        out.members["trace_level"] = json_string(config.trace_level);
+        out.members["log_level"] = json_string(config.log_level);
+    }
     emit_line(out);
     job.state.active_instance_id = job.instance->id;
     return 0;
@@ -633,7 +670,7 @@ int watch_first_run(install_job& job, const std::string& trace_root,
 int install_and_launch(int argc, char** argv) {
     std::vector<std::string> positionals;
     bool no_launch = false;
-    std::string trace_level = "full";
+    std::string trace_level;
     for (int i = 2; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg == "--no-launch") {
@@ -641,6 +678,7 @@ int install_and_launch(int argc, char** argv) {
         } else if (arg == "--trace") {
             if (i + 1 >= argc) return usage("--trace requires a value");
             trace_level = argv[++i];
+            if (trace_level.empty()) return usage("--trace requires a value");
         } else if (arg.size() >= 2 && arg[0] == '-' && arg[1] == '-') {
             return usage("unknown flag for install-and-launch");
         } else {
@@ -654,7 +692,7 @@ int install_and_launch(int argc, char** argv) {
     const std::string display_name = positionals.size() == 3 ? positionals[2] : "AlphaTester";
     {
         const char* trace_choices[] = {"off", "errors", "lifecycle", "full"};
-        bool ok = false;
+        bool ok = trace_level.empty();
         for (std::size_t i = 0; i < 4; i++) if (trace_level == trace_choices[i]) ok = true;
         if (!ok) return usage("--trace must be off, errors, lifecycle, or full");
     }

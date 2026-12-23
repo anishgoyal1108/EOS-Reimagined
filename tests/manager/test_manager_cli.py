@@ -91,6 +91,22 @@ class manager_cli_workflow(unittest.TestCase):
                              first["runtime_path"]["target_data_dir"])
             self.assertEqual(target.read_bytes(), pe(b"reimagined again"))
 
+            settings = Path(first["instance"]["data_dir"]) / "eosr.json"
+            traced = self.install_and_launch(home, "480", artifact, "--trace", "errors")
+            self.assertEqual(traced["instance"]["trace_level"], "errors")
+            self.assertEqual(json.loads(settings.read_text())["trace_level"], "errors")
+            kept = self.install_and_launch(home, "480", artifact)
+            self.assertEqual(kept["instance"]["trace_level"], "errors")
+            self.assertEqual(kept["instance"]["log_level"], "trace")
+            self.assertEqual(json.loads(settings.read_text())["trace_level"], "errors")
+
+            settings.write_text("{")
+            unknown = self.install_and_launch(home, "480", artifact)
+            self.assertNotIn("trace_level", unknown["instance"])
+            refused = self.install_and_launch(home, "480", artifact, "--trace", "full", expected=2)
+            self.assertFalse(refused["instance"]["ok"])
+            self.assertEqual(settings.read_text(), "{")
+
     def test_install_status_runs_bundle_and_restore(self):
         with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
             root = Path(temporary)
