@@ -1069,6 +1069,10 @@ TEST_CASE("a close the mesh does not take yet is made on a later tick") {
         CHECK(pair.b.reason == EOS_EConnectionClosedReason::EOS_CCR_ClosedByPeer);
         CHECK(pair.a.events == "c");
         CHECK(pair.a.receive() == "");
+
+        CHECK(pair.b.accept(pair.a) == EOS_EResult::EOS_Success);
+        deliver(pair.a, pair.b);
+        CHECK(pair.a.events == "cr");
     }
 }
 
@@ -1094,7 +1098,7 @@ TEST_CASE("a connection opened again before the peer has the close is a new one"
         if (way == 0) {
             CHECK(pair.a.accept(pair.b) == EOS_EResult::EOS_Success);
         }
-        CHECK(pair.a.send(pair.b, "new", true, true) == EOS_EResult::EOS_Success);
+        CHECK(pair.a.send(pair.b, "new", true, true, way == 0) == EOS_EResult::EOS_Success);
         CHECK(pair.b.send(pair.a, "old") == EOS_EResult::EOS_Success);
         deliver(pair.a, pair.b);
         CHECK(pair.a.events == "c");
