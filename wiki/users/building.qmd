@@ -70,7 +70,7 @@ The suite has five tiers:
   (Unix; the Linux link also pins this with a version script).
 
 [`scripts/test-all.sh`](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/scripts/test-all.sh)
-builds and tests both targets in one go, skipping the Windows half politely
+builds and tests both targets with the manager in one go, skipping the Windows half politely
 if MinGW or Wine is missing. For memory checking, configure a separate build directory with
 `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"` — the suite is expected to run clean under
 ASan + UBSan.

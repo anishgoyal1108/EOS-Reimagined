@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds and tests the Linux library and the Windows one, the latter under Wine.
+# Builds and tests the library, the companion and the manager for Linux and Windows, the latter under Wine.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 echo "== Linux (native) =="
-cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Debug >/dev/null
+cmake -S . -B build-linux -DCMAKE_BUILD_TYPE=Debug -DBUILD_MANAGER=ON >/dev/null
 cmake --build build-linux --parallel
 ctest --test-dir build-linux --output-on-failure
 
@@ -17,6 +17,7 @@ if command -v x86_64-w64-mingw32-g++ >/dev/null 2>&1 && command -v wine >/dev/nu
     if [ ! -f build-win/CMakeCache.txt ]; then
         cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake >/dev/null
     fi
+    cmake -S . -B build-win -DBUILD_MANAGER=ON >/dev/null
     cmake --build build-win --parallel
     # Keep Wine's prefix inside the (ignored) build dir and stay quiet.
     export WINEPREFIX="$root/build-win/.wineprefix"
