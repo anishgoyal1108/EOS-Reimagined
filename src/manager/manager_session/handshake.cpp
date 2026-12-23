@@ -42,7 +42,7 @@ void manager_session::accept_peers() {
         if (!listener_.accept(incoming, from)) {
             break;
         }
-        if (!incoming.set_nonblocking(true)) {
+        if (handshaking_.size() >= max_handshaking_peers || !incoming.set_nonblocking(true)) {
             continue;
         }
         handshaking_peer entry;

@@ -16,6 +16,9 @@ constexpr std::chrono::milliseconds peer_timeout(10000);
 constexpr std::chrono::milliseconds dial_timeout(5000);
 constexpr std::chrono::milliseconds handshake_timeout(5000);
 
+// Connections that have not proved a key, ours and theirs together; one more is closed at once.
+const std::size_t max_handshaking_peers = 32;
+
 // A UDP datagram on the session port is discovery in the clear, believed about nothing.
 const u8 datagram_discovery = 0x01;
 

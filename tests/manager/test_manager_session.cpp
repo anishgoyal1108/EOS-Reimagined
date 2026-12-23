@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #endif
 
+#include "common/byte_buffer.h"
 #include "common/crypto.h"
 #include "manager/manager_session.h"
 #include "manager/zip_writer.h"
@@ -541,4 +542,50 @@ TEST_CASE("manager_session: a received log that cannot be saved is reported") {
     REQUIRE(pump_until_met(alice, bob));
     CHECK(share_and_wait(alice, bob, std::vector<u8>(4, 1), session_event_type::log_save_failed) ==
           config.received_logs_dir + "/log-token/Alice-1.zip");
+}
+
+TEST_CASE("manager_session: connections that never finish the handshake are bounded") {
+    using namespace eosr::platform;
+    manager_session session;
+    session.set_config(make_config("One", "shared-token", key_path("mgr-bound"), 55900, 55909));
+    REQUIRE(session.start());
+
+    // The advertisement names the port of the listener.
+    eosr::platform::socket ear;
+    REQUIRE(ear.open_udp());
+    REQUIRE(ear.bind(endpoint(ip_any, 55909)));
+    REQUIRE(ear.set_nonblocking(true));
+    u16 port = 0;
+    for (int i = 0; i < 1000 && port == 0; i++) {
+        session.tick();
+        u8 data[1024];
+        endpoint from;
+        const int count = ear.recv_from(data, sizeof(data), from);
+        std::string text;
+        if (count > 1) {
+            eosr::byte_reader reader(data + 1, static_cast<std::size_t>(count) - 1);
+            REQUIRE((reader.get_string(text) && reader.get_string(text) && reader.get_u16(port)));
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(port != 0);
+
+    std::vector<eosr::platform::socket> clients;
+    for (int i = 0; i < 40; i++) {
+        eosr::platform::socket client;
+        REQUIRE(client.open_tcp());
+        REQUIRE(client.connect(endpoint(ip_loopback, port)));
+        REQUIRE(client.set_nonblocking(true));
+        clients.push_back(std::move(client));
+        session.tick();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    int open = 0;
+    for (std::size_t i = 0; i < clients.size(); i++) {
+        u8 byte = 0;
+        if (clients[i].recv(&byte, 1) < 0 && clients[i].last_error() == sock_error::would_block) {
+            open++;
+        }
+    }
+    CHECK(open == 32);
 }
