@@ -649,7 +649,15 @@ EOS_EResult sdk_presence::modification_delete_data(
         }
     }
     for (i32 i = 0; i < options->RecordsCount; i++) {
-        object->data_deleted.push_back(options->Records[i].Key);
+        const std::string key = options->Records[i].Key;
+        // SetPresence applies the deletions first, so an earlier set of the key goes here.
+        for (std::size_t k = object->data_set.size(); k > 0; k--) {
+            if (object->data_set[k - 1].key == key) {
+                object->data_set.erase(object->data_set.begin() +
+                                       static_cast<std::ptrdiff_t>(k - 1));
+            }
+        }
+        object->data_deleted.push_back(key);
     }
     return EOS_EResult::EOS_Success;
 }

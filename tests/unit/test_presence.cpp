@@ -331,6 +331,43 @@ TEST_CASE("presence data records upsert and delete") {
     release_presence_info(info);
 }
 
+TEST_CASE("the last of SetData and DeleteData on one key counts") {
+    presence_fixture fx;
+    EOS_Presence_DataRecord hp[] = {record("hp", "1"), record("hp", "2")};
+    EOS_Presence_DataRecord zone[] = {record("zone", "caves")};
+    EOS_PresenceModification_SetDataOptions set = {};
+    set.ApiVersion = EOS_PRESENCEMODIFICATION_SETDATA_API_LATEST;
+    EOS_PresenceModification_DataRecordId ids[2] = {};
+    ids[0].ApiVersion = EOS_PRESENCEMODIFICATION_DATARECORDID_API_LATEST;
+    ids[0].Key = "hp";
+    ids[1].ApiVersion = EOS_PRESENCEMODIFICATION_DATARECORDID_API_LATEST;
+    ids[1].Key = "zone";
+    EOS_PresenceModification_DeleteDataOptions remove = {};
+    remove.ApiVersion = EOS_PRESENCEMODIFICATION_DELETEDATA_API_LATEST;
+    remove.RecordsCount = 2;
+    remove.Records = ids;
+
+    EOS_HPresenceModification handle = fx.begin();
+    set.RecordsCount = 2;
+    set.Records = hp;
+    CHECK(fx.presence.modification_set_data(handle, &set) == EOS_EResult::EOS_Success);
+    CHECK(fx.presence.modification_delete_data(handle, &remove) == EOS_EResult::EOS_Success);
+    set.RecordsCount = 1;
+    set.Records = zone;
+    CHECK(fx.presence.modification_set_data(handle, &set) == EOS_EResult::EOS_Success);
+    fx.apply(handle);
+
+    EOS_Presence_CopyPresenceOptions copy = {};
+    copy.ApiVersion = EOS_PRESENCE_COPYPRESENCE_API_LATEST;
+    copy.LocalUserId = fx.me();
+    copy.TargetUserId = fx.me();
+    EOS_Presence_Info* info = 0;
+    REQUIRE(fx.presence.copy_presence(&copy, &info) == EOS_EResult::EOS_Success);
+    REQUIRE(info->RecordsCount == 1);
+    CHECK(std::string(info->Records[0].Key) == "zone");
+    release_presence_info(info);
+}
+
 TEST_CASE("join info comes back through GetJoinInfo, honouring the buffer") {
     presence_fixture fx;
 
