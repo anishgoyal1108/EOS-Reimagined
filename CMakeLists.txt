@@ -138,6 +138,7 @@ add_library(eosr_core STATIC
     src/interfaces/connect.cpp
     src/interfaces/auth.cpp
     src/interfaces/p2p.cpp
+    src/interfaces/attribute_compare.cpp
     src/interfaces/sessions/sessions.cpp
     src/interfaces/sessions/modification.cpp
     src/interfaces/sessions/search.cpp

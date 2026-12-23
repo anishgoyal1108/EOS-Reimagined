@@ -9,6 +9,7 @@
 #include "core/callback_manager.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
+#include "interfaces/attribute_compare.h"
 #include "interfaces/lobby/shared.h"
 #include "net/wire.h"
 
@@ -21,6 +22,9 @@ const std::chrono::milliseconds search_timeout(5000);
 const char* const key_bucket = EOS_LOBBY_SEARCH_BUCKET_ID;
 const char* const key_min_members = EOS_LOBBY_SEARCH_MINCURRENTMEMBERS;
 const char* const key_min_slots = EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE;
+
+// Distance, any-of and the rest are not answerable here and never match.
+const bool unknown_op_matches = false;
 
 bool has_one_search_mode(const lobby_search& query) {
     const int modes = !query.lobby_id.empty() + !query.target_user_id.empty() +
@@ -54,37 +58,6 @@ bool valid_wire_search(const lobby_search& query) {
     return true;
 }
 
-namespace {
-
-template <class T>
-bool compare_ordered(const T& mine, const T& theirs, i32 op) {
-    // EOS_EComparisonOp: 0 EQUAL, 1 NOTEQUAL, 2 GREATERTHAN, 3 GREATERTHANOREQUAL, 4 LESSTHAN,
-    // 5 LESSTHANOREQUAL. The remaining ops (distance/any-of) are not answerable here and never match.
-    switch (op) {
-        case 0: return mine == theirs;
-        case 1: return !(mine == theirs);
-        case 2: return mine > theirs;
-        case 3: return mine >= theirs;
-        case 4: return mine < theirs;
-        case 5: return mine <= theirs;
-        default: return false;
-    }
-}
-
-bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op) {
-    if (mine.value_type != theirs.value_type) {
-        return false;
-    }
-    switch (mine.value_type) {
-        case 0: return compare_ordered<i64>(mine.as_bool ? 1 : 0, theirs.as_bool ? 1 : 0, op);
-        case 1: return compare_ordered<i64>(mine.as_int64, theirs.as_int64, op);
-        case 2: return compare_ordered<f64>(mine.as_double, theirs.as_double, op);
-        default: return compare_ordered<std::string>(mine.as_string, theirs.as_string, op);
-    }
-}
-
-} // namespace
-
 bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& query) const {
     // Invite and presence authorization are not implemented. No search by a game may disclose a
     // restricted lobby: exact-id probes are currently fanned out to authenticated LAN peers, so
@@ -104,7 +77,8 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
 
         if (key == key_bucket) {
             if (parameter.attribute.value_type != 3 ||
-                !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op)) {
+                !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op,
+                                              unknown_op_matches)) {
                 return false;
             }
             continue;
@@ -114,14 +88,16 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
                 infos.max_members - std::min(infos.max_members, infos.available_slots);
             // Equality on these EOS search keys expresses a minimum count.
             if (parameter.attribute.value_type != 1 ||
-                !compare_ordered<i64>(count, parameter.attribute.as_int64, op == 0 ? 3 : op)) {
+                !compare_ordered<i64>(count, parameter.attribute.as_int64, op == 0 ? 3 : op,
+                                      unknown_op_matches)) {
                 return false;
             }
             continue;
         }
 
         const session_attribute* attribute = find_attribute(infos.attributes, key);
-        if (attribute == 0 || !compare_attribute(*attribute, parameter.attribute, op)) {
+        if (attribute == 0 ||
+            !compare_attribute(*attribute, parameter.attribute, op, unknown_op_matches)) {
             return false;
         }
     }

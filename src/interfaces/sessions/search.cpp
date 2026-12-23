@@ -9,6 +9,7 @@
 #include "core/runtime.h"
 #include "core/settings.h"
 #include "core/tracer.h"
+#include "interfaces/attribute_compare.h"
 #include "interfaces/sessions/shared.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -25,32 +26,8 @@ const char* const key_empty_only = EOS_SESSIONS_SEARCH_EMPTY_SERVERS_ONLY;
 const char* const key_nonempty_only = EOS_SESSIONS_SEARCH_NONEMPTY_SERVERS_ONLY;
 const char* const key_min_slots = EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE;
 
-template <class value_type>
-bool compare_ordered(value_type mine, value_type theirs, i32 op) {
-    switch (op) {
-        case 0: return mine == theirs;  // EOS_CO_EQUAL
-        case 1: return mine != theirs;  // EOS_CO_NOTEQUAL
-        case 2: return mine > theirs;   // EOS_CO_GREATERTHAN
-        case 3: return mine >= theirs;  // EOS_CO_GREATERTHANOREQUAL
-        case 4: return mine < theirs;   // EOS_CO_LESSTHAN
-        case 5: return mine <= theirs;  // EOS_CO_LESSTHANOREQUAL
-        // Distance, any-of, contains and the rest are not implemented. We let them match rather
-        // than silently returning nothing to a game that uses one.
-        default: return true;
-    }
-}
-
-bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op) {
-    if (mine.value_type != theirs.value_type) {
-        return false; // a type mismatch is not a comparison, it is a different question
-    }
-    switch (mine.value_type) {
-        case 0: return compare_ordered<i64>(mine.as_bool ? 1 : 0, theirs.as_bool ? 1 : 0, op);
-        case 1: return compare_ordered<i64>(mine.as_int64, theirs.as_int64, op);
-        case 2: return compare_ordered<f64>(mine.as_double, theirs.as_double, op);
-        default: return compare_ordered<std::string>(mine.as_string, theirs.as_string, op);
-    }
-}
+// Distance, any-of and the rest match: a game that uses one gets sessions rather than silence.
+const bool unknown_op_matches = true;
 
 } // namespace
 
@@ -324,7 +301,8 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
         // The well-known keys ask about the session itself rather than about an attribute of it.
         if (key == key_bucket) {
             if (parameter.attribute.value_type != 3 ||
-                !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op)) {
+                !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op,
+                                              unknown_op_matches)) {
                 return false;
             }
             continue;
@@ -344,7 +322,8 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
         if (key == key_min_slots) {
             if (!compare_ordered<i64>(static_cast<i64>(open_slots_of(infos)),
                                       parameter.attribute.as_int64,
-                                      op == 0 ? 3 : op)) { // an exact-equal minimum means "at least"
+                                      op == 0 ? 3 : op, // an exact-equal minimum means "at least"
+                                      unknown_op_matches)) {
                 return false;
             }
             continue;
@@ -355,7 +334,8 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
             if (infos.attributes[a].key != key) {
                 continue;
             }
-            if (!compare_attribute(infos.attributes[a], parameter.attribute, op)) {
+            if (!compare_attribute(infos.attributes[a], parameter.attribute, op,
+                                   unknown_op_matches)) {
                 return false;
             }
             matched = true;
