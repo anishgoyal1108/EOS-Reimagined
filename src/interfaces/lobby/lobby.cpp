@@ -70,6 +70,25 @@ std::string elect_owner(const std::vector<lobby_member>& members, const std::str
     return chosen;
 }
 
+const message_type handled_messages[] = {
+    message_type::lobby_search,
+    message_type::lobby_search_response,
+    message_type::lobby_join_request,
+    message_type::lobby_join_response,
+    message_type::lobby_infos,
+    message_type::lobby_leave,
+    message_type::lobby_leave_response,
+    message_type::lobby_member_update,
+    message_type::lobby_member_update_response,
+    message_type::lobby_destroy,
+    message_type::lobby_join_probe_request,
+    message_type::lobby_join_probe_response,
+    message_type::lobby_join_ack,
+    message_type::lobby_join_ack_response,
+    message_type::peer_disconnected,
+    message_type::peer_connected
+};
+
 } // namespace
 
 bool lobby_local_rtc_options_version_ok(const EOS_Lobby_LocalRTCOptions* options) {
@@ -99,22 +118,9 @@ void sdk_lobby::emu_init() {
     }
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
-    network_.register_listener(message_type::lobby_search, this);
-    network_.register_listener(message_type::lobby_search_response, this);
-    network_.register_listener(message_type::lobby_join_request, this);
-    network_.register_listener(message_type::lobby_join_response, this);
-    network_.register_listener(message_type::lobby_infos, this);
-    network_.register_listener(message_type::lobby_leave, this);
-    network_.register_listener(message_type::lobby_leave_response, this);
-    network_.register_listener(message_type::lobby_member_update, this);
-    network_.register_listener(message_type::lobby_member_update_response, this);
-    network_.register_listener(message_type::lobby_destroy, this);
-    network_.register_listener(message_type::lobby_join_probe_request, this);
-    network_.register_listener(message_type::lobby_join_probe_response, this);
-    network_.register_listener(message_type::lobby_join_ack, this);
-    network_.register_listener(message_type::lobby_join_ack_response, this);
-    network_.register_listener(message_type::peer_disconnected, this);
-    network_.register_listener(message_type::peer_connected, this);
+    for (message_type type : handled_messages) {
+        network_.register_listener(type, this);
+    }
     const std::vector<std::string> peers = network_.peer_ids();
     connected_peers_.insert(peers.begin(), peers.end());
     registered_ = true;
@@ -124,22 +130,9 @@ void sdk_lobby::emu_deinit() {
     if (!registered_) {
         return;
     }
-    network_.unregister_listener(message_type::lobby_search, this);
-    network_.unregister_listener(message_type::lobby_search_response, this);
-    network_.unregister_listener(message_type::lobby_join_request, this);
-    network_.unregister_listener(message_type::lobby_join_response, this);
-    network_.unregister_listener(message_type::lobby_infos, this);
-    network_.unregister_listener(message_type::lobby_leave, this);
-    network_.unregister_listener(message_type::lobby_leave_response, this);
-    network_.unregister_listener(message_type::lobby_member_update, this);
-    network_.unregister_listener(message_type::lobby_member_update_response, this);
-    network_.unregister_listener(message_type::lobby_destroy, this);
-    network_.unregister_listener(message_type::lobby_join_probe_request, this);
-    network_.unregister_listener(message_type::lobby_join_probe_response, this);
-    network_.unregister_listener(message_type::lobby_join_ack, this);
-    network_.unregister_listener(message_type::lobby_join_ack_response, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
-    network_.unregister_listener(message_type::peer_connected, this);
+    for (message_type type : handled_messages) {
+        network_.unregister_listener(type, this);
+    }
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
 

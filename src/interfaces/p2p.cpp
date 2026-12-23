@@ -165,6 +165,16 @@ void trace_packet(const char* event, const std::string& peer, const std::string&
     trace.record_net(event, fields);
 }
 
+const message_type handled_messages[] = {
+    message_type::p2p_connect_request,
+    message_type::p2p_connect_response,
+    message_type::p2p_data,
+    message_type::p2p_connection_close,
+    // A peer leaving the mesh takes its connections with it, so we have to hear about that too.
+    message_type::peer_connected,
+    message_type::peer_disconnected
+};
+
 } // namespace
 
 sdk_p2p::sdk_p2p(sdk_settings& settings, callback_manager& callbacks, message_router& network)
@@ -192,13 +202,9 @@ void sdk_p2p::emu_init() {
     }
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
-    network_.register_listener(message_type::p2p_connect_request, this);
-    network_.register_listener(message_type::p2p_connect_response, this);
-    network_.register_listener(message_type::p2p_data, this);
-    network_.register_listener(message_type::p2p_connection_close, this);
-    // A peer leaving the mesh takes its connections with it, so we have to hear about that too.
-    network_.register_listener(message_type::peer_connected, this);
-    network_.register_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.register_listener(type, this);
+    }
     registered_ = true;
 }
 
@@ -206,12 +212,9 @@ void sdk_p2p::emu_deinit() {
     if (!registered_) {
         return;
     }
-    network_.unregister_listener(message_type::p2p_connect_request, this);
-    network_.unregister_listener(message_type::p2p_connect_response, this);
-    network_.unregister_listener(message_type::p2p_data, this);
-    network_.unregister_listener(message_type::p2p_connection_close, this);
-    network_.unregister_listener(message_type::peer_connected, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.unregister_listener(type, this);
+    }
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
     receive_queue_.clear();

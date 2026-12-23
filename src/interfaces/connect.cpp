@@ -103,6 +103,14 @@ bool login_options_are_valid(const EOS_Connect_LoginOptions* options) {
     return true;
 }
 
+const message_type handled_messages[] = {
+    message_type::connect_request,
+    message_type::connect_response,
+    // The mesh tells us when a peer joins or leaves; that is what the roster is built from.
+    message_type::peer_connected,
+    message_type::peer_disconnected
+};
+
 } // namespace
 
 void release_connect_external_account_info(EOS_Connect_ExternalAccountInfo* info) {
@@ -137,11 +145,9 @@ void sdk_connect::emu_init() {
     }
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
-    network_.register_listener(message_type::connect_request, this);
-    network_.register_listener(message_type::connect_response, this);
-    // The mesh tells us when a peer joins or leaves; that is what the roster is built from.
-    network_.register_listener(message_type::peer_connected, this);
-    network_.register_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.register_listener(type, this);
+    }
     registered_ = true;
 }
 
@@ -149,10 +155,9 @@ void sdk_connect::emu_deinit() {
     if (!registered_) {
         return;
     }
-    network_.unregister_listener(message_type::connect_request, this);
-    network_.unregister_listener(message_type::connect_response, this);
-    network_.unregister_listener(message_type::peer_connected, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.unregister_listener(type, this);
+    }
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
     local_users_.clear();

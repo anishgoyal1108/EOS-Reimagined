@@ -32,6 +32,18 @@ EOS_ProductUserId* alloc_player_array(const std::vector<std::string>& ids) {
     return out;
 }
 
+const message_type handled_messages[] = {
+    message_type::session_search,
+    message_type::session_search_response,
+    message_type::session_join_request,
+    message_type::session_join_response,
+    message_type::session_infos,
+    message_type::session_destroy,
+    message_type::session_register,
+    message_type::session_unregister,
+    message_type::peer_disconnected
+};
+
 } // namespace
 
 bool values_fit(const session_infos& infos) {
@@ -96,15 +108,9 @@ void sdk_sessions::emu_init() {
     }
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
-    network_.register_listener(message_type::session_search, this);
-    network_.register_listener(message_type::session_search_response, this);
-    network_.register_listener(message_type::session_join_request, this);
-    network_.register_listener(message_type::session_join_response, this);
-    network_.register_listener(message_type::session_infos, this);
-    network_.register_listener(message_type::session_destroy, this);
-    network_.register_listener(message_type::session_register, this);
-    network_.register_listener(message_type::session_unregister, this);
-    network_.register_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.register_listener(type, this);
+    }
     registered_ = true;
 }
 
@@ -112,15 +118,9 @@ void sdk_sessions::emu_deinit() {
     if (!registered_) {
         return;
     }
-    network_.unregister_listener(message_type::session_search, this);
-    network_.unregister_listener(message_type::session_search_response, this);
-    network_.unregister_listener(message_type::session_join_request, this);
-    network_.unregister_listener(message_type::session_join_response, this);
-    network_.unregister_listener(message_type::session_infos, this);
-    network_.unregister_listener(message_type::session_destroy, this);
-    network_.unregister_listener(message_type::session_register, this);
-    network_.unregister_listener(message_type::session_unregister, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.unregister_listener(type, this);
+    }
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
 

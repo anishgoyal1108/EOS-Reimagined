@@ -138,6 +138,13 @@ EOS_Presence_Info* build_presence_info(const presence_info& from) {
     return info;
 }
 
+const message_type handled_messages[] = {
+    message_type::presence_request,
+    message_type::presence_info,
+    message_type::peer_connected,
+    message_type::peer_disconnected
+};
+
 } // namespace
 
 sdk_presence::sdk_presence(sdk_settings& settings, callback_manager& callbacks,
@@ -155,10 +162,9 @@ void sdk_presence::emu_init() {
     }
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
-    network_.register_listener(message_type::presence_request, this);
-    network_.register_listener(message_type::presence_info, this);
-    network_.register_listener(message_type::peer_connected, this);
-    network_.register_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.register_listener(type, this);
+    }
     seed_myself();
     registered_ = true;
 }
@@ -167,10 +173,9 @@ void sdk_presence::emu_deinit() {
     if (!registered_) {
         return;
     }
-    network_.unregister_listener(message_type::presence_request, this);
-    network_.unregister_listener(message_type::presence_info, this);
-    network_.unregister_listener(message_type::peer_connected, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
+    for (message_type type : handled_messages) {
+        network_.unregister_listener(type, this);
+    }
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
 
