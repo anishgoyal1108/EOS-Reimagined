@@ -46,25 +46,10 @@ bool message_router::accept_inbound(const net_envelope& msg) const {
     return true;
 }
 
-void message_router::drain_peers(const std::vector<std::string>& ids) {
-    if (draining_peers_) {
-        return;
-    }
-    struct drain_scope {
-        explicit drain_scope(bool& value) : flag(value) { flag = true; }
-        ~drain_scope() { flag = false; }
-        bool& flag;
-    } scope(draining_peers_);
-    const u64 drain_epoch = run_epoch_;
-
-    // Drain each peer in turn, and push out anything a full send buffer made us hold back. Complete
-    // the socket traversal before invoking listeners so a callback cannot invalidate the peer table
-    // underneath us. Cache a count for every source before retiring any transport; a disconnect is
-    // then deferred until that source's count reaches zero. This preserves ordering even when a
-    // callback for peer A drops peer B or reenters cb_run_frame while B still has cached messages.
-    std::vector<net_envelope> messages;
-    std::vector<std::string> dead;
-    std::vector<std::string> drop_reasons;
+void message_router::receive_from_peers(const std::vector<std::string>& ids,
+                                        std::vector<net_envelope>& messages,
+                                        std::vector<std::string>& dead,
+                                        std::vector<std::string>& drop_reasons) {
     for (std::size_t i = 0; i < ids.size(); i++) {
         std::map<std::string, peer>::iterator it = peers_.find(ids[i]);
         if (it == peers_.end()) {
@@ -178,13 +163,10 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
             drop_reasons.push_back(terminal_reason);
         }
     }
+}
 
-    // Publish every source count before any retirement can emit a lifecycle callback. A listener
-    // handling an unrelated disconnect can therefore drop another source without overtaking that
-    // source's accepted envelopes later in this vector.
-    for (std::size_t i = 0; i < messages.size(); i++) {
-        ++cached_peer_messages_[messages[i].source_id];
-    }
+bool message_router::retire_dead_peers(const std::vector<std::string>& dead,
+                                       const std::vector<std::string>& drop_reasons, u64 drain_epoch) {
     for (std::size_t i = 0; i < dead.size(); i++) {
         try {
             retire_peer(dead[i], true, drop_reasons[i].c_str());
@@ -195,15 +177,19 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
             throw;
         }
         if (!running_ || run_epoch_ != drain_epoch) {
-            return;
+            return false;
         }
     }
+    return true;
+}
 
+bool message_router::dispatch_cached_messages(const std::vector<net_envelope>& messages,
+                                              u64 drain_epoch) {
     for (std::size_t i = 0; i < messages.size(); i++) {
         try {
             dispatch(messages[i]);
             if (run_epoch_ != drain_epoch) {
-                return;
+                return false;
             }
             finish_cached_peer_message(messages[i].source_id);
         } catch (...) {
@@ -213,11 +199,13 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
             throw;
         }
         if (!running_ || run_epoch_ != drain_epoch) {
-            return;
+            return false;
         }
     }
-    messages.clear();
+    return true;
+}
 
+void message_router::drain_self_pipe(std::vector<net_envelope>& messages, u64 drain_epoch) {
     // The self-pipe is our own trusted loopback; its frames stay in the clear, but still obey the
     // same framing/parser and per-tick work limits as a remote stream.
     const stream_health self_health = read_stream(self_recv_, self_buffer_);
@@ -263,6 +251,45 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
             return;
         }
     }
+}
+
+void message_router::drain_peers(const std::vector<std::string>& ids) {
+    if (draining_peers_) {
+        return;
+    }
+    struct drain_scope {
+        explicit drain_scope(bool& value) : flag(value) { flag = true; }
+        ~drain_scope() { flag = false; }
+        bool& flag;
+    } scope(draining_peers_);
+    const u64 drain_epoch = run_epoch_;
+
+    // Drain each peer in turn, and push out anything a full send buffer made us hold back. Complete
+    // the socket traversal before invoking listeners so a callback cannot invalidate the peer table
+    // underneath us. Cache a count for every source before retiring any transport; a disconnect is
+    // then deferred until that source's count reaches zero. This preserves ordering even when a
+    // callback for peer A drops peer B or reenters cb_run_frame while B still has cached messages.
+    std::vector<net_envelope> messages;
+    std::vector<std::string> dead;
+    std::vector<std::string> drop_reasons;
+    receive_from_peers(ids, messages, dead, drop_reasons);
+
+    // Publish every source count before any retirement can emit a lifecycle callback. A listener
+    // handling an unrelated disconnect can therefore drop another source without overtaking that
+    // source's accepted envelopes later in this vector.
+    for (std::size_t i = 0; i < messages.size(); i++) {
+        ++cached_peer_messages_[messages[i].source_id];
+    }
+    if (!retire_dead_peers(dead, drop_reasons, drain_epoch)) {
+        return;
+    }
+
+    if (!dispatch_cached_messages(messages, drain_epoch)) {
+        return;
+    }
+    messages.clear();
+
+    drain_self_pipe(messages, drain_epoch);
 }
 
 message_router::frame_state message_router::take_frame(std::vector<u8>& buffer,

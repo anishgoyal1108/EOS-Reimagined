@@ -302,6 +302,14 @@ private:
     // False when the connection must go: it is our own, or its peer was removed.
     bool admit_proved_id(handshaking_peer& entry, const std::string& proved);
     void drain_peers(const std::vector<std::string>& ids);
+    void receive_from_peers(const std::vector<std::string>& ids,
+                            std::vector<net_envelope>& messages, std::vector<std::string>& dead,
+                            std::vector<std::string>& drop_reasons);
+    // These two return false when a listener stopped or restarted the router.
+    bool retire_dead_peers(const std::vector<std::string>& dead,
+                           const std::vector<std::string>& drop_reasons, u64 drain_epoch);
+    bool dispatch_cached_messages(const std::vector<net_envelope>& messages, u64 drain_epoch);
+    void drain_self_pipe(std::vector<net_envelope>& messages, u64 drain_epoch);
     void drain_datagrams();
     void handle_advertise(const net_envelope& msg, const platform::endpoint& from);
 
