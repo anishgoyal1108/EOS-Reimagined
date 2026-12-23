@@ -23,8 +23,8 @@ const callback_type_id cb_notification = 10;
 const callback_type_id cb_notify_join_accepted = 11;
 
 // A search or a join that never hears back cannot hang forever.
-const std::chrono::milliseconds search_timeout(5000);
-const std::chrono::milliseconds join_timeout(5000);
+constexpr std::chrono::milliseconds search_timeout(5000);
+constexpr std::chrono::milliseconds join_timeout(5000);
 
 // The ApiVersion at which each of these fields first exists. A game built against an older SDK
 // passes a shorter struct, so reading a field it does not have reads the game's own memory.

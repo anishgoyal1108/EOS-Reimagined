@@ -4,7 +4,7 @@ namespace eosr {
 
 namespace {
 
-const std::chrono::milliseconds answer_timeout(5000);
+constexpr std::chrono::milliseconds answer_timeout(5000);
 
 } // namespace
 

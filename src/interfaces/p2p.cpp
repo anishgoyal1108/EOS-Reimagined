@@ -50,7 +50,7 @@ const std::size_t hard_pending_overflow_events = 4096;
 const std::size_t hard_notification_attempts_per_frame = 4096;
 
 // The most one frame adds to a grace time: a game that did not run has not read its peers either.
-const std::chrono::milliseconds longest_frame(1000);
+constexpr std::chrono::milliseconds longest_frame(1000);
 
 u64 effective_queue_bytes(u64 configured) {
     if (configured == EOS_P2P_MAX_QUEUE_SIZE_UNLIMITED || configured > hard_queue_bytes) {

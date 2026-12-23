@@ -21,7 +21,7 @@ const callback_type_id cb_presence_changed = 3;
 const callback_type_id cb_join_accepted = 4;
 
 // A query that never hears back cannot hang forever.
-const std::chrono::milliseconds query_timeout(1000);
+constexpr std::chrono::milliseconds query_timeout(1000);
 
 // The header caps on rich-presence data. A game that overruns them is refused rather than trusted.
 const std::size_t max_data_keys = EOS_PRESENCE_DATA_MAX_KEYS;

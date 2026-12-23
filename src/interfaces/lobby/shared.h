@@ -26,10 +26,10 @@ const callback_type_id cb_notify_member_update = 12;
 const callback_type_id cb_notify_member_status = 13;
 const callback_type_id cb_notify_join_accepted = 14;
 
-const std::chrono::milliseconds retry_interval(250);
-const std::chrono::milliseconds mutation_timeout(5000);
-const std::chrono::milliseconds join_cleanup_timeout(5000);
-const std::chrono::milliseconds quarantine_retry_interval(5000);
+constexpr std::chrono::milliseconds retry_interval(250);
+constexpr std::chrono::milliseconds mutation_timeout(5000);
+constexpr std::chrono::milliseconds join_cleanup_timeout(5000);
+constexpr std::chrono::milliseconds quarantine_retry_interval(5000);
 const std::size_t max_wire_user_id_length = EOS_PRODUCTUSERID_MAX_LENGTH;
 const std::size_t max_wire_lobby_id_length = EOS_LOBBY_MAX_LOBBYIDOVERRIDE_LENGTH;
 const std::size_t max_wire_bucket_length = EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH;

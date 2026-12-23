@@ -13,7 +13,7 @@ using namespace platform;
 
 namespace {
 
-const std::chrono::milliseconds direct_dial_interval(2000);
+constexpr std::chrono::milliseconds direct_dial_interval(2000);
 
 bool same_endpoint(const endpoint& a, const endpoint& b) {
     return a.ip == b.ip && a.port == b.port;

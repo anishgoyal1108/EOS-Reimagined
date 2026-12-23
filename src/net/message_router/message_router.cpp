@@ -28,13 +28,13 @@ const u32 mesh_port_tries = 16;
 const u16 default_discovery_port_first = 55789;
 const u16 default_discovery_port_last = 55798;
 
-const std::chrono::milliseconds default_peer_timeout(30000);
+constexpr std::chrono::milliseconds default_peer_timeout(30000);
 
-const std::chrono::milliseconds default_dial_timeout(8000);
-const std::chrono::milliseconds default_handshake_timeout(10000);
+constexpr std::chrono::milliseconds default_dial_timeout(8000);
+constexpr std::chrono::milliseconds default_handshake_timeout(10000);
 
 // How long stop() waits for all peers together: three ticks of a game at 30 frames a second.
-const std::chrono::milliseconds stop_timeout(100);
+constexpr std::chrono::milliseconds stop_timeout(100);
 const int stop_flush_interval_ms = 1;
 
 } // namespace

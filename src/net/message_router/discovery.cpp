@@ -18,7 +18,7 @@ using namespace platform;
 namespace {
 
 // How often we announce ourselves, beginning at once; every peer timeout is several intervals.
-const std::chrono::milliseconds advertise_interval(2000);
+constexpr std::chrono::milliseconds advertise_interval(2000);
 
 } // namespace
 

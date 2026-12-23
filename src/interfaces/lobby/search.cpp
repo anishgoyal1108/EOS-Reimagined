@@ -17,7 +17,7 @@ namespace eosr {
 
 namespace {
 
-const std::chrono::milliseconds search_timeout(5000);
+constexpr std::chrono::milliseconds search_timeout(5000);
 
 const char* const key_bucket = EOS_LOBBY_SEARCH_BUCKET_ID;
 const char* const key_min_members = EOS_LOBBY_SEARCH_MINCURRENTMEMBERS;

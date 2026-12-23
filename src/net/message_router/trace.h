@@ -12,24 +12,22 @@
 
 namespace eosr {
 
-namespace {
-
-void net_record(const std::string& event, const std::vector<trace_field>& fields,
-                bool failure = false) {
+inline void net_record(const std::string& event, const std::vector<trace_field>& fields,
+                       bool failure = false) {
     global_tracer().record_net(event, fields, failure);
 }
 
-trace_field peer_field(const std::string& peer_id) {
+inline trace_field peer_field(const std::string& peer_id) {
     return make_field(field_id::peer,
                       tv_label(global_tracer().label(label_kind::puid, peer_id)));
 }
 
-trace_field peer_fp_field(const std::string& peer_id) {
+inline trace_field peer_fp_field(const std::string& peer_id) {
     return make_field(field_id::peer_fp, tv_fingerprint(peer_fingerprint(peer_id)));
 }
 
-void net_reason(const std::string& event, const std::string& peer_id, const char* reason,
-                bool proved, bool failure = false) {
+inline void net_reason(const std::string& event, const std::string& peer_id, const char* reason,
+                       bool proved, bool failure = false) {
     tracer& trace = global_tracer();
     if (!trace.enabled()) {
         return;
@@ -44,8 +42,6 @@ void net_reason(const std::string& event, const std::string& peer_id, const char
     fields.push_back(make_field(field_id::reason, tv_enum(reason)));
     net_record(event, fields, failure);
 }
-
-} // namespace
 
 } // namespace eosr
 

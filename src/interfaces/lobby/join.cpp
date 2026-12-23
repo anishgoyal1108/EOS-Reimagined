@@ -15,11 +15,11 @@ namespace eosr {
 
 namespace {
 
-const std::chrono::milliseconds join_timeout(5000);
-const std::chrono::milliseconds join_ack_timeout(6000);
+constexpr std::chrono::milliseconds join_timeout(5000);
+constexpr std::chrono::milliseconds join_ack_timeout(6000);
 // The authority starts its lease when it admits the member, while the client cannot start ACK
 // retries until a response arrives (up to join_timeout later). Leave a scheduling margin as well.
-const std::chrono::milliseconds provisional_join_timeout(12000);
+constexpr std::chrono::milliseconds provisional_join_timeout(12000);
 const u64 max_request_replay_window = 256;
 
 } // namespace
