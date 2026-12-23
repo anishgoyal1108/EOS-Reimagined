@@ -153,6 +153,19 @@ release_artifact artifact_from(char** argv, int kind_at, int path_at, int size_a
     return artifact;
 }
 
+template <class diagnostic>
+json_value diagnostics_json(const std::vector<diagnostic>& found) {
+    json_value out = json_array();
+    for (std::size_t i = 0; i < found.size(); i++) {
+        json_value item = json_object();
+        item.members["code"] = json_string(found[i].code);
+        item.members["path"] = json_string(found[i].path);
+        item.members["detail"] = json_string(found[i].detail);
+        out.elements.push_back(item);
+    }
+    return out;
+}
+
 int steam_scan() {
     platform::manager_discovery_filesystem filesystem;
     const steam_discovery_result found =
@@ -169,15 +182,7 @@ int steam_scan() {
         games.elements.push_back(game);
     }
     out.members["games"] = games;
-    json_value diagnostics = json_array();
-    for (std::size_t i = 0; i < found.diagnostics.size(); i++) {
-        json_value item = json_object();
-        item.members["code"] = json_string(found.diagnostics[i].code);
-        item.members["path"] = json_string(found.diagnostics[i].path);
-        item.members["detail"] = json_string(found.diagnostics[i].detail);
-        diagnostics.elements.push_back(item);
-    }
-    out.members["diagnostics"] = diagnostics;
+    out.members["diagnostics"] = diagnostics_json(found.diagnostics);
     return emit(out);
 }
 
@@ -204,15 +209,7 @@ int target_scan(const std::string& root) {
         targets.elements.push_back(item);
     }
     out.members["targets"] = targets;
-    json_value diagnostics = json_array();
-    for (std::size_t i = 0; i < found.diagnostics.size(); i++) {
-        json_value item = json_object();
-        item.members["code"] = json_string(found.diagnostics[i].code);
-        item.members["path"] = json_string(found.diagnostics[i].path);
-        item.members["detail"] = json_string(found.diagnostics[i].detail);
-        diagnostics.elements.push_back(item);
-    }
-    out.members["diagnostics"] = diagnostics;
+    out.members["diagnostics"] = diagnostics_json(found.diagnostics);
     return emit(out, found.targets.empty() ? 3 : 0);
 }
 
@@ -309,8 +306,333 @@ managed_instance* active_instance_of(game_state& state) {
     return 0;
 }
 
+// What install-and-launch was asked for and what its phases have found so far.
+struct install_job {
+    std::string appid;
+    std::string artifact_path;
+    std::string display_name;
+    std::string trace_level;
+    platform::manager_discovery_filesystem discovery_files;
+    platform::manager_transaction_filesystem transaction_files;
+    platform::manager_run_filesystem run_files;
+    std::string root;
+    std::string game_id;
+    std::string game_root;
+    std::string game_json;
+    game_state state;
+    std::string existing_sha;
+    const managed_target* target = 0;
+    release_artifact artifact;
+    managed_instance* instance = 0;
+};
+
+int prepare_storage(install_job& job) {
+    job.root = platform::manager_data_root();
+    if (job.root.empty()) return fail_phase("storage", "platform data directory is unavailable");
+    std::string error;
+    const char* children[] = {"", "games", "logs"};
+    for (std::size_t i = 0; i < sizeof(children) / sizeof(children[0]); i++) {
+        const std::string path =
+            children[i][0] == '\0' ? job.root : join_path(job.root, children[i]);
+        if (!platform::manager_ensure_private_directory(path, error))
+            return fail_phase("storage", error);
+    }
+    json_value out = phase_object("storage");
+    out.members["ok"] = json_bool(true);
+    out.members["root"] = json_string(job.root);
+    emit_line(out);
+    return 0;
+}
+
+int discover_game(install_job& job) {
+    job.game_id = sha256_hex("eosr-cli-game:" + job.appid).substr(0, 32);
+    job.game_root = join_path(join_path(job.root, "games"), job.game_id);
+    job.game_json = join_path(job.game_root, "game.json");
+    const steam_discovery_result found =
+        discover_steam_games(platform::platform_steam_root_candidates(), job.discovery_files);
+    const steam_game_installation* installation = 0;
+    for (std::size_t i = 0; i < found.games.size(); i++)
+        if (found.games[i].app_id == job.appid) { installation = &found.games[i]; break; }
+
+    const game_state_load_result loaded = load_game_state(job.game_json, job.transaction_files);
+    const bool reused = loaded.code == state_load_code::loaded && loaded.state.id == job.game_id;
+    if (loaded.code != state_load_code::loaded && loaded.code != state_load_code::missing)
+        return fail_phase("discover", "existing game.json is unreadable: " + loaded.detail);
+    if (reused) {
+        job.state = loaded.state;
+        job.existing_sha = loaded.sha256;
+    } else if (installation != 0) {
+        job.state = game_state();
+        job.state.id = job.game_id;
+        job.state.steam_app_id = installation->app_id;
+        job.state.display_name = installation->name.empty() ?
+            base_name(installation->install_root) : installation->name;
+        job.state.install_root = installation->install_root;
+        job.state.steam_root = installation->steam_root;
+        job.state.library_root = installation->library_root;
+        job.state.install_kind = installation->kind;
+        job.state.manual = false;
+    } else {
+        return fail_phase("discover",
+                          "no installed Steam game with app_id " + job.appid + " was discovered");
+    }
+    json_value out = phase_object("discover");
+    out.members["ok"] = json_bool(true);
+    out.members["app_id"] = json_string(job.appid);
+    out.members["id"] = json_string(job.game_id);
+    out.members["reused_state"] = json_bool(reused);
+    out.members["discovered"] = json_bool(installation != 0);
+    out.members["install_root"] = json_string(job.state.install_root);
+    out.members["library_root"] = json_string(job.state.library_root);
+    out.members["steam_root"] = json_string(job.state.steam_root);
+    out.members["flatpak"] =
+        json_bool(job.state.install_kind == steam_install_kind::flatpak_linux);
+    emit_line(out);
+
+    std::string error;
+    if (!platform::manager_ensure_private_directory(job.game_root, error) ||
+        !platform::manager_ensure_private_directory(join_path(job.game_root, "targets"), error))
+        return fail_phase("discover", "game storage directory is unavailable: " + error);
+    return 0;
+}
+
+int choose_target(install_job& job) {
+    const target_scan_result scan = scan_eos_targets(job.state.install_root, job.discovery_files);
+    const target_recommendation recommendation =
+        recommend_eos_target(scan.targets, eos_binary_kind::windows_x86_64);
+    if (recommendation.code != target_recommendation_code::unique)
+        return fail_phase("target",
+            "no unique recommended windows_x86_64 EOS target (" + recommendation.evidence + ")");
+    const eos_target& chosen = scan.targets[recommendation.target_index];
+    if (chosen.kind != eos_binary_kind::windows_x86_64)
+        return fail_phase("target", "recommended target is not windows_x86_64");
+    job.target = find_target_by_path(job.state, chosen.canonical_path);
+    if (job.target == 0) {
+        std::string id_error;
+        managed_target added;
+        added.id = platform::manager_random_id(id_error);
+        if (added.id.empty()) return fail_phase("target", "target id unavailable: " + id_error);
+        added.path = chosen.canonical_path;
+        added.kind = chosen.kind;
+        job.state.targets.push_back(added);
+        job.target = &job.state.targets[job.state.targets.size() - 1];
+    }
+    job.state.active_target_id = job.target->id;
+    json_value out = phase_object("target");
+    out.members["ok"] = json_bool(true);
+    out.members["target_id"] = json_string(job.target->id);
+    out.members["path"] = json_string(job.target->path);
+    out.members["kind"] = json_string(kind_name(job.target->kind));
+    out.members["evidence"] = json_string(recommendation.evidence);
+    emit_line(out);
+    return 0;
+}
+
+int check_artifact(install_job& job) {
+    release_artifact probe_artifact;
+    probe_artifact.path = job.artifact_path;
+    probe_artifact.kind = eos_binary_kind::windows_x86_64;
+    probe_artifact.bytes = 1;
+    probe_artifact.sha256 = std::string(64, '0');
+    const artifact_verification probed =
+        verify_release_artifact(probe_artifact, job.discovery_files);
+    if (probed.code == artifact_verification_code::missing ||
+        probed.code == artifact_verification_code::unreadable ||
+        probed.code == artifact_verification_code::too_large ||
+        probed.code == artifact_verification_code::invalid_manifest)
+        return fail_phase("artifact", std::string("artifact could not be read: ") +
+                                          artifact_code(probed.code));
+    job.artifact.path = job.artifact_path;
+    job.artifact.kind = probed.actual_kind;
+    job.artifact.bytes = probed.actual_bytes;
+    job.artifact.sha256 = probed.actual_sha256;
+    const artifact_verification verified =
+        verify_release_artifact(job.artifact, job.discovery_files);
+    if (verified.code != artifact_verification_code::verified)
+        return fail_phase("artifact", std::string("artifact verification failed: ") +
+                                          artifact_code(verified.code));
+    if (job.artifact.kind != job.target->kind)
+        return fail_phase("artifact", "artifact kind " + std::string(kind_name(job.artifact.kind)) +
+                                          " does not match target kind " +
+                                          std::string(kind_name(job.target->kind)));
+    json_value out = phase_object("artifact");
+    out.members["ok"] = json_bool(true);
+    out.members["path"] = json_string(job.artifact.path);
+    out.members["kind"] = json_string(kind_name(job.artifact.kind));
+    out.members["bytes"] = json_int(static_cast<i64>(job.artifact.bytes));
+    out.members["sha256"] = json_string(job.artifact.sha256);
+    emit_line(out);
+    return 0;
+}
+
+int prepare_instance(install_job& job) {
+    job.instance = active_instance_of(job.state);
+    const bool reused = job.instance != 0;
+    if (job.instance == 0) {
+        std::string storage_error;
+        std::string root_error;
+        const std::string instance_storage = instances_root(job.root, job.state, root_error);
+        if (!root_error.empty()) return fail_phase("instance", root_error);
+        if (instance_storage.empty())
+            return fail_phase("instance", "instance root path is unavailable");
+        const std::string storage_manager_root =
+            parent_path(parent_path(parent_path(instance_storage)));
+        if (storage_manager_root.empty() ||
+            !platform::manager_ensure_private_directory(storage_manager_root, storage_error) ||
+            !platform::manager_ensure_private_directory(instance_storage, storage_error))
+            return fail_phase("instance", "instance root is unavailable: " + storage_error);
+
+        std::string id_error;
+        instance_provision_request request;
+        request.model.id = platform::manager_random_id(id_error);
+        if (request.model.id.empty())
+            return fail_phase("instance", "instance id unavailable: " + id_error);
+        request.model.slug = instance_slug(job.display_name, "alpha");
+        request.model.display_name = job.display_name;
+        request.model.instances_root = instance_storage;
+        manager_configuration config =
+            new_instance_configuration(job.display_name, request.model.slug, true);
+        config.trace_level = job.trace_level;
+        config.log_level = "trace";
+        request.configuration = config;
+        const instance_provision_result provisioned =
+            provision_instance(job.state, request, job.run_files, job.transaction_files);
+        if (provisioned.code != instance_provision_code::provisioned)
+            return fail_phase("instance", std::string(provision_code_name(provisioned.code)) +
+                                              ": " + provisioned.detail);
+        job.instance = active_instance_of(job.state);
+    }
+    if (job.instance == 0) return fail_phase("instance", "active instance is unavailable");
+    json_value out = phase_object("instance");
+    out.members["ok"] = json_bool(true);
+    out.members["instance_id"] = json_string(job.instance->id);
+    out.members["slug"] = json_string(job.instance->slug);
+    out.members["reused"] = json_bool(reused);
+    out.members["data_dir"] = json_string(job.instance->data_dir);
+    out.members["trace_level"] = json_string(job.trace_level);
+    out.members["log_level"] = json_string("trace");
+    emit_line(out);
+    job.state.active_instance_id = job.instance->id;
+    return 0;
+}
+
+int commit_runtime_path(install_job& job) {
+    const runtime_path_code mapped =
+        map_runtime_path(job.state, *job.target, stored_mapping_policy::translate_again,
+                         *job.instance);
+    if (mapped != runtime_path_code::mapped)
+        return fail_phase("runtime_path", runtime_path_error(mapped));
+    std::string random_error;
+    const std::string transaction = platform::manager_random_id(random_error);
+    if (transaction.empty())
+        return fail_phase("runtime_path", "state transaction id unavailable: " + random_error);
+    state_save_request save;
+    save.path = job.game_json;
+    save.temporary_path = job.game_json + ".eosr-stage-" + transaction;
+    save.expected_sha256 = job.existing_sha;
+    const state_save_result saved = save_game_state(save, job.state, job.transaction_files);
+    if (saved.code != state_save_code::saved)
+        return fail_phase("runtime_path", "game.json was not committed: " + saved.detail);
+    job.existing_sha = saved.saved_sha256;
+
+    json_value out = phase_object("runtime_path");
+    out.members["ok"] = json_bool(true);
+    out.members["prefix"] = json_string(job.instance->proton_prefix);
+    out.members["mapping_name"] = json_string(job.instance->proton_mapping_name);
+    out.members["data_dir"] = json_string(job.instance->data_dir);
+    out.members["target_data_dir"] = json_string(job.instance->target_data_dir);
+    emit_line(out);
+    return 0;
+}
+
+int install_artifact(install_job& job) {
+    const install_plan plan = plan_installation(
+        *job.target, *job.instance,
+        join_path(join_path(job.game_root, "targets"), job.target->id + ".json"),
+        job.artifact, "cli-local");
+    const installation_health health = inspect_installation(plan.probe, job.transaction_files);
+    const install_action next = install_action_for(health.state);
+    if (next == install_action::none)
+        return fail_phase("install", std::string("no safe transition from installation state ") +
+                                         state_name(health.state));
+    const std::string action = install_action_name(next);
+    std::string transaction;
+    if (next != install_action::recover) {
+        std::string random_error;
+        transaction = platform::manager_random_id(random_error);
+        if (transaction.empty())
+            return fail_phase("install", "transaction id unavailable: " + random_error);
+    }
+    const install_result result =
+        run_installation(next, plan, transaction, job.transaction_files);
+    if (result.code != install_result_code::installed)
+        return fail_phase("install", std::string(action) + " failed: " +
+                                         install_code_name(result.code) +
+                                         (result.detail.empty() ? "" : " (" + result.detail + ")"));
+    json_value out = phase_object("install");
+    out.members["ok"] = json_bool(true);
+    out.members["action"] = json_string(action);
+    out.members["state"] = json_string(state_name(health.state));
+    out.members["code"] = json_string(install_code_name(result.code));
+    out.members["target_is_reimagined"] = json_bool(result.target_is_reimagined);
+    emit_line(out);
+    return 0;
+}
+
+int submit_launch(const install_job& job, const std::string& trace_root) {
+    prepared_steam_launch launch;
+    std::string error;
+    if (!prepare_steam_launch(job.state, launch, error))
+        return fail_phase("launch", "launch request could not be built: " + error);
+    const platform::manager_action_result launched = submit_steam_launch(launch);
+    if (!launched.ok)
+        return fail_phase("launch", "Steam launch failed: " + launched.detail);
+    const steam_launch_adapter adapter = launch.adapter;
+    const char* adapter_name =
+        adapter == steam_launch_adapter::flatpak_linux ? "flatpak_linux" :
+        adapter == steam_launch_adapter::linux_client ? "linux_client" :
+        adapter == steam_launch_adapter::windows_client ? "windows_client" :
+        adapter == steam_launch_adapter::windows_uri ? "windows_uri" : "desktop_uri";
+    json_value out = phase_object("launch");
+    out.members["ok"] = json_bool(true);
+    out.members["submitted"] = json_bool(true);
+    out.members["adapter"] = json_string(adapter_name);
+    out.members["trace_root"] = json_string(trace_root);
+    emit_line(out);
+    return 0;
+}
+
+int watch_first_run(install_job& job, const std::string& trace_root,
+                    const std::set<std::string>& prelaunch) {
+    // Poll once per second up to 45 times for a new run whose SDK initialized.
+    for (int tick = 1; tick <= 45; tick++) {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        run_summary_cache cache;
+        const run_index_result indexed = index_diagnostic_runs(trace_root, job.run_files, cache);
+        const run_summary* found = first_new_run(indexed.runs, prelaunch);
+        if (found == 0) continue;
+        const run_summary& run = *found;
+        json_value out = phase_object("run_watch");
+        out.members["ok"] = json_bool(true);
+        out.members["ticks"] = json_int(static_cast<i64>(tick));
+        emit_line(out);
+        json_value summary = phase_object("summary");
+        summary.members["ok"] = json_bool(true);
+        summary.members["launched"] = json_bool(true);
+        summary.members["game_id"] = json_string(job.state.id);
+        summary.members["target_data_dir"] = json_string(job.instance->target_data_dir);
+        summary.members["run_id"] = json_string(run.run_id);
+        summary.members["run_directory"] = json_string(run.directory);
+        summary.members["discovery_port"] = json_int(static_cast<i64>(run.discovery_port));
+        summary.members["sdk_initialized"] = json_bool(run.sdk_initialized);
+        emit_line(summary);
+        return 0;
+    }
+    return fail_phase("run_watch", "no new runtime.json within 45s — inspect diagnostic runs under " +
+                                       trace_root);
+}
+
 int install_and_launch(int argc, char** argv) {
-    // 0. Parse arguments: <appid> <artifact-path> [display-name] [--no-launch] [--trace <level>]
     std::vector<std::string> positionals;
     bool no_launch = false;
     std::string trace_level = "full";
@@ -340,336 +662,44 @@ int install_and_launch(int argc, char** argv) {
     }
     if (appid.empty()) return usage("appid must not be empty");
 
-    platform::manager_discovery_filesystem discovery_files;
-    platform::manager_transaction_filesystem transaction_files;
-    platform::manager_run_filesystem run_files;
+    install_job job;
+    job.appid = appid;
+    job.artifact_path = artifact_path;
+    job.display_name = display_name;
+    job.trace_level = trace_level;
 
-    // 1. Storage: ensure the private manager data root and its games/logs children.
-    const std::string root = platform::manager_data_root();
-    if (root.empty()) return fail_phase("storage", "platform data directory is unavailable");
-    {
-        std::string error;
-        const char* children[] = {"", "games", "logs"};
-        for (std::size_t i = 0; i < sizeof(children) / sizeof(children[0]); i++) {
-            const std::string path = children[i][0] == '\0' ? root : join_path(root, children[i]);
-            if (!platform::manager_ensure_private_directory(path, error))
-                return fail_phase("storage", error);
-        }
-        json_value out = phase_object("storage");
-        out.members["ok"] = json_bool(true);
-        out.members["root"] = json_string(root);
-        emit_line(out);
-    }
-
-    // 2. Discover the Steam game and build (or reuse) its managed game_state.
-    const std::string game_id = sha256_hex("eosr-cli-game:" + appid).substr(0, 32);
-    const std::string game_root = join_path(join_path(root, "games"), game_id);
-    const std::string game_json = join_path(game_root, "game.json");
-    game_state state;
-    std::string existing_sha;
-    {
-        const steam_discovery_result found =
-            discover_steam_games(platform::platform_steam_root_candidates(), discovery_files);
-        const steam_game_installation* installation = 0;
-        for (std::size_t i = 0; i < found.games.size(); i++)
-            if (found.games[i].app_id == appid) { installation = &found.games[i]; break; }
-
-        const game_state_load_result loaded = load_game_state(game_json, transaction_files);
-        const bool reused = loaded.code == state_load_code::loaded && loaded.state.id == game_id;
-        if (loaded.code != state_load_code::loaded && loaded.code != state_load_code::missing)
-            return fail_phase("discover", "existing game.json is unreadable: " + loaded.detail);
-        if (reused) {
-            state = loaded.state;
-            existing_sha = loaded.sha256;
-        } else if (installation != 0) {
-            state = game_state();
-            state.id = game_id;
-            state.steam_app_id = installation->app_id;
-            state.display_name = installation->name.empty() ?
-                base_name(installation->install_root) : installation->name;
-            state.install_root = installation->install_root;
-            state.steam_root = installation->steam_root;
-            state.library_root = installation->library_root;
-            state.install_kind = installation->kind;
-            state.manual = false;
-        } else {
-            return fail_phase("discover",
-                              "no installed Steam game with app_id " + appid + " was discovered");
-        }
-        json_value out = phase_object("discover");
-        out.members["ok"] = json_bool(true);
-        out.members["app_id"] = json_string(appid);
-        out.members["id"] = json_string(game_id);
-        out.members["reused_state"] = json_bool(reused);
-        out.members["discovered"] = json_bool(installation != 0);
-        out.members["install_root"] = json_string(state.install_root);
-        out.members["library_root"] = json_string(state.library_root);
-        out.members["steam_root"] = json_string(state.steam_root);
-        out.members["flatpak"] =
-            json_bool(state.install_kind == steam_install_kind::flatpak_linux);
-        emit_line(out);
-    }
-
-    // Ensure the per-game directory chain the transaction records live in.
-    {
-        std::string error;
-        if (!platform::manager_ensure_private_directory(game_root, error) ||
-            !platform::manager_ensure_private_directory(join_path(game_root, "targets"), error))
-            return fail_phase("discover", "game storage directory is unavailable: " + error);
-    }
-
-    // 3. Target: scan and pick the unique recommended windows_x86_64 EOS target.
-    const managed_target* target = 0;
-    {
-        const target_scan_result scan = scan_eos_targets(state.install_root, discovery_files);
-        const target_recommendation recommendation =
-            recommend_eos_target(scan.targets, eos_binary_kind::windows_x86_64);
-        if (recommendation.code != target_recommendation_code::unique)
-            return fail_phase("target",
-                "no unique recommended windows_x86_64 EOS target (" + recommendation.evidence + ")");
-        const eos_target& chosen = scan.targets[recommendation.target_index];
-        if (chosen.kind != eos_binary_kind::windows_x86_64)
-            return fail_phase("target", "recommended target is not windows_x86_64");
-        target = find_target_by_path(state, chosen.canonical_path);
-        if (target == 0) {
-            std::string id_error;
-            managed_target added;
-            added.id = platform::manager_random_id(id_error);
-            if (added.id.empty()) return fail_phase("target", "target id unavailable: " + id_error);
-            added.path = chosen.canonical_path;
-            added.kind = chosen.kind;
-            state.targets.push_back(added);
-            target = &state.targets[state.targets.size() - 1];
-        }
-        state.active_target_id = target->id;
-        json_value out = phase_object("target");
-        out.members["ok"] = json_bool(true);
-        out.members["target_id"] = json_string(target->id);
-        out.members["path"] = json_string(target->path);
-        out.members["kind"] = json_string(kind_name(target->kind));
-        out.members["evidence"] = json_string(recommendation.evidence);
-        emit_line(out);
-    }
-
-    // 4. Artifact: verify the local DLL and adopt its actual kind/bytes/sha256.
-    release_artifact artifact;
-    {
-        release_artifact probe_artifact;
-        probe_artifact.path = artifact_path;
-        probe_artifact.kind = eos_binary_kind::windows_x86_64;
-        probe_artifact.bytes = 1;
-        probe_artifact.sha256 = std::string(64, '0');
-        const artifact_verification probed =
-            verify_release_artifact(probe_artifact, discovery_files);
-        if (probed.code == artifact_verification_code::missing ||
-            probed.code == artifact_verification_code::unreadable ||
-            probed.code == artifact_verification_code::too_large ||
-            probed.code == artifact_verification_code::invalid_manifest)
-            return fail_phase("artifact", std::string("artifact could not be read: ") +
-                                              artifact_code(probed.code));
-        artifact.path = artifact_path;
-        artifact.kind = probed.actual_kind;
-        artifact.bytes = probed.actual_bytes;
-        artifact.sha256 = probed.actual_sha256;
-        const artifact_verification verified = verify_release_artifact(artifact, discovery_files);
-        if (verified.code != artifact_verification_code::verified)
-            return fail_phase("artifact", std::string("artifact verification failed: ") +
-                                              artifact_code(verified.code));
-        if (artifact.kind != target->kind)
-            return fail_phase("artifact", "artifact kind " + std::string(kind_name(artifact.kind)) +
-                                              " does not match target kind " +
-                                              std::string(kind_name(target->kind)));
-        json_value out = phase_object("artifact");
-        out.members["ok"] = json_bool(true);
-        out.members["path"] = json_string(artifact.path);
-        out.members["kind"] = json_string(kind_name(artifact.kind));
-        out.members["bytes"] = json_int(static_cast<i64>(artifact.bytes));
-        out.members["sha256"] = json_string(artifact.sha256);
-        emit_line(out);
-    }
-
-    // 5. Instance: reuse the active instance, or provision a fresh one.
-    managed_instance* instance = active_instance_of(state);
-    {
-        const bool reused = instance != 0;
-        if (instance == 0) {
-            std::string storage_error;
-            std::string root_error;
-            const std::string instance_storage = instances_root(root, state, root_error);
-            if (!root_error.empty()) return fail_phase("instance", root_error);
-            if (instance_storage.empty())
-                return fail_phase("instance", "instance root path is unavailable");
-            const std::string storage_manager_root =
-                parent_path(parent_path(parent_path(instance_storage)));
-            if (storage_manager_root.empty() ||
-                !platform::manager_ensure_private_directory(storage_manager_root, storage_error) ||
-                !platform::manager_ensure_private_directory(instance_storage, storage_error))
-                return fail_phase("instance", "instance root is unavailable: " + storage_error);
-
-            std::string id_error;
-            instance_provision_request request;
-            request.model.id = platform::manager_random_id(id_error);
-            if (request.model.id.empty())
-                return fail_phase("instance", "instance id unavailable: " + id_error);
-            request.model.slug = instance_slug(display_name, "alpha");
-            request.model.display_name = display_name;
-            request.model.instances_root = instance_storage;
-            manager_configuration config =
-                new_instance_configuration(display_name, request.model.slug, true);
-            config.trace_level = trace_level;
-            config.log_level = "trace";
-            request.configuration = config;
-            const instance_provision_result provisioned =
-                provision_instance(state, request, run_files, transaction_files);
-            if (provisioned.code != instance_provision_code::provisioned)
-                return fail_phase("instance", std::string(provision_code_name(provisioned.code)) +
-                                                  ": " + provisioned.detail);
-            instance = active_instance_of(state);
-        }
-        if (instance == 0) return fail_phase("instance", "active instance is unavailable");
-        json_value out = phase_object("instance");
-        out.members["ok"] = json_bool(true);
-        out.members["instance_id"] = json_string(instance->id);
-        out.members["slug"] = json_string(instance->slug);
-        out.members["reused"] = json_bool(reused);
-        out.members["data_dir"] = json_string(instance->data_dir);
-        out.members["trace_level"] = json_string(trace_level);
-        out.members["log_level"] = json_string("trace");
-        emit_line(out);
-    }
-    state.active_instance_id = instance->id;
-
-    // 6. Runtime path: the data directory as the game will see it.
-    {
-        const runtime_path_code mapped =
-            map_runtime_path(state, *target, stored_mapping_policy::translate_again, *instance);
-        if (mapped != runtime_path_code::mapped)
-            return fail_phase("runtime_path", runtime_path_error(mapped));
-        std::string random_error;
-        const std::string transaction = platform::manager_random_id(random_error);
-        if (transaction.empty())
-            return fail_phase("runtime_path", "state transaction id unavailable: " + random_error);
-        state_save_request save;
-        save.path = game_json;
-        save.temporary_path = game_json + ".eosr-stage-" + transaction;
-        save.expected_sha256 = existing_sha;
-        const state_save_result saved = save_game_state(save, state, transaction_files);
-        if (saved.code != state_save_code::saved)
-            return fail_phase("runtime_path", "game.json was not committed: " + saved.detail);
-        existing_sha = saved.saved_sha256;
-
-        json_value out = phase_object("runtime_path");
-        out.members["ok"] = json_bool(true);
-        out.members["prefix"] = json_string(instance->proton_prefix);
-        out.members["mapping_name"] = json_string(instance->proton_mapping_name);
-        out.members["data_dir"] = json_string(instance->data_dir);
-        out.members["target_data_dir"] = json_string(instance->target_data_dir);
-        emit_line(out);
-    }
-
-    // 7. Install: inspect the live target and dispatch install/update/recover.
-    {
-        const install_plan plan = plan_installation(
-            *target, *instance, join_path(join_path(game_root, "targets"), target->id + ".json"),
-            artifact, "cli-local");
-        const installation_health health = inspect_installation(plan.probe, transaction_files);
-        const install_action next = install_action_for(health.state);
-        if (next == install_action::none)
-            return fail_phase("install", std::string("no safe transition from installation state ") +
-                                             state_name(health.state));
-        const std::string action = install_action_name(next);
-        std::string transaction;
-        if (next != install_action::recover) {
-            std::string random_error;
-            transaction = platform::manager_random_id(random_error);
-            if (transaction.empty())
-                return fail_phase("install", "transaction id unavailable: " + random_error);
-        }
-        const install_result result =
-            run_installation(next, plan, transaction, transaction_files);
-        if (result.code != install_result_code::installed)
-            return fail_phase("install", std::string(action) + " failed: " +
-                                             install_code_name(result.code) +
-                                             (result.detail.empty() ? "" : " (" + result.detail + ")"));
-        json_value out = phase_object("install");
-        out.members["ok"] = json_bool(true);
-        out.members["action"] = json_string(action);
-        out.members["state"] = json_string(state_name(health.state));
-        out.members["code"] = json_string(install_code_name(result.code));
-        out.members["target_is_reimagined"] = json_bool(result.target_is_reimagined);
-        emit_line(out);
+    int (*const phases[])(install_job&) = {
+        prepare_storage, discover_game, choose_target, check_artifact,
+        prepare_instance, commit_runtime_path, install_artifact};
+    for (std::size_t i = 0; i < sizeof(phases) / sizeof(phases[0]); i++) {
+        const int failed = phases[i](job);
+        if (failed != 0) return failed;
     }
 
     if (no_launch) {
         json_value summary = phase_object("summary");
         summary.members["ok"] = json_bool(true);
         summary.members["launched"] = json_bool(false);
-        summary.members["game_id"] = json_string(state.id);
-        summary.members["target_data_dir"] = json_string(instance->target_data_dir);
+        summary.members["game_id"] = json_string(job.state.id);
+        summary.members["target_data_dir"] = json_string(job.instance->target_data_dir);
         emit_line(summary);
         return 0;
     }
 
-    // 8. Launch: snapshot existing runs, submit Steam, and watch for a fresh runtime.json.
-    const std::string trace_root = instance_trace_root(*instance, run_files);
+    const std::string trace_root = instance_trace_root(*job.instance, job.run_files);
 
     std::set<std::string> prelaunch;
     {
         run_summary_cache cache;
         const run_index_result indexed =
-            index_diagnostic_runs(trace_root, run_files, cache);
+            index_diagnostic_runs(trace_root, job.run_files, cache);
         for (std::size_t i = 0; i < indexed.runs.size(); i++)
             prelaunch.insert(indexed.runs[i].run_id);
     }
 
-    {
-        prepared_steam_launch launch;
-        std::string error;
-        if (!prepare_steam_launch(state, launch, error))
-            return fail_phase("launch", "launch request could not be built: " + error);
-        const platform::manager_action_result launched = submit_steam_launch(launch);
-        if (!launched.ok)
-            return fail_phase("launch", "Steam launch failed: " + launched.detail);
-        const steam_launch_adapter adapter = launch.adapter;
-        const char* adapter_name =
-            adapter == steam_launch_adapter::flatpak_linux ? "flatpak_linux" :
-            adapter == steam_launch_adapter::linux_client ? "linux_client" :
-            adapter == steam_launch_adapter::windows_client ? "windows_client" :
-            adapter == steam_launch_adapter::windows_uri ? "windows_uri" : "desktop_uri";
-        json_value out = phase_object("launch");
-        out.members["ok"] = json_bool(true);
-        out.members["submitted"] = json_bool(true);
-        out.members["adapter"] = json_string(adapter_name);
-        out.members["trace_root"] = json_string(trace_root);
-        emit_line(out);
-    }
-
-    // Poll once per second up to 45 times for a new run whose SDK initialized.
-    for (int tick = 1; tick <= 45; tick++) {
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-        run_summary_cache cache;
-        const run_index_result indexed = index_diagnostic_runs(trace_root, run_files, cache);
-        const run_summary* found = first_new_run(indexed.runs, prelaunch);
-        if (found == 0) continue;
-        const run_summary& run = *found;
-        json_value out = phase_object("run_watch");
-        out.members["ok"] = json_bool(true);
-        out.members["ticks"] = json_int(static_cast<i64>(tick));
-        emit_line(out);
-        json_value summary = phase_object("summary");
-        summary.members["ok"] = json_bool(true);
-        summary.members["launched"] = json_bool(true);
-        summary.members["game_id"] = json_string(state.id);
-        summary.members["target_data_dir"] = json_string(instance->target_data_dir);
-        summary.members["run_id"] = json_string(run.run_id);
-        summary.members["run_directory"] = json_string(run.directory);
-        summary.members["discovery_port"] = json_int(static_cast<i64>(run.discovery_port));
-        summary.members["sdk_initialized"] = json_bool(run.sdk_initialized);
-        emit_line(summary);
-        return 0;
-    }
-    return fail_phase("run_watch", "no new runtime.json within 45s — inspect diagnostic runs under " +
-                                       trace_root);
+    const int failed = submit_launch(job, trace_root);
+    if (failed != 0) return failed;
+    return watch_first_run(job, trace_root, prelaunch);
 }
 
 } // namespace
