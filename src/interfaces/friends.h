@@ -95,6 +95,8 @@ private:
     bool is_friend(const std::string& epic_id) const;
     // Queue a one-shot completion carrying a result code and the local user id (the shape the
     // friends async callbacks share; SendInvite/Accept/Reject also carry the target).
+    void answer_invite(void* client_data, completion_delegate delegate, std::size_t info_size,
+                       EOS_EpicAccountId local, EOS_EpicAccountId target);
     void deliver_simple(void* client_data, completion_delegate delegate, std::size_t info_size,
                         EOS_EResult code, const std::string& local, const std::string& target);
 

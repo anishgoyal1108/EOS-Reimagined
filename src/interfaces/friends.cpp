@@ -123,88 +123,53 @@ void sdk_friends::query_friends(const EOS_Friends_QueryFriendsOptions* options, 
 
 // Send, accept, and reject reach no service: a meshed peer is already a friend (success, nothing to
 // do), an account we have never met has no peer or backend to reach, so it is NotFound.
-void sdk_friends::send_invite(const EOS_Friends_SendInviteOptions* options, void* client_data,
-                              EOS_Friends_OnSendInviteCallback delegate) {
+void sdk_friends::answer_invite(void* client_data, completion_delegate delegate,
+                                std::size_t info_size, EOS_EpicAccountId local,
+                                EOS_EpicAccountId target) {
     if (delegate == 0) {
         return;
     }
-    const std::size_t info_size = sizeof(EOS_Friends_SendInviteCallbackInfo);
-    if (options == 0 || !version_ok(options->ApiVersion, EOS_FRIENDS_SENDINVITE_API_LATEST) ||
-        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
-        !id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
-        !options->LocalUserId->valid ||
-        !options->TargetUserId->valid) {
-        deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size,
-                       EOS_EResult::EOS_InvalidParameters, std::string(), std::string());
+    if (!id_registry::instance().owns_epic_account_id(local) ||
+        !id_registry::instance().owns_epic_account_id(target) || !local->valid || !target->valid) {
+        deliver_simple(client_data, delegate, info_size, EOS_EResult::EOS_InvalidParameters,
+                       std::string(), std::string());
         return;
     }
-    if (!is_local_user(options->LocalUserId)) {
-        deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size,
-                       EOS_EResult::EOS_InvalidUser, options->LocalUserId->id_str,
-                       options->TargetUserId->id_str);
+    if (!is_local_user(local)) {
+        deliver_simple(client_data, delegate, info_size, EOS_EResult::EOS_InvalidUser,
+                       local->id_str, target->id_str);
         return;
     }
-    const EOS_EResult code = is_friend(options->TargetUserId->id_str)
-                                 ? EOS_EResult::EOS_Success
-                                 : EOS_EResult::EOS_NotFound;
-    deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size, code,
-                   options->LocalUserId->id_str, options->TargetUserId->id_str);
+    const EOS_EResult code = is_friend(target->id_str) ? EOS_EResult::EOS_Success
+                                                       : EOS_EResult::EOS_NotFound;
+    deliver_simple(client_data, delegate, info_size, code, local->id_str, target->id_str);
+}
+
+void sdk_friends::send_invite(const EOS_Friends_SendInviteOptions* options, void* client_data,
+                              EOS_Friends_OnSendInviteCallback delegate) {
+    const bool usable = options != 0 &&
+                        version_ok(options->ApiVersion, EOS_FRIENDS_SENDINVITE_API_LATEST);
+    answer_invite(client_data, reinterpret_cast<completion_delegate>(delegate),
+                  sizeof(EOS_Friends_SendInviteCallbackInfo), usable ? options->LocalUserId : 0,
+                  usable ? options->TargetUserId : 0);
 }
 
 void sdk_friends::accept_invite(const EOS_Friends_AcceptInviteOptions* options, void* client_data,
                                 EOS_Friends_OnAcceptInviteCallback delegate) {
-    if (delegate == 0) {
-        return;
-    }
-    const std::size_t info_size = sizeof(EOS_Friends_AcceptInviteCallbackInfo);
-    if (options == 0 || !version_ok(options->ApiVersion, EOS_FRIENDS_ACCEPTINVITE_API_LATEST) ||
-        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
-        !id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
-        !options->LocalUserId->valid ||
-        !options->TargetUserId->valid) {
-        deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size,
-                       EOS_EResult::EOS_InvalidParameters, std::string(), std::string());
-        return;
-    }
-    if (!is_local_user(options->LocalUserId)) {
-        deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size,
-                       EOS_EResult::EOS_InvalidUser, options->LocalUserId->id_str,
-                       options->TargetUserId->id_str);
-        return;
-    }
-    const EOS_EResult code = is_friend(options->TargetUserId->id_str)
-                                 ? EOS_EResult::EOS_Success
-                                 : EOS_EResult::EOS_NotFound;
-    deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size, code,
-                   options->LocalUserId->id_str, options->TargetUserId->id_str);
+    const bool usable = options != 0 &&
+                        version_ok(options->ApiVersion, EOS_FRIENDS_ACCEPTINVITE_API_LATEST);
+    answer_invite(client_data, reinterpret_cast<completion_delegate>(delegate),
+                  sizeof(EOS_Friends_AcceptInviteCallbackInfo), usable ? options->LocalUserId : 0,
+                  usable ? options->TargetUserId : 0);
 }
 
 void sdk_friends::reject_invite(const EOS_Friends_RejectInviteOptions* options, void* client_data,
                                 EOS_Friends_OnRejectInviteCallback delegate) {
-    if (delegate == 0) {
-        return;
-    }
-    const std::size_t info_size = sizeof(EOS_Friends_RejectInviteCallbackInfo);
-    if (options == 0 || !version_ok(options->ApiVersion, EOS_FRIENDS_REJECTINVITE_API_LATEST) ||
-        !id_registry::instance().owns_epic_account_id(options->LocalUserId) ||
-        !id_registry::instance().owns_epic_account_id(options->TargetUserId) ||
-        !options->LocalUserId->valid ||
-        !options->TargetUserId->valid) {
-        deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size,
-                       EOS_EResult::EOS_InvalidParameters, std::string(), std::string());
-        return;
-    }
-    if (!is_local_user(options->LocalUserId)) {
-        deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size,
-                       EOS_EResult::EOS_InvalidUser, options->LocalUserId->id_str,
-                       options->TargetUserId->id_str);
-        return;
-    }
-    const EOS_EResult code = is_friend(options->TargetUserId->id_str)
-                                 ? EOS_EResult::EOS_Success
-                                 : EOS_EResult::EOS_NotFound;
-    deliver_simple(client_data, reinterpret_cast<completion_delegate>(delegate), info_size, code,
-                   options->LocalUserId->id_str, options->TargetUserId->id_str);
+    const bool usable = options != 0 &&
+                        version_ok(options->ApiVersion, EOS_FRIENDS_REJECTINVITE_API_LATEST);
+    answer_invite(client_data, reinterpret_cast<completion_delegate>(delegate),
+                  sizeof(EOS_Friends_RejectInviteCallbackInfo), usable ? options->LocalUserId : 0,
+                  usable ? options->TargetUserId : 0);
 }
 
 i32 sdk_friends::get_friends_count(const EOS_Friends_GetFriendsCountOptions* options) const {
