@@ -768,11 +768,7 @@ bool sdk_sessions::on_session_infos(const net_envelope& message) {
     // Only the host it belongs to may rewrite a session, and never one we host ourselves.
     if (entry != 0 && entry->local_state != session::hosting &&
         entry->infos.owner_id == message.source_id) {
-        const session::local_state_kind keep = entry->local_state;
-        const std::string keep_user = entry->local_user;
         entry->infos = infos;
-        entry->local_state = keep;
-        entry->local_user = keep_user;
     }
     return true;
 }

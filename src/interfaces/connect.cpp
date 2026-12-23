@@ -829,7 +829,7 @@ bool sdk_connect::on_network_message(const net_envelope& message) {
     // on the mesh sees it. A message naming someone else is not theirs to send.
     const bool speaks_for_itself =
         infos.product_user_id.empty() || infos.product_user_id == message.source_id;
-    if (speaks_for_itself && message.source_id != settings_.product_user_id()) {
+    if (speaks_for_itself) {
         peers_[message.source_id] = infos.display_name;
     }
     // A peer asking who we are gets an answer; a peer answering us does not need another.
