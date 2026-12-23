@@ -70,6 +70,10 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op)
             return list_has(theirs, mine);
         case EOS_EComparisonOp::EOS_CO_NOTANYOF:
             return !list_has(theirs, mine);
+        case EOS_EComparisonOp::EOS_CO_ONEOF:
+            return list_has(mine, theirs);
+        case EOS_EComparisonOp::EOS_CO_NOTONEOF:
+            return !list_has(mine, theirs);
         default:
             return false;
     }

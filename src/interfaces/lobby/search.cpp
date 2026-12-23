@@ -25,6 +25,14 @@ const char* const key_min_slots = EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE;
 // A search with such a number is refused before it gets here.
 const bool unknown_op_matches = false;
 
+// Epic's header has the two collection operators for a session search only.
+bool is_lobby_operator(i32 op) {
+    return op >= static_cast<i32>(EOS_EComparisonOp::EOS_CO_EQUAL) &&
+           op < static_cast<i32>(EOS_EComparisonOp::EOS_CO_SIZE) &&
+           op != static_cast<i32>(EOS_EComparisonOp::EOS_CO_ONEOF) &&
+           op != static_cast<i32>(EOS_EComparisonOp::EOS_CO_NOTONEOF);
+}
+
 bool has_one_search_mode(const lobby_search& query) {
     const int modes = !query.lobby_id.empty() + !query.target_user_id.empty() +
                       !query.parameters.empty();
@@ -48,8 +56,7 @@ bool valid_wire_search(const lobby_search& query) {
     std::set<std::string> keys;
     for (std::size_t i = 0; i < query.parameters.size(); ++i) {
         if (!valid_wire_attribute(query.parameters[i].attribute) ||
-            query.parameters[i].comparison_op < static_cast<i32>(EOS_EComparisonOp::EOS_CO_EQUAL) ||
-            query.parameters[i].comparison_op >= static_cast<i32>(EOS_EComparisonOp::EOS_CO_SIZE) ||
+            !is_lobby_operator(query.parameters[i].comparison_op) ||
             !keys.insert(query.parameters[i].attribute.key).second) {
             return false;
         }
@@ -206,8 +213,7 @@ EOS_EResult sdk_lobby::search_set_parameter(void* handle,
         return EOS_EResult::EOS_InvalidParameters;
     }
     parameter.comparison_op = static_cast<i32>(options->ComparisonOp);
-    if (parameter.comparison_op < static_cast<i32>(EOS_EComparisonOp::EOS_CO_EQUAL) ||
-        parameter.comparison_op >= static_cast<i32>(EOS_EComparisonOp::EOS_CO_SIZE)) {
+    if (!is_lobby_operator(parameter.comparison_op)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     for (std::size_t i = 0; i < object->query.parameters.size(); i++) {

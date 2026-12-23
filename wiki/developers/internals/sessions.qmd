@@ -49,4 +49,5 @@ Envelope `kSession` + `kSessionsSearch`. Sub `Session_Message_pb{ sessions_reque
 - Search operators above `EOS_CO_LESSTHANOREQUAL` follow the one line each has in `eos_common.h`, for Sessions and Lobby alike; none was seen against Epic's servers. The key has to be there with a value of the same type, and a type an operator has no meaning for does not match.
     - `EOS_CO_DISTANCE` filters nothing. Results come nearest first, and at the limit the nearest are kept. With two of them the first decides and the second breaks a tie. Numbers only.
     - `EOS_CO_ANYOF` and `EOS_CO_NOTANYOF` take the list as one string with semicolons, `"red;blue"`. Strings only.
+    - `EOS_CO_ONEOF` and `EOS_CO_NOTONEOF` ask whether the value is an item of such a list in the attribute. Sessions only: `EOS_LobbySearch_SetParameter` answers `EOS_InvalidParameters`, as the header keeps them to a session search.
 - Follow-ups: `SendSessionNativeInviteRequested` (overlay/native invite integration).

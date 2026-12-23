@@ -5571,6 +5571,36 @@ TEST_CASE("a lobby search for none of a list") {
                                EOS_EComparisonOp::EOS_CO_NOTANYOF) == 0);
 }
 
+TEST_CASE("a lobby search takes no collection operator from the game or a peer") {
+    lobby_fixture host;
+    lobby_fixture client;
+    lobby_fault_transport faults;
+    const std::string host_id = host.settings.product_user_id();
+    const std::string client_id = client.settings.product_user_id();
+    join_over_fault_transport(host, client, faults, "collection", true);
+    lobby_search query;
+    query.max_results = 10;
+    query.parameters.resize(1);
+    query.parameters[0].attribute.key = "mode";
+    query.parameters[0].attribute.value_type = attribute_string;
+    query.parameters[0].attribute.as_string = "coop";
+    const auto answers = [&](EOS_EComparisonOp op) {
+        query.search_id = std::to_string(static_cast<int>(op));
+        query.parameters[0].comparison_op = static_cast<i32>(op);
+        inject_message(host, message_type::lobby_search, client_id, query);
+        const lobby_fault_transport::ticket answer =
+            faults.next(message_type::lobby_search_response, host_id, client_id);
+        return answer != 0 && faults.drop(answer);
+    };
+    CHECK(answers(EOS_EComparisonOp::EOS_CO_NOTANYOF));
+    for (EOS_EComparisonOp op :
+         {EOS_EComparisonOp::EOS_CO_ONEOF, EOS_EComparisonOp::EOS_CO_NOTONEOF}) {
+        CHECK(set_operator(client, string_attr("mode", "coop"), op) ==
+              EOS_EResult::EOS_InvalidParameters);
+        CHECK_FALSE(answers(op));
+    }
+}
+
 TEST_CASE("multiple search filters reject partial matches and cap deduplicated results") {
     lobby_fixture fx;
     const std::string peer_id(32, '9');
