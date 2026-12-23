@@ -17,18 +17,6 @@ bool is_wire_transport_control(u16 type_tag) {
            type_tag == static_cast<u16>(message_type::peer_disconnected);
 }
 
-void write_be32(u8 out[4], u32 value) {
-    out[0] = static_cast<u8>((value >> 24) & 0xff);
-    out[1] = static_cast<u8>((value >> 16) & 0xff);
-    out[2] = static_cast<u8>((value >> 8) & 0xff);
-    out[3] = static_cast<u8>(value & 0xff);
-}
-
-u32 read_be32(const u8* data) {
-    return (static_cast<u32>(data[0]) << 24) | (static_cast<u32>(data[1]) << 16) |
-           (static_cast<u32>(data[2]) << 8) | static_cast<u32>(data[3]);
-}
-
 std::size_t message_router::stream_frame_capacity_per_tick() {
     return max_stream_frames_per_tick;
 }
@@ -290,27 +278,6 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
     messages.clear();
 
     drain_self_pipe(messages, drain_epoch);
-}
-
-message_router::frame_state message_router::take_frame(std::vector<u8>& buffer,
-                                                       std::vector<u8>& body) const {
-    // Refuse a connection that declares an absurd frame length rather than buffering it.
-    if (buffer.size() >= frame_prefix_len) {
-        const u32 declared = (static_cast<u32>(buffer[0]) << 24) |
-                             (static_cast<u32>(buffer[1]) << 16) |
-                             (static_cast<u32>(buffer[2]) << 8) |
-                             static_cast<u32>(buffer[3]);
-        if (declared > max_message_size) {
-            buffer.clear();
-            return frame_refused;
-        }
-    }
-    std::size_t consumed = 0;
-    if (!try_deframe(buffer.data(), buffer.size(), body, consumed)) {
-        return frame_none;
-    }
-    buffer.erase(buffer.begin(), buffer.begin() + consumed);
-    return frame_ready;
 }
 
 bool message_router::has_buffered_frame_work(const std::vector<u8>& buffer) const {

@@ -93,6 +93,11 @@ bool deserialize(byte_reader& reader, lobby_mutation_response& msg);
 void serialize(byte_writer& writer, const lobby_destroy& msg);
 bool deserialize(byte_reader& reader, lobby_destroy& msg);
 
+const std::size_t frame_prefix_len = 4;
+
+void write_be32(u8 out[4], u32 value);
+u32 read_be32(const u8* data);
+
 // One message on a TCP stream is [u32 big-endian length][body]; UDP datagrams are unframed.
 std::vector<u8> frame_message(const std::vector<u8>& body);
 
@@ -100,6 +105,14 @@ std::vector<u8> frame_message(const std::vector<u8>& body);
 // `consumed` when a whole frame is present. Returns false with `consumed == 0` when more bytes
 // are needed or the declared body exceeds max_message_size. Never reads out of bounds.
 bool try_deframe(const u8* data, std::size_t len, std::vector<u8>& body, std::size_t& consumed);
+
+enum frame_state {
+    frame_none,    // not a whole frame yet
+    frame_ready,   // one frame taken
+    frame_refused  // the peer declared a frame we will not buffer
+};
+
+frame_state take_frame(std::vector<u8>& buffer, std::vector<u8>& body);
 
 } // namespace eosr
 

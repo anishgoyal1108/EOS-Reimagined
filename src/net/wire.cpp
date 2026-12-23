@@ -31,7 +31,17 @@ bool read_list_count(byte_reader& reader, u64& count, u64 cap) {
 
 } // namespace
 
-static const std::size_t frame_prefix_len = 4;
+void write_be32(u8 out[4], u32 value) {
+    out[0] = static_cast<u8>((value >> 24) & 0xff);
+    out[1] = static_cast<u8>((value >> 16) & 0xff);
+    out[2] = static_cast<u8>((value >> 8) & 0xff);
+    out[3] = static_cast<u8>(value & 0xff);
+}
+
+u32 read_be32(const u8* data) {
+    return (static_cast<u32>(data[0]) << 24) | (static_cast<u32>(data[1]) << 16) |
+           (static_cast<u32>(data[2]) << 8) | static_cast<u32>(data[3]);
+}
 
 void serialize(byte_writer& writer, const net_envelope& msg) {
     writer.put_u8(wire_protocol_version);
@@ -779,10 +789,7 @@ bool try_deframe(const u8* data, std::size_t len, std::vector<u8>& body, std::si
     if (len < frame_prefix_len) {
         return false;
     }
-    const u32 body_len = (static_cast<u32>(data[0]) << 24) |
-                         (static_cast<u32>(data[1]) << 16) |
-                         (static_cast<u32>(data[2]) << 8) |
-                         static_cast<u32>(data[3]);
+    const u32 body_len = read_be32(data);
     if (body_len > max_message_size) {
         return false;
     }
@@ -792,6 +799,23 @@ bool try_deframe(const u8* data, std::size_t len, std::vector<u8>& body, std::si
     body.assign(data + frame_prefix_len, data + frame_prefix_len + body_len);
     consumed = frame_prefix_len + body_len;
     return true;
+}
+
+frame_state take_frame(std::vector<u8>& buffer, std::vector<u8>& body) {
+    // Refuse a connection that declares an absurd frame length rather than buffering it.
+    if (buffer.size() >= frame_prefix_len) {
+        const u32 declared = read_be32(buffer.data());
+        if (declared > max_message_size) {
+            buffer.clear();
+            return frame_refused;
+        }
+    }
+    std::size_t consumed = 0;
+    if (!try_deframe(buffer.data(), buffer.size(), body, consumed)) {
+        return frame_none;
+    }
+    buffer.erase(buffer.begin(), buffer.begin() + consumed);
+    return frame_ready;
 }
 
 } // namespace eosr

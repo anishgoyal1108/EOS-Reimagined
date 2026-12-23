@@ -111,6 +111,9 @@ private:
     int message_index_;
 };
 
+// One stream frame: the length, then the sealed body, which is bound to that length.
+bool seal_frame(peer_channel& channel, const std::vector<u8>& plain, std::vector<u8>& framed);
+
 } // namespace eosr
 
 #endif

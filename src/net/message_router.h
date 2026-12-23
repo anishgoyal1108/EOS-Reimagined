@@ -263,13 +263,6 @@ private:
         stream_closed  // the peer hung up or the connection failed
     };
 
-    // What pulling one frame off a stream found.
-    enum frame_state {
-        frame_none,    // not a whole frame yet
-        frame_ready,   // one frame taken
-        frame_refused  // the peer declared a frame we will not buffer
-    };
-
     enum queue_result {
         queue_ok,
         queue_rejected,
@@ -350,14 +343,11 @@ private:
     void expire_handshaking();
 
     // Pull one whole [u32 BE length][body] frame off the front of `buffer`.
-    frame_state take_frame(std::vector<u8>& buffer, std::vector<u8>& body) const;
     bool has_buffered_frame_work(const std::vector<u8>& buffer) const;
     // Read whatever the socket has into `buffer`. What the bytes mean is the caller's business: a
     // handshaking connection reads them as handshake messages, an established one as sealed frames.
     stream_health read_stream(platform::socket& sock, std::vector<u8>& buffer);
 
-    bool seal_frame(peer_channel& channel, const std::vector<u8>& plain,
-                    std::vector<u8>& framed) const;
     void dispatch(const net_envelope& msg);
     void dispatch_peer_event(message_type type, const std::string& peer_id);
     std::size_t active_listener_calls_here(

@@ -6,7 +6,9 @@
 
 #include "common/types.h"
 #include "core/identity.h"
+#include "net/messages.h"
 #include "net/peer_channel.h"
+#include "net/wire.h"
 
 #include "fixed_profile.h"
 
@@ -202,6 +204,23 @@ TEST_CASE("a sealed frame opens, and only for the peer it was sealed for") {
     std::vector<u8> opened;
     REQUIRE(accepter.unseal(sealed.data(), sealed.size(), ad, sizeof(ad), opened));
     CHECK(opened == plain);
+}
+
+TEST_CASE("a frame longer than the peer accepts is not sealed") {
+    identity alice;
+    identity bob;
+    test::seed_profile(alice, 0xa1);
+    test::seed_profile(bob, 0xb2);
+    const std::vector<u8> prologue = mesh_prologue(game, "", "");
+    peer_channel dialer(true, alice.secret_key(), alice.public_key(), prologue);
+    peer_channel accepter(false, bob.secret_key(), bob.public_key(), prologue);
+    REQUIRE(shake_hands(dialer, accepter));
+
+    std::vector<u8> framed;
+    CHECK_FALSE(seal_frame(dialer, std::vector<u8>(max_message_size - aead_tag_len + 1), framed));
+    CHECK(framed.empty());
+    REQUIRE(seal_frame(dialer, std::vector<u8>(max_message_size - aead_tag_len), framed));
+    CHECK(framed.size() == frame_prefix_len + max_message_size);
 }
 
 TEST_CASE("a tampered frame does not open") {

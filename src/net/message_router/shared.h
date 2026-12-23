@@ -10,7 +10,6 @@
 namespace eosr {
 
 const std::size_t stream_chunk = 4096;
-const std::size_t frame_prefix_len = 4;
 
 // What a datagram is. Discovery is in the clear and believed about nothing; P2P data is sealed and
 // is the only thing on this socket that carries any weight. The byte is what tells them apart, so
@@ -41,8 +40,6 @@ const std::size_t max_discovery_targets = 64;
 
 bool peer_id_is_valid(const std::string& id);
 bool is_wire_transport_control(u16 type_tag);
-void write_be32(u8 out[4], u32 value);
-u32 read_be32(const u8* data);
 
 } // namespace eosr
 

@@ -4,6 +4,7 @@
 
 #include "common/crypto.h"
 #include "net/messages.h"
+#include "net/wire.h"
 
 namespace eosr {
 
@@ -23,8 +24,7 @@ u32 tag_of_key(const u8 key[32]) {
     canonical_encoder encoder;
     encoder.field(udp_tag_domain).field(key, key_len);
     const std::vector<u8> digest = sha256(encoder.data().data(), encoder.data().size());
-    return (static_cast<u32>(digest[0]) << 24) | (static_cast<u32>(digest[1]) << 16) |
-           (static_cast<u32>(digest[2]) << 8) | static_cast<u32>(digest[3]);
+    return read_be32(digest.data());
 }
 
 // What a datagram is bound to besides its contents: who sent it, who it is for, and where it sits in
@@ -232,6 +232,25 @@ bool peer_channel::open_datagram(const std::string& sender_id, const std::string
         plain.clear();
         return false;
     }
+    return true;
+}
+
+bool seal_frame(peer_channel& channel, const std::vector<u8>& plain, std::vector<u8>& framed) {
+    const std::size_t sealed_len = plain.size() + aead_tag_len;
+    if (sealed_len > max_message_size) {
+        return false;
+    }
+    u8 prefix[frame_prefix_len];
+    write_be32(prefix, static_cast<u32>(sealed_len));
+    // The length is associated data, so a frame cannot be re-cut without failing its tag.
+    std::vector<u8> sealed;
+    if (!channel.seal(plain, prefix, sizeof(prefix), sealed)) {
+        return false;
+    }
+    framed.clear();
+    framed.reserve(sizeof(prefix) + sealed.size());
+    framed.insert(framed.end(), prefix, prefix + sizeof(prefix));
+    framed.insert(framed.end(), sealed.begin(), sealed.end());
     return true;
 }
 

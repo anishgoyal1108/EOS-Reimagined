@@ -70,27 +70,6 @@ message_router::queue_result message_router::queue_and_flush(
     return flush_outbox(entry.connection, entry.outbox) ? queue_ok : queue_socket_failed;
 }
 
-bool message_router::seal_frame(peer_channel& channel, const std::vector<u8>& plain,
-                                std::vector<u8>& framed) const {
-    const std::size_t sealed_len = plain.size() + aead_tag_len;
-    if (sealed_len > max_message_size) {
-        return false;
-    }
-    u8 prefix[frame_prefix_len];
-    write_be32(prefix, static_cast<u32>(sealed_len));
-    // The length rides along as associated data, so a frame cannot be re-cut to a different length
-    // without failing its tag.
-    std::vector<u8> sealed;
-    if (!channel.seal(plain, prefix, sizeof(prefix), sealed)) {
-        return false;
-    }
-    framed.clear();
-    framed.reserve(sizeof(prefix) + sealed.size());
-    framed.insert(framed.end(), prefix, prefix + sizeof(prefix));
-    framed.insert(framed.end(), sealed.begin(), sealed.end());
-    return true;
-}
-
 bool message_router::send(const net_envelope& msg) {
     if (!running_ && !test_outbound_transport_) {
         return false;

@@ -227,7 +227,6 @@ private:
     };
 
     enum stream_health { stream_alive, stream_closed };
-    enum frame_state { frame_none, frame_ready, frame_refused };
 
     bool load_or_mint_identity();
     bool open_discovery();
@@ -272,9 +271,6 @@ private:
     void emit_log(session_event_type type, const session_member& member, u32 content_id, u64 size,
                   const std::string& label, const std::string& path);
 
-    bool seal_frame(peer_channel& channel, const std::vector<u8>& plain,
-                    std::vector<u8>& framed) const;
-    frame_state take_frame(std::vector<u8>& buffer, std::vector<u8>& body) const;
     stream_health read_stream(platform::socket& sock, std::vector<u8>& buffer);
     bool flush_outbox(platform::socket& connection, std::vector<u8>& outbox);
     bool queue_and_flush(peer& entry, const std::vector<u8>& framed);
