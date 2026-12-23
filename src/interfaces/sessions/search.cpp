@@ -348,9 +348,12 @@ bool sdk_sessions::on_session_search(const net_envelope& message) {
         std::vector<session_infos> found;
         std::map<std::string, session>::const_iterator it = sessions_.begin();
         for (; it != sessions_.end(); ++it) {
-            if (it->second.local_state == session::hosting &&
-                session_matches(it->second.infos, query)) {
-                found.push_back(it->second.infos);
+            if (it->second.local_state != session::hosting) {
+                continue;
+            }
+            const session_infos row = advertised(it->second.infos);
+            if (session_matches(row, query)) {
+                found.push_back(row);
             }
         }
         if (prefers_distance(query.parameters)) {

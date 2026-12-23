@@ -46,6 +46,7 @@ Envelope `kSession` + `kSessionsSearch`. Sub `Session_Message_pb{ sessions_reque
 ## Reimpl notes / follow-ups
 - Reimpl: session store keyed by name; advertise `Session_Infos` to members; answer searches by attribute-matching local sessions; join = request/response with a pending FrameResult (5 s timeout).
 - `AddAttribute` and `SetParameter` answer `EOS_InvalidParameters` for a string value over 8,192 bytes, as in Lobby. A host whose matching sessions exceed 2 MiB leaves out of its answer those that do not fit.
+- An attribute with `EOS_SAAT_DontAdvertise` stays on the host's machine: other players neither see it nor find the session by it. The host's search of its own sessions still does.
 - Search operators above `EOS_CO_LESSTHANOREQUAL` follow the one line each has in `eos_common.h`, for Sessions and Lobby alike; none was seen against Epic's servers. The key has to be there with a value of the same type, and a type an operator has no meaning for does not match.
     - `EOS_CO_DISTANCE` filters nothing. Results come nearest first, and at the limit the nearest are kept. With two of them the first decides and the second breaks a tie. Numbers only.
     - `EOS_CO_ANYOF` and `EOS_CO_NOTANYOF` take the list as one string with semicolons, `"red;blue"`. Strings only.

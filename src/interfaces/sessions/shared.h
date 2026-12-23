@@ -35,6 +35,7 @@ bool values_fit(const session_infos& infos);
 bool read_attribute(const EOS_Sessions_AttributeData* data, session_attribute& out);
 bool contains(const std::vector<std::string>& list, const std::string& value);
 u32 open_slots_of(const session_infos& infos);
+session_infos advertised(const session_infos& infos);
 
 } // namespace eosr
 

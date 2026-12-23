@@ -81,6 +81,19 @@ u32 open_slots_of(const session_infos& infos) {
     return (taken >= infos.max_players) ? 0 : infos.max_players - static_cast<u32>(taken);
 }
 
+// By the header, what the game does not advertise "remains local to the client".
+session_infos advertised(const session_infos& infos) {
+    session_infos result = infos;
+    result.attributes.clear();
+    for (const session_attribute& attribute : infos.attributes) {
+        if (attribute.advertisement ==
+            static_cast<i32>(EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise)) {
+            result.attributes.push_back(attribute);
+        }
+    }
+    return result;
+}
+
 sdk_sessions::sdk_sessions(sdk_settings& settings, callback_manager& callbacks,
                            message_router& network, sdk_connect& connect,
                            ui_event_store& ui_events)
@@ -187,7 +200,7 @@ void sdk_sessions::send_to_members(const session& entry, message_type type,
 
 void sdk_sessions::broadcast_session(const session& entry) {
     byte_writer writer;
-    serialize(writer, entry.infos);
+    serialize(writer, advertised(entry.infos));
     send_to_members(entry, message_type::session_infos, writer, std::string());
 }
 

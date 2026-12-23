@@ -1,6 +1,7 @@
 #include "doctest.h"
 
 #include <chrono>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -1229,6 +1230,7 @@ TEST_CASE("a host whose sessions do not fit one answer still lists those that do
             EOS_SessionModification_AddAttributeOptions add = {};
             add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
             add.SessionAttribute = &data;
+            add.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
             REQUIRE(a.sessions.modification_add_attribute(modification, &add) ==
                     EOS_EResult::EOS_Success);
         }
@@ -2467,6 +2469,167 @@ TEST_CASE("a handle from before the start does not open a closed match") {
     allow_join_in_progress();
     CHECK(join("open") == EOS_EResult::EOS_Success);
 
+    guest.sessions.details_release(details);
+    guest.sessions.search_release(search);
+    guest.stop();
+    host.stop();
+    platform::net_shutdown();
+}
+
+TEST_CASE("an attribute that is not advertised stays with the host of the session") {
+    struct answer_listener : i_run_network {
+        std::size_t rows = 0;
+        std::size_t attributes = 0;
+
+        bool on_network_message(const net_envelope& msg) {
+            byte_reader reader(msg.payload.data(), msg.payload.size());
+            session_search_response answer;
+            REQUIRE(deserialize(reader, answer));
+            for (const session_infos& row : answer.sessions) {
+                rows++;
+                attributes += row.attributes.size();
+            }
+            return true;
+        }
+    };
+    REQUIRE(platform::net_init());
+    answer_listener sent;
+    mesh_node host;
+    mesh_node guest;
+    host.start("mesh-hidden", 45820);
+    guest.start("mesh-hidden", 45820);
+    pump(host.net, guest.net, [&]() {
+        return host.connect.known_peer_count() == 1 && guest.connect.known_peer_count() == 1;
+    });
+    REQUIRE(host.connect.known_peer_count() == 1);
+    REQUIRE(guest.connect.known_peer_count() == 1);
+    host_session_score(host, "match", 7);
+    guest.net.register_listener(message_type::session_search_response, &sent);
+
+    const auto open = [](mesh_node& node) {
+        EOS_Sessions_UpdateSessionModificationOptions options = {};
+        options.ApiVersion = EOS_SESSIONS_UPDATESESSIONMODIFICATION_API_LATEST;
+        options.SessionName = "match";
+        EOS_HSessionModification modification = 0;
+        REQUIRE(node.sessions.update_session_modification(&options, &modification) ==
+                EOS_EResult::EOS_Success);
+        return modification;
+    };
+    EOS_HSessionModification modification = open(host);
+    EOS_Sessions_AttributeData data = {};
+    data.ApiVersion = EOS_SESSIONS_ATTRIBUTEDATA_API_LATEST;
+    data.Key = "hidden";
+    data.ValueType = EOS_EAttributeType::EOS_AT_INT64;
+    data.Value.AsInt64 = 7;
+    EOS_SessionModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.SessionAttribute = &data;
+    add.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_DontAdvertise;
+    REQUIRE(host.sessions.modification_add_attribute(modification, &add) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = modification;
+    host.sessions.update_session(&update, 0, on_host_update);
+    host.cb.tick();
+    host.sessions.modification_release(modification);
+
+    const auto tick = [&](const std::function<bool()>& done) {
+        pump(host.net, guest.net, [&]() {
+            host.cb.tick();
+            guest.cb.tick();
+            return done();
+        });
+    };
+    const auto search_by = [&](const char* key) {
+        EOS_Sessions_CreateSessionSearchOptions options = {};
+        options.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+        options.MaxSearchResults = 10;
+        EOS_HSessionSearch search = 0;
+        REQUIRE(guest.sessions.create_session_search(&options, &search) ==
+                EOS_EResult::EOS_Success);
+        data.Key = key;
+        EOS_SessionSearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &data;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_EQUAL;
+        REQUIRE(guest.sessions.search_set_parameter(search, &parameter) ==
+                EOS_EResult::EOS_Success);
+        EOS_SessionSearch_FindOptions find = {};
+        find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+        find.LocalUserId = guest.id();
+        g_found = false;
+        guest.sessions.search_find(search, &find, 0, on_found);
+        tick([]() { return g_found; });
+        REQUIRE(g_found);
+        return search;
+    };
+    EOS_HSessionSearch search = search_by("hidden");
+    CHECK(guest.sessions.search_result_count(search) == 0);
+    CHECK(sent.rows == 0);
+    guest.sessions.search_release(search);
+
+    search = search_by("score");
+    REQUIRE(guest.sessions.search_result_count(search) == 1);
+    CHECK(sent.rows == 1);
+    CHECK(sent.attributes == 1);
+    EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+    pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(guest.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+    CHECK(guest.sessions.details_attribute_count(details) == 1);
+    EOS_SessionDetails_CopySessionAttributeByKeyOptions by_key = {};
+    by_key.ApiVersion = EOS_SESSIONDETAILS_COPYSESSIONATTRIBUTEBYKEY_API_LATEST;
+    by_key.AttrKey = "hidden";
+    EOS_SessionDetails_Attribute* attribute = 0;
+    CHECK(guest.sessions.details_copy_attribute_by_key(details, &by_key, &attribute) ==
+          EOS_EResult::EOS_NotFound);
+    release_session_details_attribute(attribute);
+
+    // A member learns no more than a searcher.
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionName = "match";
+    join.SessionHandle = details;
+    join.LocalUserId = guest.id();
+    g_joined = false;
+    guest.sessions.join_session(&join, 0, on_joined);
+    tick([]() { return g_joined; });
+    REQUIRE(g_joined);
+    REQUIRE(g_join_result == EOS_EResult::EOS_Success);
+    EOS_Sessions_StartSessionOptions start = {};
+    start.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    start.SessionName = "match";
+    host.sessions.start_session(&start, 0, [](const EOS_Sessions_StartSessionCallbackInfo*) {});
+    EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
+    copy.SessionName = "match";
+    EOS_HActiveSession active = 0;
+    REQUIRE(guest.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_Success);
+    bool started = false;
+    tick([&]() {
+        EOS_ActiveSession_Info* info = 0;
+        if (guest.sessions.active_copy_info(active, &info) == EOS_EResult::EOS_Success) {
+            started = info->State == EOS_EOnlineSessionState::EOS_OSS_InProgress;
+            release_active_session_info(info);
+        }
+        return started;
+    });
+    REQUIRE(started);
+    const auto holds = [&](mesh_node& node, const char* key) {
+        const EOS_HSessionModification change = open(node);
+        EOS_SessionModification_RemoveAttributeOptions remove = {};
+        remove.ApiVersion = EOS_SESSIONMODIFICATION_REMOVEATTRIBUTE_API_LATEST;
+        remove.Key = key;
+        const EOS_EResult result = node.sessions.modification_remove_attribute(change, &remove);
+        node.sessions.modification_release(change);
+        return result == EOS_EResult::EOS_Success;
+    };
+    CHECK(holds(guest, "score"));
+    CHECK_FALSE(holds(guest, "hidden"));
+    CHECK(holds(host, "hidden"));
+
+    guest.sessions.active_release(active);
     guest.sessions.details_release(details);
     guest.sessions.search_release(search);
     guest.stop();
