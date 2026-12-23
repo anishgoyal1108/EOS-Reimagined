@@ -183,7 +183,7 @@ void manager_window::session_tick() {
         else if (event.type == session_event_type::log_offer_received)
             set_status("LOG OFFERED · " + peer + " offered \"" + event.log_label + "\"");
         else if (event.type == session_event_type::log_send_complete)
-            set_status("LOG SENT · " + peer + " acknowledged the shared log");
+            set_status("LOG SENT · the whole log went out to " + peer);
         else if (event.type == session_event_type::log_declined)
             set_status("LOG DECLINED · " + peer + " declined the shared log");
         else if (event.type == session_event_type::log_save_failed)

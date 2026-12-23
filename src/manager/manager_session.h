@@ -81,7 +81,7 @@ enum class session_event_type : u8 {
     peer_state_changed,
     log_offer_received, // a peer offered us a log: content_id, log_size, log_label set
     log_received,       // a verified zip was saved: log_path set (also content_id/log_size/label)
-    log_send_complete,  // our push to this peer finished and was acknowledged by log_complete send
+    log_send_complete,  // the last piece went out to this peer, which confirms nothing
     log_declined,       // a peer declined our offer
     log_save_failed     // a verified zip could not be written: log_path set
 };
