@@ -1,6 +1,5 @@
 #include "manager/manager_session.h"
 
-#include <cstdio>
 #include <map>
 
 #include "common/byte_buffer.h"
@@ -287,9 +286,7 @@ void manager_session::on_log_complete(const std::string& id, peer& entry, byte_r
         safe_component((entry.member.hello_seen && !entry.member.display_name.empty())
                            ? entry.member.display_name
                            : id);
-    char idbuf[16];
-    std::snprintf(idbuf, sizeof(idbuf), "%lu", static_cast<unsigned long>(content_id));
-    const std::string path = dir + "/" + alias + "-" + idbuf + ".zip";
+    const std::string path = dir + "/" + alias + "-" + std::to_string(content_id) + ".zip";
     if (!platform::make_directories(dir)) {
         return;
     }

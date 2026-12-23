@@ -1,6 +1,5 @@
 #include "interfaces/sessions.h"
 
-#include <cstdio>
 #include <memory>
 #include <utility>
 
@@ -173,9 +172,7 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
     // Build the prospective search state away from the public handle. If callback admission is
     // rejected, the caller must retain the last completed result set and a non-pending search.
     session_search query = object->query;
-    char id[32];
-    std::snprintf(id, sizeof(id), "%llu", static_cast<unsigned long long>(next_search_id_));
-    query.search_id = id;
+    query.search_id = std::to_string(next_search_id_);
     query.max_results = object->max_results;
     std::vector<session_infos> results;
 

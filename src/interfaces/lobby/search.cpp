@@ -1,7 +1,6 @@
 #include "interfaces/lobby.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <memory>
 #include <utility>
 
@@ -301,9 +300,7 @@ void sdk_lobby::search_find(void* handle, const EOS_LobbySearch_FindOptions* opt
     // the new Find has actually secured a callback slot; callback backpressure must reject the
     // operation, not erase the caller's last successful results.
     lobby_search query = object->query;
-    char id[32];
-    std::snprintf(id, sizeof(id), "%llu", static_cast<unsigned long long>(next_search_id_));
-    query.search_id = id;
+    query.search_id = std::to_string(next_search_id_);
     std::vector<lobby_infos> results = hosted_search_results(query);
     // A target user may be an ordinary member; only the lobby authority advertises it. Query every
     // connected authority candidate and let each host apply the roster predicate.
