@@ -4,6 +4,10 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #include "common/ids.h"
 #include "common/types.h"
 #include "core/identity.h"
@@ -193,6 +197,43 @@ TEST_CASE("a corrupt profile is replaced, not adopted") {
     CHECK(profile.is_persistent());
     CHECK(id_string_is_valid(profile.product_user_id()));
 }
+
+TEST_CASE("a file too large to be a profile is left alone") {
+    const std::string directory = fresh_profile_dir("oversized");
+    const std::string path = directory + "/profile.key";
+    const std::string text(70000, '#');
+    REQUIRE(platform::write_private_file(path, text));
+    identity profile;
+    CHECK(profile.load_or_create(directory));
+    CHECK(profile.has_key());
+    CHECK_FALSE(profile.is_persistent());
+    std::string kept;
+    REQUIRE(platform::read_file_capped(path, 80000, kept) == platform::file_read::ok);
+    CHECK((kept == text));
+}
+
+#if !defined(_WIN32)
+TEST_CASE("a profile that cannot be read is left alone") {
+    const std::string directory = fresh_profile_dir("unreadable");
+    const std::string path = directory + "/profile.key";
+    std::string key;
+    {
+        identity first;
+        REQUIRE(first.load_or_create(directory));
+        key = first.export_key();
+    }
+    REQUIRE(chmod(path.c_str(), 0200) == 0);
+    {
+        identity locked;
+        CHECK(locked.load_or_create(directory));
+        CHECK(locked.has_key());
+    }
+    REQUIRE(chmod(path.c_str(), 0600) == 0);
+    identity again;
+    REQUIRE(again.load_or_create(directory));
+    CHECK(again.export_key() == key);
+}
+#endif
 
 TEST_CASE("a profile with nowhere to live is refused, leaving the caller its ephemeral key") {
     identity profile;

@@ -87,6 +87,8 @@ EOSR_DATA_DIR=~/eosr/p2 ./game &   # always Bob
   not outlive the run. The mesh still works; only persistence is lost.
 - **A corrupt or all-zero profile is replaced,** never adopted — a truncated key file can't
   silently become a shared or degenerate identity.
+- **A profile that is there but cannot be read is left alone.** The instance plays that run under
+  an ephemeral key and says so in the log; the next run that can read the file is you again.
 - **Your display name is just a name.** It travels as metadata and can be changed freely in
   [`eosr.json`](configuration.qmd); it has no part in your identity. (It used to seed identity in
   older emulator designs — which meant anyone typing your name *became* you. That is exactly what

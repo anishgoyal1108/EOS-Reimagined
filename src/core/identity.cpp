@@ -1,7 +1,7 @@
 #include "core/identity.h"
 
 #include <cstring>
-#include <fstream>
+#include <sstream>
 #include <vector>
 
 #include "common/crypto.h"
@@ -14,6 +14,8 @@ namespace {
 
 // The 32 hex characters of an EOS id are the first half of a SHA-256 digest.
 const std::size_t id_bytes = 16;
+
+const std::size_t max_profile_bytes = 64 * 1024;
 
 // They keep the three hashes of one key apart; a change to a derivation raises its suffix.
 const char* const profile_domain = "eosr-profile-v1";
@@ -74,11 +76,15 @@ std::string profile_path(const std::string& directory, int slot, const char* ext
     return directory + "/" + name + extension;
 }
 
-bool read_profile(const std::string& path, u8* secret) {
-    std::ifstream file(path.c_str(), std::ios::binary);
-    if (!file) {
+// `kept` says that a file is there which we could not read, so it may still hold a key.
+bool read_profile(const std::string& path, u8* secret, bool& kept) {
+    std::string text;
+    const platform::file_read read = platform::read_file_capped(path, max_profile_bytes, text);
+    kept = read == platform::file_read::unreadable || read == platform::file_read::too_large;
+    if (read != platform::file_read::ok) {
         return false;
     }
+    std::istringstream file(text);
     std::string line;
     while (std::getline(file, line)) {
         // Comments and CRLF are allowed, so a profile survives being edited or carried between systems.
@@ -169,7 +175,8 @@ bool identity::load_or_create(const std::string& directory) {
         const std::string key_path = profile_path(directory, slot, ".key");
 
         u8 secret[profile_key_len] = {0};
-        if (read_profile(key_path, secret) && adopt_key(secret)) {
+        bool kept = false;
+        if (read_profile(key_path, secret, kept) && adopt_key(secret)) {
             secure_wipe(secret, sizeof(secret));
             persistent_ = true;
             return true;
@@ -180,9 +187,12 @@ bool identity::load_or_create(const std::string& directory) {
             slot_.release();
             return false;
         }
-        persistent_ = write_profile(key_path, secret);
+        persistent_ = !kept && write_profile(key_path, secret);
         secure_wipe(secret, sizeof(secret));
-        if (!persistent_) {
+        if (kept) {
+            log_warn("identity: the profile could not be read and is left as it is; this identity "
+                     "lasts only for this run");
+        } else if (!persistent_) {
             log_warn("identity: the profile could not be written; this identity lasts only for "
                      "this run");
         }

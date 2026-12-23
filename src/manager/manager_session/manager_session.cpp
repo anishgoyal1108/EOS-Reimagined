@@ -1,7 +1,7 @@
 #include "manager/manager_session.h"
 
 #include <cstring>
-#include <fstream>
+#include <sstream>
 
 #include "common/crypto.h"
 #include "core/identity.h"
@@ -26,6 +26,7 @@ const char* const manager_product = "eosr-manager-session";
 const char* const prologue_domain = "eosr-manager-session-prologue-v1";
 
 const std::size_t udp_buffer_size = 4096;
+const std::size_t max_identity_bytes = 64 * 1024;
 
 std::string trim(const std::string& text) {
     std::size_t begin = 0;
@@ -76,9 +77,11 @@ std::string manager_session::id_of_key(const u8* public_key) const {
 bool manager_session::load_or_mint_identity() {
     identity id;
     // Read an existing key file, tolerating a "key <hex>" line or a bare hex line and comments.
-    std::ifstream file(config_.identity_key_path.c_str(), std::ios::binary);
+    std::string bytes;
+    const file_read read = read_file_capped(config_.identity_key_path, max_identity_bytes, bytes);
     bool loaded = false;
-    if (file) {
+    if (read == file_read::ok) {
+        std::istringstream file(bytes);
         std::string line;
         while (std::getline(file, line)) {
             const std::string clean = trim(line);
@@ -100,11 +103,13 @@ bool manager_session::load_or_mint_identity() {
         if (!id.generate_ephemeral()) {
             return false; // no secure randomness; we must not run with a guessable key
         }
+        // A file that is there and cannot be read may hold a key, so it stays as it is.
+        const bool kept = read == file_read::unreadable || read == file_read::too_large;
         // If it cannot be written, the identity lasts for this run only.
         const std::size_t slash = config_.identity_key_path.find_last_of("/\\");
         const std::string dir =
             (slash == std::string::npos) ? std::string() : config_.identity_key_path.substr(0, slash);
-        if (dir.empty() || platform::make_directories(dir)) {
+        if (!kept && (dir.empty() || platform::make_directories(dir))) {
             std::string text = "# EOS Reimagined per-manager session identity. Keep this secret.\n";
             text += "key ";
             text += id.export_key();

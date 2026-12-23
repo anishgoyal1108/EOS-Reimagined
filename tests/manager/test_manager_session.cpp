@@ -10,6 +10,10 @@
 #include <thread>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 #include "common/crypto.h"
 #include "manager/manager_session.h"
 #include "manager/zip_writer.h"
@@ -447,3 +451,34 @@ TEST_CASE("manager_session: a member with sharing disabled declines an offer") {
     alice.stop();
     bob.stop();
 }
+
+TEST_CASE("manager_session: a file too large to be an identity key is left alone") {
+    const std::string path = key_path("mgr-oversized");
+    const std::string text(70000, '#');
+    REQUIRE(eosr::platform::write_private_file(path, text));
+    manager_session session;
+    session.set_config(make_config("One", "shared-token", path, 55870, 55879));
+    CHECK(session.start());
+    CHECK_FALSE(session.local_member_id().empty());
+    std::string kept;
+    REQUIRE(eosr::platform::read_file_capped(path, 80000, kept) == eosr::platform::file_read::ok);
+    CHECK((kept == text));
+}
+
+#if !defined(_WIN32)
+TEST_CASE("manager_session: an identity key that cannot be read is left alone") {
+    const std::string path = key_path("mgr-unreadable");
+    manager_session session;
+    session.set_config(make_config("One", "shared-token", path, 55870, 55879));
+    REQUIRE(session.start());
+    const std::string id = session.local_member_id();
+    session.stop();
+
+    REQUIRE(chmod(path.c_str(), 0200) == 0);
+    CHECK(session.start());
+    session.stop();
+    REQUIRE(chmod(path.c_str(), 0600) == 0);
+    REQUIRE(session.start());
+    CHECK(session.local_member_id() == id);
+}
+#endif
