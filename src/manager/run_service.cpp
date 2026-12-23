@@ -28,24 +28,19 @@ bool safe_name(const std::string& name) {
            name.find('/') == std::string::npos && name.find('\\') == std::string::npos;
 }
 
+std::string trimmed_path(const std::string& path) {
+    std::string out = path;
+    while (out.size() > 1 && (out[out.size() - 1] == '/' || out[out.size() - 1] == '\\'))
+        out.erase(out.size() - 1);
+    return out;
+}
+
 std::string trimmed_parent_path(const std::string& path) {
-    if (path.empty()) return std::string();
-    std::string value = path;
-    while (value.size() > 1 && (value[value.size() - 1] == '/' || value[value.size() - 1] == '\\'))
-        value.erase(value.size() - 1);
-    const std::string::size_type at = value.find_last_of("/\\");
-    if (at == std::string::npos) return std::string();
-    if (at == 0) return value.substr(0, 1);
-    return value.substr(0, at);
+    return parent_path(trimmed_path(path));
 }
 
 std::string trimmed_base_name(const std::string& path) {
-    if (path.empty()) return path;
-    std::string value = path;
-    while (value.size() > 1 && (value[value.size() - 1] == '/' || value[value.size() - 1] == '\\'))
-        value.erase(value.size() - 1);
-    const std::string::size_type at = value.find_last_of("/\\");
-    return at == std::string::npos ? value : value.substr(at + 1);
+    return base_name(trimmed_path(path));
 }
 
 bool same_parent(const std::string& first, const std::string& second) {
@@ -333,6 +328,47 @@ bool write_all(run_filesystem& filesystem, run_handle handle, const unsigned cha
     return true;
 }
 
+// Counts one complete record, copies it without the instance name, or says why it is refused.
+const char* take_record(const std::string& line, u64 records, run_filesystem& filesystem,
+                        run_summary* summary, run_handle* output, bool& shutdown,
+                        sha256_hasher& copied_hash) {
+    json_value record;
+    std::string error;
+    if (!parse_json(line, record, error) || record.kind != json_kind::object) {
+        return "trace contains an invalid complete record";
+    }
+    if (records >= max_trace_records) {
+        return "trace record limit exceeded";
+    }
+    if (summary != 0) count_record(record, *summary, shutdown);
+    if (output != 0) {
+        // `inst` is the raw instance label in every SDK trace record. It is not an
+        // opaque tracer label and can contain a player's real name, so support traces
+        // use one stable bundle-local pseudonym instead.
+        record.members["inst"] = json_string("instance#0");
+        std::string sanitized_line = serialize_json(record);
+        // serialize_json is file-oriented and terminates a document. stream_trace
+        // owns the JSONL delimiter, so remove that terminator before appending exactly
+        // one newline below.
+        if (!sanitized_line.empty() &&
+            sanitized_line[sanitized_line.size() - 1] == '\n') {
+            sanitized_line.erase(sanitized_line.size() - 1);
+        }
+        if (!write_all(filesystem, *output,
+                       reinterpret_cast<const unsigned char*>(sanitized_line.data()),
+                       sanitized_line.size()) ||
+            !write_all(filesystem, *output,
+                       reinterpret_cast<const unsigned char*>("\n"), 1)) {
+            return "support trace write failed";
+        }
+        copied_hash.update(
+            reinterpret_cast<const unsigned char*>(sanitized_line.data()),
+            sanitized_line.size());
+        copied_hash.update(reinterpret_cast<const unsigned char*>("\n"), 1);
+    }
+    return 0;
+}
+
 trace_stream_result stream_trace(const std::string& path, run_filesystem& filesystem,
                                  run_summary* summary, run_handle* output) {
     trace_stream_result result;
@@ -359,50 +395,13 @@ trace_stream_result stream_trace(const std::string& path, run_filesystem& filesy
         hash.update(buffer, count);
         for (std::size_t i = 0; i < count; i++) {
             if (buffer[i] == '\n') {
-                json_value record;
-                std::string error;
-                if (line.size() > max_trace_line_bytes) {
-                    result.error = "trace contains an oversized complete record";
+                const char* refused =
+                    take_record(line, result.records, filesystem, summary, output, shutdown,
+                                copied_hash);
+                if (refused != 0) {
+                    result.error = refused;
                     failed = true;
                     break;
-                }
-                if (!parse_json(line, record, error) || record.kind != json_kind::object) {
-                    result.error = "trace contains an invalid complete record";
-                    failed = true;
-                    break;
-                }
-                if (result.records >= max_trace_records) {
-                    result.error = "trace record limit exceeded";
-                    failed = true;
-                    break;
-                }
-                if (summary != 0) count_record(record, *summary, shutdown);
-                if (output != 0) {
-                    // `inst` is the raw instance label in every SDK trace record. It is not an
-                    // opaque tracer label and can contain a player's real name, so support traces
-                    // use one stable bundle-local pseudonym instead.
-                    record.members["inst"] = json_string("instance#0");
-                    std::string sanitized_line = serialize_json(record);
-                    // serialize_json is file-oriented and terminates a document. stream_trace
-                    // owns the JSONL delimiter, so remove that terminator before appending exactly
-                    // one newline below.
-                    if (!sanitized_line.empty() &&
-                        sanitized_line[sanitized_line.size() - 1] == '\n') {
-                        sanitized_line.erase(sanitized_line.size() - 1);
-                    }
-                    if (!write_all(filesystem, *output,
-                                   reinterpret_cast<const unsigned char*>(sanitized_line.data()),
-                                   sanitized_line.size()) ||
-                        !write_all(filesystem, *output,
-                                   reinterpret_cast<const unsigned char*>("\n"), 1)) {
-                        result.error = "support trace write failed";
-                        failed = true;
-                        break;
-                    }
-                    copied_hash.update(
-                        reinterpret_cast<const unsigned char*>(sanitized_line.data()),
-                        sanitized_line.size());
-                    copied_hash.update(reinterpret_cast<const unsigned char*>("\n"), 1);
                 }
                 result.records++;
                 line.clear();
@@ -636,13 +635,6 @@ bool cleanup_bundle(const std::string& directory, const std::vector<std::string>
     return ok;
 }
 
-std::string trimmed_path(const std::string& path) {
-    std::string out = path;
-    while (out.size() > 1 && (out[out.size() - 1] == '/' || out[out.size() - 1] == '\\'))
-        out.erase(out.size() - 1);
-    return out;
-}
-
 bool same_path(const std::string& first, const std::string& second) {
     std::string a = trimmed_path(first);
     std::string b = trimmed_path(second);
@@ -710,6 +702,37 @@ bool preflight_owned_tree(const std::string& directory, std::size_t depth,
     }
     plan.directories.push_back(directory);
     return true;
+}
+
+json_value bundle_summary_json(const std::string& generated_utc, const json_value& runtime,
+                               const json_value& launch, const json_value& inspection,
+                               const support_bundle_result& result) {
+    json_value summary = json_object();
+    summary.members["schema_version"] = json_int(1);
+    summary.members["sanitizer"] = json_string("eosr-deny-by-default-v1");
+    summary.members["shareable"] = json_bool(true);
+    summary.members["generated_utc"] = json_string(generated_utc);
+    summary.members["runtime"] = runtime;
+    summary.members["launch"] = launch;
+    summary.members["inspection"] = inspection;
+    json_value trace = json_object();
+    json_value files = json_array();
+    for (std::size_t i = 0; i < result.included_trace_files.size(); i++)
+        files.elements.push_back(bundle_trace_json(result.included_trace_files[i]));
+    trace.members["files"] = files;
+    trace.members["torn_tail_records_dropped"] =
+        json_int(static_cast<i64>(result.torn_tail_records_dropped));
+    summary.members["trace"] = trace;
+    json_value included = json_array();
+    included.elements.push_back(json_string("summary.json"));
+    for (std::size_t i = 0; i < result.included_trace_files.size(); i++)
+        included.elements.push_back(json_string(result.included_trace_files[i].name));
+    summary.members["included_files"] = included;
+    json_value excluded = json_array();
+    for (std::size_t i = 0; i < result.excluded_files.size(); i++)
+        excluded.elements.push_back(exclusion_json(result.excluded_files[i]));
+    summary.members["excluded_files"] = excluded;
+    return summary;
 }
 
 } // namespace
@@ -804,6 +827,13 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
         return result;
     }
     std::vector<std::string> created;
+    const auto fail = [&](support_bundle_code code,
+                          const std::string& detail) -> support_bundle_result {
+        result.code = cleanup_bundle(request.bundle_directory, created, filesystem)
+                          ? code : support_bundle_code::cleanup_incomplete;
+        result.detail = detail;
+        return result;
+    };
     std::vector<run_entry> traces;
     json_value runtime;
     json_value launch;
@@ -848,22 +878,16 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
             exclude(result, entries[i].name, "not_owned_file");
     }
     if (traces.size() > max_trace_files) {
-        result.code = support_bundle_code::source_invalid;
-        result.detail = "trace file limit exceeded";
-        if (!cleanup_bundle(request.bundle_directory, created, filesystem))
-            result.code = support_bundle_code::cleanup_incomplete;
-        return result;
+        return fail(support_bundle_code::source_invalid,
+                    "trace file limit exceeded");
     }
     std::sort(traces.begin(), traces.end(), trace_bundle_order);
     for (std::size_t i = 0; i < traces.size(); i++) {
         const std::string output_path = join_with_slash(request.bundle_directory, traces[i].name);
         run_handle output = 0;
         if (filesystem.create_new(output_path, output) != run_io_result::ok) {
-            result.code = support_bundle_code::write_failed;
-            result.detail = "support trace could not be exclusively created";
-            if (!cleanup_bundle(request.bundle_directory, created, filesystem))
-                result.code = support_bundle_code::cleanup_incomplete;
-            return result;
+            return fail(support_bundle_code::write_failed,
+                        "support trace could not be exclusively created");
         }
         created.push_back(output_path);
         const trace_stream_result streamed =
@@ -873,11 +897,8 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
         if (filesystem.close(output) != run_io_result::ok) complete = false;
         if (complete) complete = filesystem.flush_parent(output_path) == run_io_result::ok;
         if (!complete) {
-            result.code = support_bundle_code::source_invalid;
-            result.detail = streamed.error.empty() ? "support trace write failed" : streamed.error;
-            if (!cleanup_bundle(request.bundle_directory, created, filesystem))
-                result.code = support_bundle_code::cleanup_incomplete;
-            return result;
+            return fail(support_bundle_code::source_invalid,
+                        streamed.error.empty() ? "support trace write failed" : streamed.error);
         }
         bundle_file_result included;
         included.name = traces[i].name;
@@ -891,45 +912,16 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
         result.torn_tail_records_dropped += streamed.torn;
     }
 
-    json_value summary = json_object();
-    summary.members["schema_version"] = json_int(1);
-    summary.members["sanitizer"] = json_string("eosr-deny-by-default-v1");
-    summary.members["shareable"] = json_bool(true);
-    summary.members["generated_utc"] = json_string(request.generated_utc);
-    summary.members["runtime"] = runtime;
-    summary.members["launch"] = launch;
-    summary.members["inspection"] = inspection;
-    json_value trace = json_object();
-    json_value files = json_array();
-    for (std::size_t i = 0; i < result.included_trace_files.size(); i++)
-        files.elements.push_back(bundle_trace_json(result.included_trace_files[i]));
-    trace.members["files"] = files;
-    trace.members["torn_tail_records_dropped"] =
-        json_int(static_cast<i64>(result.torn_tail_records_dropped));
-    summary.members["trace"] = trace;
-    json_value included = json_array();
-    included.elements.push_back(json_string("summary.json"));
-    for (std::size_t i = 0; i < result.included_trace_files.size(); i++)
-        included.elements.push_back(json_string(result.included_trace_files[i].name));
-    summary.members["included_files"] = included;
-    json_value excluded = json_array();
-    for (std::size_t i = 0; i < result.excluded_files.size(); i++)
-        excluded.elements.push_back(exclusion_json(result.excluded_files[i]));
-    summary.members["excluded_files"] = excluded;
     if (!write_new_file(join_with_slash(request.bundle_directory, "summary.json"),
-                        serialize_json(summary), filesystem, created)) {
-        result.code = support_bundle_code::write_failed;
-        result.detail = "sanitized bundle summary could not be durably written";
-        if (!cleanup_bundle(request.bundle_directory, created, filesystem))
-            result.code = support_bundle_code::cleanup_incomplete;
-        return result;
+                        serialize_json(bundle_summary_json(request.generated_utc, runtime, launch,
+                                                           inspection, result)),
+                        filesystem, created)) {
+        return fail(support_bundle_code::write_failed,
+                    "sanitized bundle summary could not be durably written");
     }
     if (filesystem.flush_parent(request.bundle_directory) != run_io_result::ok) {
-        result.code = support_bundle_code::write_failed;
-        result.detail = "bundle directory could not be durably committed";
-        if (!cleanup_bundle(request.bundle_directory, created, filesystem))
-            result.code = support_bundle_code::cleanup_incomplete;
-        return result;
+        return fail(support_bundle_code::write_failed,
+                    "bundle directory could not be durably committed");
     }
     result.code = support_bundle_code::created;
     result.shareable = true;
