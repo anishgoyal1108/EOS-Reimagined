@@ -117,6 +117,7 @@ add_library(eosr_core STATIC
     src/core/callback_manager/callback_manager.cpp
     src/core/callback_manager/leases.cpp
     src/core/callback_manager/retention.cpp
+    src/core/callback_manager/notifications.cpp
     src/common/json_writer.cpp
     src/core/trace_event.cpp
     src/core/trace_sink.cpp
@@ -231,6 +232,7 @@ if(MSVC)
         src/core/callback_manager/callback_manager.cpp
         src/core/callback_manager/leases.cpp
         src/core/callback_manager/retention.cpp
+        src/core/callback_manager/notifications.cpp
         src/core/platform.cpp
         src/flat/eos_platform_flat.cpp
         src/net/message_router.cpp
