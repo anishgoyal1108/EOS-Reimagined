@@ -344,23 +344,13 @@ const char* take_record(const std::string& line, u64 records, run_filesystem& fi
     if (output != 0) {
         // The label can hold the player's real name.
         record.members["inst"] = json_string("instance#0");
-        std::string sanitized_line = serialize_json(record);
-        // serialize_json ends its text with a newline, and one is written below.
-        if (!sanitized_line.empty() &&
-            sanitized_line[sanitized_line.size() - 1] == '\n') {
-            sanitized_line.erase(sanitized_line.size() - 1);
-        }
+        const std::string line_without_name = serialize_json(record);
         if (!write_all(filesystem, *output,
-                       reinterpret_cast<const unsigned char*>(sanitized_line.data()),
-                       sanitized_line.size()) ||
-            !write_all(filesystem, *output,
-                       reinterpret_cast<const unsigned char*>("\n"), 1)) {
+                       reinterpret_cast<const unsigned char*>(line_without_name.data()),
+                       line_without_name.size())) {
             return "support trace write failed";
         }
-        copied_hash.update(
-            reinterpret_cast<const unsigned char*>(sanitized_line.data()),
-            sanitized_line.size());
-        copied_hash.update(reinterpret_cast<const unsigned char*>("\n"), 1);
+        copied_hash.update(line_without_name);
     }
     return 0;
 }
