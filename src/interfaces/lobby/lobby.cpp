@@ -333,18 +333,18 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_CREATELOBBY_API_LATEST)) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options != 0 && options->ApiVersion >= createlobby_with_rtc_room &&
         !lobby_local_rtc_options_version_ok(options->LocalRTCOptions)) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options == 0 || !is_local_user(options->LocalUserId) ||
@@ -352,9 +352,7 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
         options->MaxLobbyMembers > EOS_LOBBY_MAX_LOBBY_MEMBERS ||
         options->PermissionLevel < EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED ||
         options->PermissionLevel > EOS_ELobbyPermissionLevel::EOS_LPL_INVITEONLY) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     // Every field past the first four is read only once the caller's version says it is there. The
@@ -368,17 +366,13 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
     if (!bounded_nonempty_string(lobby_id, max_wire_lobby_id_length) ||
         (requested_id != 0 &&
          lobby_id.size() < EOS_LOBBY_MIN_LOBBYIDOVERRIDE_LENGTH)) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   requested_id != 0 ? EOS_EResult::EOS_InvalidParameters
-                                     : EOS_EResult::EOS_UnexpectedError,
-                   std::string());
+        complete(requested_id != 0 ? EOS_EResult::EOS_InvalidParameters
+                                   : EOS_EResult::EOS_UnexpectedError,
+                 std::string());
         return;
     }
     if (find_lobby(lobby_id) != 0) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_Lobby_PresenceLobbyExists, lobby_id);
+        complete(EOS_EResult::EOS_Lobby_PresenceLobbyExists, lobby_id);
         return;
     }
 
@@ -389,9 +383,7 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
     created.infos.lobby_id = lobby_id;
     created.infos.incarnation = generate_lobby_incarnation();
     if (created.infos.incarnation == 0) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_UnexpectedError, std::string());
+        complete(EOS_EResult::EOS_UnexpectedError, std::string());
         return;
     }
     created.infos.revision = 1;
@@ -401,9 +393,7 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
         (version >= createlobby_with_bucket_id) ? options->BucketId : 0;
     created.infos.bucket_id = (bucket != 0) ? bucket : std::string();
     if (created.infos.bucket_id.size() > max_wire_bucket_length) {
-        deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     created.infos.permission_level = static_cast<i32>(options->PermissionLevel);
@@ -428,9 +418,7 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
     owner.revision = created.infos.revision;
     created.infos.members.push_back(owner); // the host is the first member
     created.infos.available_slots = open_slots_of(created.infos);
-    if (!deliver_id(cb_create, sizeof(EOS_Lobby_CreateLobbyCallbackInfo),
-                    reinterpret_cast<completion_delegate>(delegate), client_data,
-                    EOS_EResult::EOS_Success, lobby_id)) {
+    if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
         return;
     }
     lobbies_[lobby_id] = created;
@@ -441,34 +429,30 @@ void sdk_lobby::destroy_lobby(const EOS_Lobby_DestroyLobbyOptions* options, void
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_destroy, sizeof(EOS_Lobby_DestroyLobbyCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_DESTROYLOBBY_API_LATEST)) {
-        deliver_id(cb_destroy, sizeof(EOS_Lobby_DestroyLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options == 0 || options->LobbyId == 0 || !is_local_user(options->LocalUserId)) {
-        deliver_id(cb_destroy, sizeof(EOS_Lobby_DestroyLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     const std::string lobby_id = options->LobbyId;
     lobby* entry = find_lobby(lobby_id);
     if (entry == 0 || !is_game_visible(*entry)) {
-        deliver_id(cb_destroy, sizeof(EOS_Lobby_DestroyLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, lobby_id);
+        complete(EOS_EResult::EOS_NotFound, lobby_id);
         return;
     }
     // Only the owner may destroy a lobby. A joined member must use LeaveLobby; do not translate a
     // mistaken destroy into a leave because the caller needs the ownership error and its membership
     // must remain intact.
     if (entry->local_state == lobby::hosting) {
-        if (!deliver_id(cb_destroy, sizeof(EOS_Lobby_DestroyLobbyCallbackInfo),
-                        reinterpret_cast<completion_delegate>(delegate), client_data,
-                        EOS_EResult::EOS_Success, lobby_id)) {
+        if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
             return;
         }
         // Destroy is an explicit terminal operation. Host migration applies only when the owner
@@ -477,9 +461,7 @@ void sdk_lobby::destroy_lobby(const EOS_Lobby_DestroyLobbyOptions* options, void
         lobbies_.erase(lobby_id);
         return;
     }
-    deliver_id(cb_destroy, sizeof(EOS_Lobby_DestroyLobbyCallbackInfo),
-               reinterpret_cast<completion_delegate>(delegate), client_data,
-               EOS_EResult::EOS_Lobby_NotOwner, lobby_id);
+    complete(EOS_EResult::EOS_Lobby_NotOwner, lobby_id);
 }
 
 void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* client_data,
@@ -487,34 +469,30 @@ void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* cl
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_LEAVELOBBY_API_LATEST)) {
-        deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options == 0 || options->LobbyId == 0 || !is_local_user(options->LocalUserId)) {
-        deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     const std::string lobby_id = options->LobbyId;
     lobby* entry = find_lobby(lobby_id);
     if (entry == 0 || !is_game_visible(*entry)) {
-        deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, lobby_id);
+        complete(EOS_EResult::EOS_NotFound, lobby_id);
         return;
     }
     if (entry->local_state == lobby::hosting) {
         if (has_provisional_join(*entry)) {
             // A graceful handoff cannot transfer the host-local admission token safely. Wait for
             // the request-bound ACK or bounded lease expiry; explicit Destroy remains terminal.
-            deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
-                       reinterpret_cast<completion_delegate>(delegate), client_data,
-                       EOS_EResult::EOS_AlreadyPending, lobby_id);
+            complete(EOS_EResult::EOS_AlreadyPending, lobby_id);
             return;
         }
         const std::string heir = entry->infos.allow_host_migration
@@ -537,15 +515,11 @@ void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* cl
             }
             handoff.available_slots = open_slots_of(handoff);
             if (!can_retain_snapshot_for_members(handoff, std::string())) {
-                deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
-                           reinterpret_cast<completion_delegate>(delegate), client_data,
-                           EOS_EResult::EOS_TooManyRequests, lobby_id);
+                complete(EOS_EResult::EOS_TooManyRequests, lobby_id);
                 return;
             }
         }
-        if (!deliver_id(cb_leave, sizeof(EOS_Lobby_LeaveLobbyCallbackInfo),
-                        reinterpret_cast<completion_delegate>(delegate), client_data,
-                        EOS_EResult::EOS_Success, lobby_id)) {
+        if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
             return;
         }
         const std::string corr = global_tracer().pending_corr();
@@ -602,33 +576,29 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_UPDATELOBBY_API_LATEST)) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     modification_object* object =
         (options != 0) ? modifications_.find(options->LobbyModificationHandle) : 0;
     if (object == 0) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     lobby* entry = find_lobby(object->lobby_id);
     if (entry == 0 || !is_game_visible(*entry)) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, object->lobby_id);
+        complete(EOS_EResult::EOS_NotFound, object->lobby_id);
         return;
     }
     if (object->local_membership_epoch == 0 ||
         object->local_membership_epoch != entry->local_membership_epoch) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, object->lobby_id);
+        complete(EOS_EResult::EOS_NotFound, object->lobby_id);
         return;
     }
     // Only the host may change lobby-wide settings; anyone may change their own member attributes.
@@ -640,15 +610,11 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         object->max_members_dirty || object->allow_invites_dirty ||
         !object->lobby_set.empty() || !object->lobby_deleted.empty();
     if (object->local_user != settings_.product_user_id()) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, object->lobby_id);
+        complete(EOS_EResult::EOS_InvalidParameters, object->lobby_id);
         return;
     }
     if (!is_owner && has_lobby_wide_delta) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_Lobby_NotOwner, object->lobby_id);
+        complete(EOS_EResult::EOS_Lobby_NotOwner, object->lobby_id);
         return;
     }
     for (std::map<frame_result*, pending_mutation>::const_iterator pending =
@@ -661,9 +627,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
             // proposals prevents an older PUBLIC write from overtaking a newer PRIVATE move at
             // the authority. Keep the guard after promotion too: an old remote response must not
             // overwrite a newer synchronous owner edit.
-            deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                       reinterpret_cast<completion_delegate>(delegate), client_data,
-                       EOS_EResult::EOS_AlreadyPending, object->lobby_id);
+            complete(EOS_EResult::EOS_AlreadyPending, object->lobby_id);
             return;
         }
     }
@@ -745,9 +709,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         string_value_bytes(effective_public_member_attributes) +
                 string_value_bytes(effective_private_member_attributes) >
             max_member_value_bytes) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, object->lobby_id);
+        complete(EOS_EResult::EOS_InvalidParameters, object->lobby_id);
         return;
     }
 
@@ -780,9 +742,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         if (candidate_self != 0) {
             candidate_self->revision = candidate.infos.revision;
         }
-        if (!deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                        reinterpret_cast<completion_delegate>(delegate), client_data,
-                        EOS_EResult::EOS_Success, candidate.infos.lobby_id)) {
+        if (!complete(EOS_EResult::EOS_Success, candidate.infos.lobby_id)) {
             return;
         }
         *entry = candidate;
@@ -792,9 +752,7 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         // RoR2 uses it to re-read the retained details handle on a later Tick.
         fire_lobby_update(callbacks_, this, entry->infos.lobby_id);
     } else if (self == 0 || self->revision == 0) {
-        deliver_id(cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, entry->infos.lobby_id);
+        complete(EOS_EResult::EOS_NotFound, entry->infos.lobby_id);
     } else {
         // A member's own change goes to the host, which is the source of truth and rebroadcasts.
         // Keep our installed snapshot unchanged until that authenticated echo arrives. Otherwise
@@ -863,67 +821,53 @@ void sdk_lobby::promote_member(const EOS_Lobby_PromoteMemberOptions* options, vo
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_PROMOTEMEMBER_API_LATEST)) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options == 0 || options->LobbyId == 0 || !is_local_user(options->LocalUserId) ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     const std::string lobby_id = options->LobbyId;
     lobby* entry = find_lobby(lobby_id);
     if (entry == 0 || !is_game_visible(*entry)) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, lobby_id);
+        complete(EOS_EResult::EOS_NotFound, lobby_id);
         return;
     }
     if (entry->local_state != lobby::hosting) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_Lobby_NotOwner, lobby_id);
+        complete(EOS_EResult::EOS_Lobby_NotOwner, lobby_id);
         return;
     }
     const std::string target = options->TargetUserId->id_str;
     if (target == settings_.product_user_id()) {
         // Promoting the current owner cannot change ownership. Treat it as an invalid request
         // instead of converting our local state to joined and leaving the lobby with no host.
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, lobby_id);
+        complete(EOS_EResult::EOS_InvalidParameters, lobby_id);
         return;
     }
     if (find_member(entry->infos, target) == 0) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, lobby_id);
+        complete(EOS_EResult::EOS_NotFound, lobby_id);
         return;
     }
     if (has_provisional_join(*entry)) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_AlreadyPending, lobby_id);
+        complete(EOS_EResult::EOS_AlreadyPending, lobby_id);
         return;
     }
     lobby_infos promoted = entry->infos;
     promoted.owner_id = target;
     ++promoted.revision;
     if (!can_retain_snapshot_for_members(promoted, std::string())) {
-        deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_TooManyRequests, lobby_id);
+        complete(EOS_EResult::EOS_TooManyRequests, lobby_id);
         return;
     }
-    if (!deliver_id(cb_promote, sizeof(EOS_Lobby_PromoteMemberCallbackInfo),
-                    reinterpret_cast<completion_delegate>(delegate), client_data,
-                    EOS_EResult::EOS_Success, lobby_id)) {
+    if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
         return;
     }
     // The former host stays a member; the lobby simply has a new owner, which we no longer are.
@@ -941,41 +885,34 @@ void sdk_lobby::kick_member(const EOS_Lobby_KickMemberOptions* options, void* cl
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_kick, sizeof(EOS_Lobby_KickMemberCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_KICKMEMBER_API_LATEST)) {
-        deliver_id(cb_kick, sizeof(EOS_Lobby_KickMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options == 0 || options->LobbyId == 0 || !is_local_user(options->LocalUserId) ||
         !id_registry::instance().owns_product_user_id(options->TargetUserId)) {
-        deliver_id(cb_kick, sizeof(EOS_Lobby_KickMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     const std::string lobby_id = options->LobbyId;
     lobby* entry = find_lobby(lobby_id);
     if (entry == 0 || entry->local_state != lobby::hosting) {
-        deliver_id(cb_kick, sizeof(EOS_Lobby_KickMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   (entry == 0 || !is_game_visible(*entry))
-                       ? EOS_EResult::EOS_NotFound
-                       : EOS_EResult::EOS_Lobby_NotOwner,
-                   lobby_id);
+        complete((entry == 0 || !is_game_visible(*entry)) ? EOS_EResult::EOS_NotFound
+                                                          : EOS_EResult::EOS_Lobby_NotOwner,
+                 lobby_id);
         return;
     }
     const std::string target = options->TargetUserId->id_str;
     if (target == entry->infos.owner_id || find_member(entry->infos, target) == 0) {
-        deliver_id(cb_kick, sizeof(EOS_Lobby_KickMemberCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, lobby_id);
+        complete(EOS_EResult::EOS_InvalidParameters, lobby_id);
         return;
     }
-    if (!deliver_id(cb_kick, sizeof(EOS_Lobby_KickMemberCallbackInfo),
-                    reinterpret_cast<completion_delegate>(delegate), client_data,
-                    EOS_EResult::EOS_Success, lobby_id)) {
+    if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
         return;
     }
     for (std::size_t i = 0; i < entry->infos.members.size(); i++) {

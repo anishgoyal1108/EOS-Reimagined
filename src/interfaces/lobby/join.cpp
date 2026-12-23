@@ -643,45 +643,37 @@ void sdk_lobby::join_lobby(const EOS_Lobby_JoinLobbyOptions* options, void* clie
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_JOINLOBBY_API_LATEST)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options != 0 && options->ApiVersion >= joinlobby_with_local_rtc_options &&
         !lobby_local_rtc_options_version_ok(options->LocalRTCOptions)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     const details_object* details =
         (options != 0) ? details_.find(options->LobbyDetailsHandle) : 0;
     if (details == 0 || !is_local_user(options->LocalUserId)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     const lobby_infos& target = *details_infos(options->LobbyDetailsHandle);
     if (find_lobby(target.lobby_id) != 0) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_Lobby_PresenceLobbyExists, target.lobby_id);
+        complete(EOS_EResult::EOS_Lobby_PresenceLobbyExists, target.lobby_id);
         return;
     }
     if (pending_joins_.size() + quarantined_join_cleanups_.size() >= max_join_operations_) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_TooManyRequests, target.lobby_id);
+        complete(EOS_EResult::EOS_TooManyRequests, target.lobby_id);
         return;
     }
     if (!connect_.is_known_peer(target.owner_id)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_Lobby_NotOwner, target.lobby_id);
+        complete(EOS_EResult::EOS_Lobby_NotOwner, target.lobby_id);
         return;
     }
 
@@ -695,52 +687,42 @@ void sdk_lobby::join_lobby_by_id(const EOS_Lobby_JoinLobbyByIdOptions* options, 
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code, const std::string& id) {
+        return deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
+                          reinterpret_cast<completion_delegate>(delegate), client_data, code, id);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBY_JOINLOBBYBYID_API_LATEST)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options != 0 && options->ApiVersion >= joinlobbybyid_with_local_rtc_options &&
         !lobby_local_rtc_options_version_ok(options->LocalRTCOptions)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_IncompatibleVersion, std::string());
+        complete(EOS_EResult::EOS_IncompatibleVersion, std::string());
         return;
     }
     if (options == 0 || options->LobbyId == 0 || !is_local_user(options->LocalUserId)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, std::string());
+        complete(EOS_EResult::EOS_InvalidParameters, std::string());
         return;
     }
     const std::string lobby_id = options->LobbyId;
     if (!bounded_nonempty_string(lobby_id, max_wire_lobby_id_length)) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_InvalidParameters, lobby_id);
+        complete(EOS_EResult::EOS_InvalidParameters, lobby_id);
         return;
     }
     if (find_lobby(lobby_id) != 0) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_Lobby_PresenceLobbyExists, lobby_id);
+        complete(EOS_EResult::EOS_Lobby_PresenceLobbyExists, lobby_id);
         return;
     }
 
     std::set<std::string> peers = connected_peers_;
     peers.erase(settings_.product_user_id());
     if (peers.empty()) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_NotFound, lobby_id);
+        complete(EOS_EResult::EOS_NotFound, lobby_id);
         return;
     }
     if (pending_joins_.size() + quarantined_join_cleanups_.size() >= max_join_operations_) {
-        deliver_id(cb_join, sizeof(EOS_Lobby_JoinLobbyByIdCallbackInfo),
-                   reinterpret_cast<completion_delegate>(delegate), client_data,
-                   EOS_EResult::EOS_TooManyRequests, lobby_id);
+        complete(EOS_EResult::EOS_TooManyRequests, lobby_id);
         return;
     }
 

@@ -269,30 +269,26 @@ void sdk_lobby::search_find(void* handle, const EOS_LobbySearch_FindOptions* opt
     if (delegate == 0) {
         return;
     }
+    const auto complete = [&](EOS_EResult code) {
+        deliver_result(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo),
+                       reinterpret_cast<completion_delegate>(delegate), client_data, code);
+    };
     if (options != 0 &&
         !version_ok(options->ApiVersion, EOS_LOBBYSEARCH_FIND_API_LATEST)) {
-        deliver_result(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo),
-                       reinterpret_cast<completion_delegate>(delegate), client_data,
-                       EOS_EResult::EOS_IncompatibleVersion);
+        complete(EOS_EResult::EOS_IncompatibleVersion);
         return;
     }
     search_object* object = searches_.find(handle);
     if (object == 0 || options == 0 || !is_local_user(options->LocalUserId)) {
-        deliver_result(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo),
-                       reinterpret_cast<completion_delegate>(delegate), client_data,
-                       EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     if (!has_one_search_mode(object->query)) {
-        deliver_result(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo),
-                       reinterpret_cast<completion_delegate>(delegate), client_data,
-                       EOS_EResult::EOS_InvalidParameters);
+        complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }
     if (object->searching) {
-        deliver_result(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo),
-                       reinterpret_cast<completion_delegate>(delegate), client_data,
-                       EOS_EResult::EOS_AlreadyPending);
+        complete(EOS_EResult::EOS_AlreadyPending);
         return;
     }
 
