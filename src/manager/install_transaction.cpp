@@ -274,7 +274,11 @@ bool parse_obsolete_journals(const json_value& value, installation_record& recor
 bool parse_record_json(const std::string& bytes, bool expect_journal_hash,
                        installation_record& out, std::string& error) {
     json_value root;
-    if (!parse_json(bytes, root, error) || root.kind != json_kind::object) {
+    if (!parse_json(bytes, root, error)) {
+        return false;
+    }
+    if (root.kind != json_kind::object) {
+        error = "transaction must be a JSON object";
         return false;
     }
     const std::size_t expected_fields = expect_journal_hash ? 18 : 16;

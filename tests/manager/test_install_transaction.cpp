@@ -609,6 +609,27 @@ TEST_CASE("a record that names one obsolete journal twice is refused with its re
     CHECK(fs.bytes(install.target_path) == second);
 }
 
+TEST_CASE("a record or journal that is not a JSON object is refused with that reason") {
+    const std::string original = pe("original");
+    const std::string replacement = pe("reimagined");
+    const install_request install = request_for(original, replacement);
+    const update_request update = update_for(install, "/release/EOSSDK-Win64-Shipping-v2.dll",
+                                             pe("reimagined-two"));
+    memory_transaction_filesystem fs;
+    seed(fs, install, original, replacement);
+    REQUIRE(install_release(install, fs).code == install_result_code::installed);
+    fs.file(install.record_path, "[]");
+    fs.file(install.journal_path, "[]");
+    const install_result results[] = {restore_installation(install.record_path, fs),
+                                      update_installation(update, fs),
+                                      recover_installation(install.journal_path, fs)};
+    for (std::size_t i = 0; i < 3; i++) {
+        CAPTURE(i);
+        CHECK(results[i].code == install_result_code::state_invalid);
+        CHECK(results[i].detail == "transaction must be a JSON object");
+    }
+}
+
 TEST_CASE("interrupted updates recover from their own durable journal") {
     const std::string original = pe("original");
     const std::string first = pe("reimagined-one");
