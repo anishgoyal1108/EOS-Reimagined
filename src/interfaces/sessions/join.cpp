@@ -24,7 +24,7 @@ void sdk_sessions::join_session(const EOS_Sessions_JoinSessionOptions* options, 
     details_object* found = (options != 0) ? details_.find(options->SessionHandle) : 0;
     if (options == 0 || !version_ok(options->ApiVersion, EOS_SESSIONS_JOINSESSION_API_LATEST) ||
         options->SessionName == 0 || options->SessionName[0] == '\0' || found == 0 ||
-        !id_registry::instance().owns_product_user_id(options->LocalUserId)) {
+        !is_local_user(options->LocalUserId)) {
         complete(EOS_EResult::EOS_InvalidParameters);
         return;
     }

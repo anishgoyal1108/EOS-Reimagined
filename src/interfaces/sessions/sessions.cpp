@@ -228,6 +228,11 @@ void sdk_sessions::remove_notification(EOS_NotificationId id) {
     callbacks_.remove_notification(this, id);
 }
 
+bool sdk_sessions::is_local_user(EOS_ProductUserId user) const {
+    return id_registry::instance().owns_product_user_id(user) &&
+           user->id_str == settings_.product_user_id();
+}
+
 // Session lifecycle
 
 void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* options,

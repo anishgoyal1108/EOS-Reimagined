@@ -144,8 +144,7 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
         object == 0 || options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONSEARCH_FIND_API_LATEST) ||
         // A version 1 struct has only ApiVersion, so there is no local user to read.
-        (has_local_user &&
-         !id_registry::instance().owns_product_user_id(options->LocalUserId))
+        (has_local_user && !is_local_user(options->LocalUserId))
     ) {
         complete(EOS_EResult::EOS_InvalidParameters);
         return;

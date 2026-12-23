@@ -213,6 +213,7 @@ private:
     void send_peer_search(const std::string& search_id, const std::string& peer);
     bool fire_join_session_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
     bool session_matches(const session_infos& infos, const session_search& query) const;
+    bool is_local_user(EOS_ProductUserId user) const;
     EOS_EResult emit_attribute(const session_attribute& from, EOS_SessionDetails_Attribute** out);
     // False when the completion was refused; then nothing may change or be sent.
     bool deliver(callback_type_id type, std::size_t info_size, completion_delegate delegate,

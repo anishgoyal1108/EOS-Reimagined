@@ -58,7 +58,7 @@ EOS_EResult sdk_sessions::create_session_modification(
     if (options == 0 ||
         !version_ok(options->ApiVersion, EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST) ||
         options->SessionName == 0 || options->SessionName[0] == '\0' || options->BucketId == 0 ||
-        !id_registry::instance().owns_product_user_id(options->LocalUserId)) {
+        !is_local_user(options->LocalUserId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // Only if the struct is new enough to have the field, and within the SDK's length.

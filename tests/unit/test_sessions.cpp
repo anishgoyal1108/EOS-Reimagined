@@ -257,6 +257,29 @@ std::vector<std::string> nearest_ids(sessions_fixture& fx,
     return ids;
 }
 
+EOS_HSessionDetails own_details(sessions_fixture& fx, const std::string& id) {
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 1;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_SetSessionIdOptions by_id = {};
+    by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+    by_id.SessionId = id.c_str();
+    REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+    pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(fx.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+    fx.sessions.search_release(search);
+    return details;
+}
+
 EOS_HActiveSession copy_active(sessions_fixture& fx, const char* name) {
     EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
     copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
@@ -1870,5 +1893,52 @@ TEST_CASE("a session join without an answer gives up its own session only") {
     CHECK(fx.sessions.copy_active_session_handle(&copy, &active) == EOS_EResult::EOS_Success);
     fx.sessions.active_release(active);
     fx.sessions.details_release(details);
+    fx.sessions.search_release(search);
+}
+
+TEST_CASE("another player is no local user of a session call") {
+    sessions_fixture fx;
+    EOS_ProductUserId other = id_registry::instance().get_product_user_id(std::string(32, 'a'));
+
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = "foreign";
+    create.BucketId = "Coop";
+    create.MaxPlayers = 4;
+    create.LocalUserId = other;
+    EOS_HSessionModification modification = 0;
+    CHECK(fx.sessions.create_session_modification(&create, &modification) ==
+          EOS_EResult::EOS_InvalidParameters);
+    CHECK(modification == 0);
+
+    const std::string id = fx.host("mine", "Coop", 4);
+    EOS_HSessionDetails details = own_details(fx, id);
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionName = "joined";
+    join.SessionHandle = details;
+    join.LocalUserId = other;
+    fx.sessions.join_session(&join, 0,
+                             reinterpret_cast<EOS_Sessions_OnJoinSessionCallback>(on_simple));
+    fx.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_InvalidParameters);
+    CHECK(fx.sessions.pending_operation_count() == 0);
+    fx.sessions.details_release(details);
+
+    EOS_Sessions_CreateSessionSearchOptions options = {};
+    options.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    options.MaxSearchResults = 1;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&options, &search) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_SetSessionIdOptions by_id = {};
+    by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+    by_id.SessionId = id.c_str();
+    REQUIRE(fx.sessions.search_set_session_id(search, &by_id) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = other;
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    CHECK(g_find_result == EOS_EResult::EOS_InvalidParameters);
     fx.sessions.search_release(search);
 }
