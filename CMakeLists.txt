@@ -114,7 +114,7 @@ add_library(eosr_core STATIC
     src/common/ids.cpp
     src/common/eos_names.cpp
     src/core/frame_result.cpp
-    src/core/callback_manager.cpp
+    src/core/callback_manager/callback_manager.cpp
     src/common/json_writer.cpp
     src/core/trace_event.cpp
     src/core/trace_sink.cpp
@@ -226,7 +226,7 @@ add_library(eos_shared SHARED
 # retain the project's normal exception model.
 if(MSVC)
     set_property(SOURCE
-        src/core/callback_manager.cpp
+        src/core/callback_manager/callback_manager.cpp
         src/core/platform.cpp
         src/flat/eos_platform_flat.cpp
         src/net/message_router.cpp
