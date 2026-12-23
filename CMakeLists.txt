@@ -172,6 +172,7 @@ add_library(eosr_core STATIC
     src/net/message_router/datagrams.cpp
     src/net/message_router/handshake.cpp
     src/net/message_router/peers.cpp
+    src/net/message_router/frames.cpp
 )
 
 # We build the SDK, so expose Epic's headers and select the exporting macro path.
@@ -250,6 +251,7 @@ if(MSVC)
         src/net/message_router/datagrams.cpp
         src/net/message_router/handshake.cpp
         src/net/message_router/peers.cpp
+        src/net/message_router/frames.cpp
         APPEND PROPERTY COMPILE_OPTIONS /EHa)
 endif()
 target_link_libraries(eos_shared PRIVATE eosr_core)

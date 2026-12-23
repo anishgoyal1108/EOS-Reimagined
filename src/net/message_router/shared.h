@@ -9,6 +9,7 @@
 
 namespace eosr {
 
+const std::size_t stream_chunk = 4096;
 const std::size_t frame_prefix_len = 4;
 
 // What a datagram is. Discovery is in the clear and believed about nothing; P2P data is sealed and
