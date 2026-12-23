@@ -375,9 +375,7 @@ void manager_window::select_instance() {
         bool descriptor_changed = false;
         if (action == instance_switch_action::update_owned_descriptor) {
             result = update_installation(update, transaction_files_);
-            descriptor_changed = result.code == install_result_code::installed ||
-                (result.code == install_result_code::cleanup_incomplete &&
-                 result.target_is_reimagined);
+            descriptor_changed = target_is_installed(result);
         } else if (action == instance_switch_action::commit_state_only) {
             result.code = install_result_code::installed;
         } else {

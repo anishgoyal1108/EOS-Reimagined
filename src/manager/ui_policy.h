@@ -20,6 +20,9 @@ struct game_action_policy {
 game_action_policy game_actions(installation_state state, bool verified_artifact,
                                 bool standard_steam_launch);
 
+// True as well when only the clean-up after the install is left.
+bool target_is_installed(const install_result& result);
+
 enum class first_run_commit_action {
     start_install_transaction,
     show_paused_game

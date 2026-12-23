@@ -61,6 +61,11 @@ game_action_policy game_actions(installation_state state, bool verified_artifact
     return policy;
 }
 
+bool target_is_installed(const install_result& result) {
+    return result.code == install_result_code::installed ||
+           (result.code == install_result_code::cleanup_incomplete && result.target_is_reimagined);
+}
+
 first_run_commit_action first_run_after_commit(bool runtime_path_mapped) {
     return runtime_path_mapped ? first_run_commit_action::start_install_transaction :
                                  first_run_commit_action::show_paused_game;

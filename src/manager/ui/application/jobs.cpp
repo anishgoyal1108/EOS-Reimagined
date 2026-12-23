@@ -196,9 +196,7 @@ void manager_window::apply_worker_result() {
         set_status("INSPECTED · target ownership and every required hash classified");
         refresh_game_detail();
     } else if (completed == worker_job::installation_transaction) {
-        const bool installed = operation_result.code == install_result_code::installed ||
-            (operation_result.code == install_result_code::cleanup_incomplete &&
-             operation_result.target_is_reimagined);
+        const bool installed = target_is_installed(operation_result);
         record_operation(operation_action, target_id, install_code_name(operation_result.code),
                          installed);
         if (installed && session_.is_running())
@@ -228,9 +226,7 @@ void manager_window::apply_worker_result() {
             " — close the game or use Steam Verify Installed Files", !restored);
         refresh_all();
     } else if (completed == worker_job::instance_switch_transaction) {
-        const bool prepared = operation_result.code == install_result_code::installed ||
-            (operation_result.code == install_result_code::cleanup_incomplete &&
-             operation_result.target_is_reimagined);
+        const bool prepared = target_is_installed(operation_result);
         stored_game* switch_game = 0;
         for (std::size_t i = 0; i < games_.size(); i++)
             if (games_[i].state.id == switch_previous.id) switch_game = &games_[i];
@@ -279,9 +275,7 @@ void manager_window::apply_worker_result() {
             }
         }
     } else if (completed == worker_job::instance_switch_rollback) {
-        const bool rolled_back = operation_result.code == install_result_code::installed ||
-            (operation_result.code == install_result_code::cleanup_incomplete &&
-             operation_result.target_is_reimagined);
+        const bool rolled_back = target_is_installed(operation_result);
         if (!rolled_back) {
             health_diagnostics_.push_back(
                 "critical: instance state save and bootstrap rollback both failed");

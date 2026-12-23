@@ -46,6 +46,18 @@ TEST_CASE("artifact and launch capabilities independently gate actions") {
     CHECK_FALSE(policy.launch_enabled);
 }
 
+TEST_CASE("an install whose clean-up is left counts only with our library in place") {
+    install_result result;
+    result.code = install_result_code::installed;
+    CHECK(target_is_installed(result));
+    result.code = install_result_code::cleanup_incomplete;
+    CHECK_FALSE(target_is_installed(result));
+    result.target_is_reimagined = true;
+    CHECK(target_is_installed(result));
+    result.code = install_result_code::externally_changed;
+    CHECK_FALSE(target_is_installed(result));
+}
+
 TEST_CASE("a committed first-run game starts install before any refresh worker") {
     CHECK(first_run_after_commit(true) ==
           first_run_commit_action::start_install_transaction);
