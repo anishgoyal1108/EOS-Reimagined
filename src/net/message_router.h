@@ -342,7 +342,6 @@ private:
     void expire_peers();
     void expire_handshaking();
 
-    // Pull one whole [u32 BE length][body] frame off the front of `buffer`.
     bool has_buffered_frame_work(const std::vector<u8>& buffer) const;
     // Read whatever the socket has into `buffer`. What the bytes mean is the caller's business: a
     // handshaking connection reads them as handshake messages, an established one as sealed frames.

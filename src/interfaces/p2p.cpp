@@ -16,6 +16,7 @@
 #include "core/callback_manager.h"
 #include "core/frame_result.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 #include "net/messages.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -115,10 +116,6 @@ void write_socket_id(EOS_P2P_SocketId* out, const std::string& name) {
                                  ? name.size()
                                  : EOS_P2P_SOCKETID_SOCKETNAME_SIZE - 1;
     std::memcpy(out->SocketName, name.data(), copy);
-}
-
-bool version_is_supported(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
 }
 
 // An EOS option struct only ever gains fields, so a field is present exactly when the caller's
@@ -352,7 +349,7 @@ void sdk_p2p::discard_delayed(const std::string& peer, const std::string& socket
 }
 
 EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
-    if (options == 0 || !version_is_supported(options->ApiVersion, EOS_P2P_SENDPACKET_API_LATEST) ||
+    if (options == 0 || !version_ok(options->ApiVersion, EOS_P2P_SENDPACKET_API_LATEST) ||
         !socket_id_is_valid(options->SocketId) ||
         (options->DataLengthBytes > 0 && options->Data == 0)) {
         return EOS_EResult::EOS_InvalidParameters;
@@ -643,7 +640,7 @@ bool sdk_p2p::send_p2p(message_type type, const std::string& peer, const std::st
 EOS_EResult sdk_p2p::get_next_received_packet_size(
     const EOS_P2P_GetNextReceivedPacketSizeOptions* options, u32* out_packet_size) {
     if (options == 0 || out_packet_size == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST)) {
+        !version_ok(options->ApiVersion, EOS_P2P_GETNEXTRECEIVEDPACKETSIZE_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     if (!is_local_user(options->LocalUserId)) {
@@ -665,7 +662,7 @@ EOS_EResult sdk_p2p::receive_packet(const EOS_P2P_ReceivePacketOptions* options,
                                     u8* out_channel, void* out_data, u32* out_bytes_written) {
     if (options == 0 || out_peer == 0 || out_socket == 0 || out_channel == 0 || out_data == 0 ||
         out_bytes_written == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_RECEIVEPACKET_API_LATEST)) {
+        !version_ok(options->ApiVersion, EOS_P2P_RECEIVEPACKET_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     if (!is_local_user(options->LocalUserId)) {
@@ -697,7 +694,7 @@ EOS_EResult sdk_p2p::receive_packet(const EOS_P2P_ReceivePacketOptions* options,
 
 EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* options) {
     if (options == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_ACCEPTCONNECTION_API_LATEST) ||
+        !version_ok(options->ApiVersion, EOS_P2P_ACCEPTCONNECTION_API_LATEST) ||
         !socket_id_is_valid(options->SocketId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
@@ -733,7 +730,7 @@ EOS_EResult sdk_p2p::accept_connection(const EOS_P2P_AcceptConnectionOptions* op
 
 EOS_EResult sdk_p2p::close_connection(const EOS_P2P_CloseConnectionOptions* options) {
     if (options == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_CLOSECONNECTION_API_LATEST)) {
+        !version_ok(options->ApiVersion, EOS_P2P_CLOSECONNECTION_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // A null socket id closes every socket we share with the peer.
@@ -767,7 +764,7 @@ EOS_EResult sdk_p2p::close_connection(const EOS_P2P_CloseConnectionOptions* opti
 
 EOS_EResult sdk_p2p::close_connections(const EOS_P2P_CloseConnectionsOptions* options) {
     if (options == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_CLOSECONNECTIONS_API_LATEST) ||
+        !version_ok(options->ApiVersion, EOS_P2P_CLOSECONNECTIONS_API_LATEST) ||
         !socket_id_is_valid(options->SocketId)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
@@ -885,7 +882,7 @@ void sdk_p2p::query_nat_type(const EOS_P2P_QueryNATTypeOptions* options, void* c
         return;
     }
     const bool valid = options != 0 &&
-                       version_is_supported(options->ApiVersion, EOS_P2P_QUERYNATTYPE_API_LATEST);
+                       version_ok(options->ApiVersion, EOS_P2P_QUERYNATTYPE_API_LATEST);
 
     std::unique_ptr<frame_result> result(new frame_result());
     EOS_P2P_OnQueryNATTypeCompleteInfo* info = static_cast<EOS_P2P_OnQueryNATTypeCompleteInfo*>(
@@ -919,7 +916,7 @@ EOS_EResult sdk_p2p::get_nat_type(EOS_ENATType* out_nat_type) const {
 
 EOS_EResult sdk_p2p::set_relay_control(const EOS_P2P_SetRelayControlOptions* options) {
     if (options == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_SETRELAYCONTROL_API_LATEST)) {
+        !version_ok(options->ApiVersion, EOS_P2P_SETRELAYCONTROL_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     // We always reach a LAN peer directly, so this setting only has to be reported back faithfully.
@@ -936,7 +933,7 @@ EOS_EResult sdk_p2p::get_relay_control(EOS_ERelayControl* out_relay_control) con
 }
 
 EOS_EResult sdk_p2p::set_port_range(const EOS_P2P_SetPortRangeOptions* options) {
-    if (options == 0 || !version_is_supported(options->ApiVersion, EOS_P2P_SETPORTRANGE_API_LATEST)) {
+    if (options == 0 || !version_ok(options->ApiVersion, EOS_P2P_SETPORTRANGE_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     port_ = options->Port;
@@ -955,7 +952,7 @@ EOS_EResult sdk_p2p::get_port_range(u16* out_port, u16* out_additional_ports) co
 
 EOS_EResult sdk_p2p::set_packet_queue_size(const EOS_P2P_SetPacketQueueSizeOptions* options) {
     if (options == 0 ||
-        !version_is_supported(options->ApiVersion, EOS_P2P_SETPACKETQUEUESIZE_API_LATEST)) {
+        !version_ok(options->ApiVersion, EOS_P2P_SETPACKETQUEUESIZE_API_LATEST)) {
         return EOS_EResult::EOS_InvalidParameters;
     }
     incoming_queue_max_bytes_ = options->IncomingPacketQueueMaxSizeBytes;
@@ -1011,7 +1008,7 @@ EOS_EResult sdk_p2p::clear_packet_queue(const EOS_P2P_ClearPacketQueueOptions* o
     if (options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    if (!version_is_supported(options->ApiVersion, EOS_P2P_CLEARPACKETQUEUE_API_LATEST)) {
+    if (!version_ok(options->ApiVersion, EOS_P2P_CLEARPACKETQUEUE_API_LATEST)) {
         return EOS_EResult::EOS_IncompatibleVersion;
     }
     if (!is_local_user(options->LocalUserId)) {

@@ -14,8 +14,6 @@ std::atomic<u64> next_event_id(1);
 
 const std::size_t ui_event_store::max_live_events;
 
-ui_event_store::ui_event_store() : next_revision_(1) {}
-
 EOS_UI_EventId ui_event_store::mint(EOS_ProductUserId local_user, const lobby_infos& snapshot) {
     entry item;
     item.route = route_lobby;
@@ -43,8 +41,6 @@ EOS_UI_EventId ui_event_store::mint(EOS_ProductUserId local_user, const presence
 EOS_UI_EventId ui_event_store::add(entry& item) {
     std::lock_guard<std::mutex> lock(mutex_);
     item.id = next_event_id.fetch_add(1);
-    item.revision = next_revision_++;
-    item.acknowledged = false;
     if (entries_.size() >= max_live_events) {
         entries_.erase(entries_.begin());
     }

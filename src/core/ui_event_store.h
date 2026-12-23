@@ -35,11 +35,9 @@ public:
         lobby_infos infos; // the immutable snapshot the join is accepted against
         session_infos session; // the same for route_session
         presence_info presence;
-        u64 revision;
-        bool acknowledged;
     };
 
-    ui_event_store();
+    ui_event_store() = default;
 
     ui_event_store(const ui_event_store&) = delete;
     ui_event_store& operator=(const ui_event_store&) = delete;
@@ -69,7 +67,6 @@ private:
 
     mutable std::mutex mutex_;
     std::map<EOS_UI_EventId, entry> entries_;
-    u64 next_revision_;
 };
 
 } // namespace eosr
