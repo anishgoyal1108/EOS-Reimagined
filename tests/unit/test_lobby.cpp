@@ -5851,6 +5851,43 @@ TEST_CASE("a lobby search has the steps of a tick for each answer") {
     }
 }
 
+TEST_CASE("two lobby searches answered in one tick have their own steps") {
+    const std::string peer(32, '8');
+    lobby_fixture fx;
+    connect_lifecycle(fx, peer);
+    EOS_HLobbySearch searches[2] = {};
+    for (EOS_HLobbySearch& search : searches) {
+        EOS_Lobby_CreateLobbySearchOptions create = {};
+        create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+        create.MaxResults = 200;
+        REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+        const EOS_Lobby_AttributeData wanted = string_attr("mode", "a!");
+        EOS_LobbySearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &wanted;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_CONTAINS;
+        REQUIRE(fx.lobby.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+        EOS_LobbySearch_FindOptions find = {};
+        find.ApiVersion = EOS_LOBBYSEARCH_FIND_API_LATEST;
+        find.LocalUserId = fx.me();
+        fx.lobby.search_find(search, &find, 0, on_find);
+    }
+    for (int i = 1; i <= 2; ++i) {
+        lobby_search_response answer;
+        answer.search_id = std::to_string(i);
+        for (int row = 0; row < 114; ++row) {
+            answer.lobbies.push_back(public_score_summary("theirs" + std::to_string(row), peer, 1));
+            session_attribute& attribute = answer.lobbies.back().attributes[0];
+            attribute.key = "mode";
+            attribute.value_type = attribute_string;
+            attribute.as_string = std::string(8191, 'a') + "!";
+        }
+        inject_message(fx, message_type::lobby_search_response, peer, answer);
+    }
+    CHECK(finish_search(fx, searches[0]).size() == 114);
+    CHECK(finish_search(fx, searches[1]).size() == 114);
+}
+
 TEST_CASE("a lobby search tests an answer by every construct of its pattern") {
     lobby_fixture fx;
     const std::string peer(32, '8');
