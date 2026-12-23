@@ -95,6 +95,9 @@ class manager_cli_workflow(unittest.TestCase):
             traced = self.install_and_launch(home, "480", artifact, "--trace", "errors")
             self.assertEqual(traced["instance"]["trace_level"], "errors")
             self.assertEqual(json.loads(settings.read_text())["trace_level"], "errors")
+            state = json.loads(next(home.rglob("game.json")).read_text())
+            self.assertEqual(state["instances"][0]["config_sha256"],
+                             hashlib.sha256(settings.read_bytes()).hexdigest())
             kept = self.install_and_launch(home, "480", artifact)
             self.assertEqual(kept["instance"]["trace_level"], "errors")
             self.assertEqual(kept["instance"]["log_level"], "trace")
