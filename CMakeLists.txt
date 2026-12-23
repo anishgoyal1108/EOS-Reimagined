@@ -150,6 +150,7 @@ add_library(eosr_core STATIC
     src/interfaces/lobby/authority.cpp
     src/interfaces/lobby/mutations.cpp
     src/interfaces/lobby/join.cpp
+    src/interfaces/lobby/join_accept.cpp
     src/interfaces/ui.cpp
     src/interfaces/integratedplatform.cpp
     src/interfaces/friends.cpp
