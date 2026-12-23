@@ -78,7 +78,7 @@ private:
     void add_peer(connection& c, const std::vector<u8>& body);
     void remove_peer(connection& c, const std::vector<u8>& body);
     void answer(connection& c, u16 command, bool done, const std::string& message);
-    void cancel(connection& c);
+    void drop_requests(connection& c);
 
     // Assign or reuse an opaque candidate id for a currently-connected peer.
     std::string candidate_for_peer(const std::string& peer_id);

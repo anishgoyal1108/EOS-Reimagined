@@ -426,9 +426,9 @@ bool active_id(const std::string& id, const std::vector<std::string>& active) {
     return std::find(active.begin(), active.end(), id) != active.end();
 }
 
-void index_diagnostic(run_index_result& result, const std::string& directory,
-                      run_filesystem& filesystem, run_summary_cache& cache,
-                      const std::vector<std::string>& active) {
+void index_run_directory(run_index_result& result, const std::string& directory,
+                         run_filesystem& filesystem, run_summary_cache& cache,
+                         const std::vector<std::string>& active) {
     std::vector<run_entry> entries;
     if (filesystem.list_directory(directory, entries) != run_io_result::ok ||
         entries.size() > max_run_entries) {
@@ -770,8 +770,8 @@ run_index_result index_diagnostic_runs(const std::string& trace_root, run_filesy
               [](const run_entry& a, const run_entry& b) { return a.name < b.name; });
     for (std::size_t i = 0; i < entries.size(); i++) {
         if (entries[i].kind == run_entry_kind::directory && safe_name(entries[i].name))
-            index_diagnostic(result, join_with_slash(trace_root, entries[i].name), filesystem,
-                             cache, active_run_ids);
+            index_run_directory(result, join_with_slash(trace_root, entries[i].name), filesystem,
+                                cache, active_run_ids);
     }
     std::sort(result.runs.begin(), result.runs.end(),
               [](const run_summary& a, const run_summary& b) {

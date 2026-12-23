@@ -392,7 +392,7 @@ void control_broker::advance_rooms(connection& c) {
         }
     }
     control::encode_frame(c.outbuf, control::cmd_rooms, nonce_, writer.data());
-    cancel(c);
+    drop_requests(c);
     c.listing = false;
 }
 
@@ -457,7 +457,7 @@ void control_broker::answer(connection& c, u16 command, bool done, const std::st
     control::encode_frame(c.outbuf, command, nonce_, writer.data());
 }
 
-void control_broker::cancel(connection& c) {
+void control_broker::drop_requests(connection& c) {
     for (u8 r = control::route_lobby; r <= control::route_presence; r++) {
         route_of(r).requests().drop(c.requests[r]);
         c.requests[r] = 0;
@@ -528,7 +528,7 @@ void control_broker::poll() {
         if (!connections_[i]->dead) {
             survivors.push_back(std::move(connections_[i]));
         } else {
-            cancel(*connections_[i]);
+            drop_requests(*connections_[i]);
         }
     }
     connections_.swap(survivors);
