@@ -185,7 +185,10 @@ bool deserialize(byte_reader& reader, session_infos& msg) {
         !reader.get_u32(msg.max_players) || !reader.get_u32(msg.open_slots) ||
         !reader.get_svar(permission_level) || !reader.get_svar(state) ||
         !reader.get_bool(msg.allow_join_in_progress) || !reader.get_bool(msg.invites_allowed) ||
-        !reader.get_bool(msg.sanctions_enabled)) {
+        !reader.get_bool(msg.sanctions_enabled) ||
+        permission_level < std::numeric_limits<i32>::min() ||
+        permission_level > std::numeric_limits<i32>::max() ||
+        state < std::numeric_limits<i32>::min() || state > std::numeric_limits<i32>::max()) {
         return false;
     }
     msg.permission_level = static_cast<i32>(permission_level);

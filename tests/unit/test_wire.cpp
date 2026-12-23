@@ -241,6 +241,37 @@ TEST_CASE("session_infos round-trips its lists and every attribute type") {
     CHECK(r.at_end());
 }
 
+TEST_CASE("a session rejects a permission level and a state outside the i32 range") {
+    const auto decodes = [](i64 permission_level, i64 state) {
+        byte_writer w;
+        w.put_string("S1");
+        w.put_string("owner");
+        w.put_string("bucket");
+        w.put_string("addr");
+        w.put_u32(4); // max_players
+        w.put_u32(3); // open_slots
+        w.put_svar(permission_level);
+        w.put_svar(state);
+        w.put_bool(false);
+        w.put_bool(false);
+        w.put_bool(false);
+        w.put_var(0); // registered players
+        w.put_var(0); // attributes
+        byte_reader r(w.data().data(), w.size());
+        session_infos decoded;
+        return deserialize(r, decoded);
+    };
+    const i64 lowest = std::numeric_limits<i32>::min();
+    const i64 highest = std::numeric_limits<i32>::max();
+    CHECK(decodes(0, 2));
+    CHECK(decodes(lowest, lowest));
+    CHECK(decodes(highest, highest));
+    CHECK_FALSE(decodes(highest + 1, 2));
+    CHECK_FALSE(decodes(lowest - 1, 2));
+    CHECK_FALSE(decodes(0, highest + 1));
+    CHECK_FALSE(decodes(0, lowest - 1));
+}
+
 TEST_CASE("an attribute with an unknown type is rejected rather than guessed") {
     byte_writer w;
     w.put_string("key");
