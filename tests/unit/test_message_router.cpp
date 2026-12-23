@@ -251,6 +251,18 @@ struct restarting_listener : capture_listener {
     }
 };
 
+struct stopping_listener : capture_listener {
+    message_router* router;
+
+    explicit stopping_listener(message_router& value) : router(&value) {}
+
+    bool on_network_message(const net_envelope& msg) {
+        capture_listener::on_network_message(msg);
+        router->stop();
+        return true;
+    }
+};
+
 struct throwing_listener : i_run_network {
     int count;
     throwing_listener() : count(0) {}
@@ -1103,6 +1115,39 @@ TEST_CASE("restart in a disconnect listener cancels the remaining old lifecycle 
     CHECK(stale_later_listener.count == 0);
 
     receiver.stop();
+    platform::net_shutdown();
+}
+
+TEST_CASE("a message read before a disconnect listener stopped the router is not delivered") {
+    REQUIRE(platform::net_init());
+    std::vector<std::unique_ptr<message_router> > routers;
+    for (u8 i = 0; i < 3; ++i) {
+        std::unique_ptr<message_router> router(new message_router());
+        REQUIRE(start_router(*router, 46100, static_cast<u8>(0xb1 + i * 2), 6));
+        routers.push_back(std::move(router));
+    }
+    stopping_listener disconnected(*routers[0]);
+    capture_listener messages;
+    routers[0]->register_listener(message_type::peer_disconnected, &disconnected);
+    routers[0]->register_listener(message_type::emu_infos_response, &messages);
+    pump_group(routers, [&]() {
+        return routers[0]->peer_count() == 2 && routers[1]->peer_count() == 2 &&
+               routers[2]->peer_count() == 2;
+    });
+    REQUIRE(routers[0]->peer_count() == 2);
+
+    net_envelope waiting = make_envelope(message_type::emu_infos_response, "waiting");
+    waiting.dest_id = routers[0]->product_user_id();
+    waiting.game_id = "test-game";
+    REQUIRE(routers[2]->send(waiting));
+    routers[1]->stop();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+    routers[0]->cb_run_frame();
+    CHECK(disconnected.count == 1);
+    CHECK(messages.count == 0);
+
+    routers[2]->stop();
     platform::net_shutdown();
 }
 

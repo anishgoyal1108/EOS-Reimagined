@@ -83,6 +83,18 @@ void on_queue_callback_then_throw(const void*) {
     throw callback_probe_exception();
 }
 
+struct throwing_frame_owner : recorder {
+    callback_manager* manager;
+
+    explicit throwing_frame_owner(callback_manager& value) : manager(&value) {}
+
+    bool cb_run_frame() {
+        ++frames;
+        manager->add_callback(this, make_result(on_b, true));
+        throw callback_probe_exception();
+    }
+};
+
 #if defined(_WIN32) && defined(_MSC_VER)
 bool g_observed_exact_callback_seh = false;
 DWORD g_observed_callback_seh_code = 0;
@@ -546,6 +558,42 @@ TEST_CASE("a throwing completion cannot poison callbacks queued for the next tic
         return;
     }
     unregister_thread.join();
+}
+
+TEST_CASE("a throwing frame owner keeps its queued callback and gives its lease back") {
+    g_fire_order.clear();
+    std::unique_ptr<callback_manager> mgr(new callback_manager());
+    std::unique_ptr<throwing_frame_owner> rec(new throwing_frame_owner(*mgr));
+    mgr->register_frame(rec.get());
+    mgr->register_callbacks(rec.get());
+
+    CHECK_THROWS_AS(mgr->tick(), callback_probe_exception);
+    CHECK(rec->frames == 1);
+    CHECK(g_fire_order.empty());
+    CHECK(rec->freed == 0);
+    CHECK(mgr->retained_callback_count() == 1);
+
+    callback_manager* const manager_ptr = mgr.get();
+    recorder* const owner_ptr = rec.get();
+    std::shared_ptr<std::atomic<bool> > unregistered(new std::atomic<bool>(false));
+    std::thread unregister_thread([manager_ptr, owner_ptr, unregistered]() {
+        manager_ptr->unregister_frame(owner_ptr);
+        unregistered->store(true);
+    });
+    if (!wait_for_completion(unregistered)) {
+        unregister_thread.detach();
+        mgr.release();
+        rec.release();
+        FAIL_CHECK("throwing frame owner leaked its active owner lease");
+        return;
+    }
+    unregister_thread.join();
+
+    mgr->tick();
+    REQUIRE(g_fire_order.size() == 1);
+    CHECK(g_fire_order[0] == 2);
+    CHECK(rec->freed == 1);
+    mgr->unregister_callbacks(rec.get());
 }
 
 #if defined(_WIN32) && defined(_MSC_VER)
