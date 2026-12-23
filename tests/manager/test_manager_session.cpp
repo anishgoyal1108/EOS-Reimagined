@@ -589,3 +589,32 @@ TEST_CASE("manager_session: connections that never finish the handshake are boun
     }
     CHECK(open == 32);
 }
+
+TEST_CASE("manager_session: a second log under the same name keeps the first") {
+    const std::string dir = std::string(EOSR_SESSION_TEST_DIR) + "/recv-same-name";
+    const std::string first = dir + "/log-token/Alice-1.zip";
+    const std::string second = dir + "/log-token/Alice-1-2.zip";
+    std::remove(first.c_str());
+    std::remove(second.c_str());
+
+    manager_session bob;
+    manager_session_config config =
+        make_config("Bob", "log-token", key_path("mgr-same-bob"), 55910, 55919);
+    config.received_logs_dir = dir;
+    bob.set_config(config);
+    REQUIRE(bob.start());
+    for (u8 round = 1; round <= 2; round++) {
+        manager_session alice;
+        alice.set_config(
+            make_config("Alice", "log-token", key_path("mgr-same-alice"), 55910, 55919));
+        REQUIRE(alice.start());
+        REQUIRE(pump_until_met(alice, bob));
+        CHECK(share_and_wait(alice, bob, std::vector<u8>(4, round),
+                             session_event_type::log_received) == (round == 1 ? first : second));
+    }
+    std::vector<u8> saved;
+    REQUIRE(read_whole_file(first, saved));
+    CHECK(saved == std::vector<u8>(4, 1));
+    REQUIRE(read_whole_file(second, saved));
+    CHECK(saved == std::vector<u8>(4, 2));
+}

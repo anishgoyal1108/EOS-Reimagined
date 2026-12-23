@@ -36,6 +36,18 @@ std::string safe_component(const std::string& raw) {
     return out.empty() ? std::string("peer") : out;
 }
 
+// Peers can share a name and count from 1 after a restart, so a name that is taken gets a number.
+bool save_new_zip(const std::string& stem, const std::string& blob, std::string& path) {
+    for (int copy = 1; copy < 1000; copy++) {
+        path = stem + (copy == 1 ? std::string() : "-" + std::to_string(copy)) + ".zip";
+        if (platform::create_new_file(path)) {
+            return platform::write_private_file(path, blob);
+        }
+    }
+    path = stem + ".zip";
+    return false;
+}
+
 } // namespace
 
 void manager_session::emit_log(session_event_type type, const session_member& member, u32 content_id,
@@ -271,11 +283,12 @@ void manager_session::on_log_complete(const std::string& id, peer& entry, byte_r
         safe_component((entry.member.hello_seen && !entry.member.display_name.empty())
                            ? entry.member.display_name
                            : id);
-    const std::string path = dir + "/" + alias + "-" + std::to_string(content_id) + ".zip";
+    const std::string stem = dir + "/" + alias + "-" + std::to_string(content_id);
     const std::string blob(reinterpret_cast<const char*>(finished.bytes.data()),
                            finished.bytes.size());
-    const bool saved =
-        platform::make_directories(dir) && platform::write_private_file(path, blob);
+    platform::make_directories(dir);
+    std::string path;
+    const bool saved = save_new_zip(stem, blob, path);
     emit_log(saved ? session_event_type::log_received : session_event_type::log_save_failed,
              entry.member, content_id,
              static_cast<u64>(finished.total), finished.label, path);
