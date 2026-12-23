@@ -2337,3 +2337,57 @@ TEST_CASE("a real mesh writes its lifecycle into the trace") {
     CHECK(text.find(alice_id()) == std::string::npos);
     CHECK(text.find(bob_id()) == std::string::npos);
 }
+
+TEST_CASE("a session search takes a row only from the host that owns it") {
+    REQUIRE(platform::net_init());
+    mesh_node peer;
+    mesh_node guest;
+    peer.start("mesh-owner", 45820);
+    guest.start("mesh-owner", 45820);
+    pump(peer.net, guest.net, [&]() { return guest.connect.known_peer_count() == 1; });
+    REQUIRE(guest.connect.known_peer_count() == 1);
+
+    g_found = false;
+    EOS_HSessionSearch search = bucket_search(guest.sessions, guest.id(), "Coop");
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = guest.id();
+    guest.sessions.search_find(search, &find, 0, on_found);
+    session_search_response answer;
+    answer.search_id = "1";
+    answer.sessions.resize(2);
+    for (session_infos& row : answer.sessions) {
+        row.bucket_id = "Coop";
+        row.max_players = 4;
+        row.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+    }
+    answer.sessions[0].session_id = "someone-elses";
+    answer.sessions[0].owner_id = std::string(32, 'a');
+    answer.sessions[1].session_id = "its-own";
+    answer.sessions[1].owner_id = peer.settings.product_user_id();
+    byte_writer writer;
+    serialize(writer, answer);
+    net_envelope envelope;
+    envelope.type_tag = static_cast<u16>(message_type::session_search_response);
+    envelope.source_id = peer.settings.product_user_id();
+    envelope.game_id = guest.settings.product_id();
+    envelope.payload = writer.data();
+    guest.sessions.on_network_message(envelope);
+    guest.cb.tick();
+    REQUIRE(g_found);
+    REQUIRE(guest.sessions.search_result_count(search) == 1);
+
+    EOS_SessionSearch_CopySearchResultByIndexOptions pick = {};
+    pick.ApiVersion = EOS_SESSIONSEARCH_COPYSEARCHRESULTBYINDEX_API_LATEST;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(guest.sessions.search_copy_result(search, &pick, &details) == EOS_EResult::EOS_Success);
+    EOS_SessionDetails_Info* info = 0;
+    REQUIRE(guest.sessions.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
+    CHECK(std::string(info->SessionId) == "its-own");
+    release_session_details_info(info);
+    guest.sessions.details_release(details);
+    guest.sessions.search_release(search);
+    guest.stop();
+    peer.stop();
+    platform::net_shutdown();
+}

@@ -409,7 +409,8 @@ bool sdk_sessions::on_session_search_response(const net_envelope& message) {
                 break;
             }
             // Tested again here, because the peer may not have filtered.
-            if (session_matches(answer.sessions[s], object->query)) {
+            if (answer.sessions[s].owner_id == message.source_id &&
+                session_matches(answer.sessions[s], object->query)) {
                 object->results.push_back(answer.sessions[s]);
             }
         }
