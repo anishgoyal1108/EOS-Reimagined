@@ -72,6 +72,33 @@ void sdk_lobby::begin_remote_leave(lobby& entry, callback_type_id type, std::siz
     }
 }
 
+bool sdk_lobby::older_private_update_pending(const lobby& entry, const std::string& key,
+                                             u64 request_id,
+                                             const frame_result* completing) const {
+    for (std::map<frame_result*, pending_mutation>::const_iterator pending =
+             pending_mutations_.begin();
+         pending != pending_mutations_.end(); ++pending) {
+        const pending_mutation& update = pending->second;
+        if (pending->first == completing || pending->first->done() ||
+            update.kind != pending_mutation::updating ||
+            update.lobby_id != entry.infos.lobby_id ||
+            update.local_membership_epoch != entry.local_membership_epoch ||
+            update.request_id >= request_id) {
+            continue;
+        }
+        if (std::find(update.private_member_deleted.begin(), update.private_member_deleted.end(),
+                      key) != update.private_member_deleted.end()) {
+            return true;
+        }
+        for (const session_attribute& attribute : update.private_member_set) {
+            if (attribute.key == key) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void sdk_lobby::prune_private_member_watermarks() {
     for (std::map<std::string, lobby>::iterator lobby_it = lobbies_.begin();
          lobby_it != lobbies_.end(); ++lobby_it) {
@@ -79,33 +106,7 @@ void sdk_lobby::prune_private_member_watermarks() {
         std::map<std::string, u64>::iterator committed =
             entry.private_member_committed_request_ids.begin();
         while (committed != entry.private_member_committed_request_ids.end()) {
-            bool older_pending = false;
-            for (std::map<frame_result*, pending_mutation>::const_iterator pending =
-                     pending_mutations_.begin();
-                 pending != pending_mutations_.end(); ++pending) {
-                if (pending->first->done() || pending->second.kind != pending_mutation::updating ||
-                    pending->second.lobby_id != entry.infos.lobby_id ||
-                    pending->second.local_membership_epoch != entry.local_membership_epoch ||
-                    pending->second.request_id >= committed->second) {
-                    continue;
-                }
-                if (std::find(pending->second.private_member_deleted.begin(),
-                              pending->second.private_member_deleted.end(), committed->first) !=
-                    pending->second.private_member_deleted.end()) {
-                    older_pending = true;
-                    break;
-                }
-                for (std::size_t i = 0; i < pending->second.private_member_set.size(); ++i) {
-                    if (pending->second.private_member_set[i].key == committed->first) {
-                        older_pending = true;
-                        break;
-                    }
-                }
-                if (older_pending) {
-                    break;
-                }
-            }
-            if (older_pending) {
+            if (older_private_update_pending(entry, committed->first, committed->second, 0)) {
                 ++committed;
             } else {
                 entry.private_member_committed_request_ids.erase(committed++);
@@ -198,35 +199,7 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
                 if (committed == entry->private_member_committed_request_ids.end()) {
                     continue;
                 }
-                bool older_pending = false;
-                for (std::map<frame_result*, pending_mutation>::const_iterator other =
-                         pending_mutations_.begin();
-                     other != pending_mutations_.end(); ++other) {
-                    if (other->first == &result || other->first->done() ||
-                        other->second.kind != pending_mutation::updating ||
-                        other->second.lobby_id != pending->second.lobby_id ||
-                        other->second.local_membership_epoch !=
-                            pending->second.local_membership_epoch ||
-                        other->second.request_id >= committed->second) {
-                        continue;
-                    }
-                    if (std::find(other->second.private_member_deleted.begin(),
-                                  other->second.private_member_deleted.end(), *key) !=
-                        other->second.private_member_deleted.end()) {
-                        older_pending = true;
-                        break;
-                    }
-                    for (std::size_t i = 0; i < other->second.private_member_set.size(); ++i) {
-                        if (other->second.private_member_set[i].key == *key) {
-                            older_pending = true;
-                            break;
-                        }
-                    }
-                    if (older_pending) {
-                        break;
-                    }
-                }
-                if (!older_pending) {
+                if (!older_private_update_pending(*entry, *key, committed->second, &result)) {
                     entry->private_member_committed_request_ids.erase(committed);
                 }
             }

@@ -421,6 +421,9 @@ private:
     void complete_pending_mutation(frame_result& result, EOS_EResult code,
                                    const lobby_infos* authoritative,
                                    const std::string& authority);
+    // Whether an update older than `request_id` may still change `key`, `completing` left aside.
+    bool older_private_update_pending(const lobby& entry, const std::string& key, u64 request_id,
+                                      const frame_result* completing) const;
     void prune_private_member_watermarks();
     void bound_mutation_cache_for_peer(const std::string& peer);
     bool valid_authoritative_snapshot_transition(const lobby& entry,
