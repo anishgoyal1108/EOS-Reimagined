@@ -5601,6 +5601,31 @@ TEST_CASE("a lobby search takes no collection operator from the game or a peer")
     }
 }
 
+TEST_CASE("a lobby search for a part of a text") {
+    lobby_fixture fx;
+    host_with(fx, {string_attr("mode", "coop-hard"), int64_attr("level", 5), bool_attr("open", true)});
+    CHECK(find_attribute_count(fx, string_attr("mode", "hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop-hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "Hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop-harder"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, string_attr("absent", "hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "oo"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Coop!"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, int64_attr("level", 5), EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, bool_attr("open", true), EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+}
+
 TEST_CASE("multiple search filters reject partial matches and cap deduplicated results") {
     lobby_fixture fx;
     const std::string peer_id(32, '9');

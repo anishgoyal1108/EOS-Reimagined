@@ -825,6 +825,32 @@ TEST_CASE("a session search for none of a collection") {
                                EOS_EComparisonOp::EOS_CO_NOTONEOF) == 0);
 }
 
+TEST_CASE("a session search for a part of a text") {
+    sessions_fixture fx;
+    host_with(fx, "a", {string_attribute("mode", "coop-hard"), int_attribute("level", 5),
+                        bool_attribute("open", true)});
+    CHECK(find_attribute_count(fx, string_attribute("mode", "hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coop-hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "Hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "coop-harder"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("absent", "hard"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "oo"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 1);
+    CHECK(find_attribute_count(fx, string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Coop!"),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, int_attribute("level", 5), EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, bool_attribute("open", true), EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+}
+
 TEST_CASE("a search must ask something, and cannot ask two things at once") {
     sessions_fixture fx;
     EOS_Sessions_CreateSessionSearchOptions search_options = {};
