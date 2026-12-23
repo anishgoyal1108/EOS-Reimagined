@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Build and test both target binaries: the Linux-native one and the Windows one
-# (cross-compiled with MinGW-w64 and run under Wine).
+# Builds and tests the Linux library and the Windows one, the latter under Wine.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

@@ -1,7 +1,6 @@
 name: Wiki
 
-# Manual only: the wiki deploys on demand from the Actions "Run workflow" button,
-# not on every push — same policy as the build CI.
+# Started by hand only.
 on:
   workflow_dispatch:
 

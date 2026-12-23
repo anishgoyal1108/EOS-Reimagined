@@ -1,5 +1,4 @@
-# Cross-toolchain: build the Windows .dll / .exe from a Linux host with MinGW-w64.
-# Configure with: cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake
+# cmake -S . -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake
 
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
@@ -14,10 +13,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
 
-# The shipped DLL must not depend on the MinGW runtime: it drops in next to a game with no
-# extra DLLs alongside it. Linking fully static bundles libgcc, libstdc++, and libwinpthread
-# (pulled in by std::thread/std::mutex) into the DLL. Only the C ABI crosses the boundary, so
-# a self-contained runtime is safe. Test executables link static for the same reason.
+# Fully static, because no other DLL is put next to the game.
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "-static")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "-static")
 

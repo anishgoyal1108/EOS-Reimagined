@@ -15,14 +15,10 @@ option(BUILD_MANAGER "Build the EOS Reimagined desktop manager" OFF)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/compiler_warnings.cmake)
 
-# Vendored, audited crypto primitives (X25519, ChaCha20-Poly1305) for the authenticated mesh. Built
-# in its own target so project warnings do not apply to third-party source. See wiki/developers/internals/adr/0001.
+# A target of its own, so the project's warnings do not apply to the vendored source.
 add_subdirectory(third_party/monocypher)
 
-# A precise, artifact-specific build id for the trace and runtime.json metadata: a base version plus
-# the git revision (with a -dirty marker) when the tree is a working checkout, so two alpha traces can
-# be tied to the exact build that produced them. Injected as a compile definition read by tracer.cpp;
-# a build outside a git checkout still gets the version.
+# Version, revision and a -dirty mark for the traces; outside a git checkout only the version.
 set(EOSR_VERSION "0.1.0-alpha" CACHE STRING "Release version embedded in runtime metadata")
 set(EOSR_BUILD_REVISION "" CACHE STRING "Exact source revision embedded by release builds")
 find_package(Git QUIET)
@@ -43,17 +39,7 @@ else()
     set(EOSR_BUILD_ID "eosr ${EOSR_VERSION} (${EOSR_GIT_REV})")
 endif()
 
-# ---------------------------------------------------------------------------
-# eosr_mesh: the portable identity + authenticated-channel primitives.
-#
-# These are the pieces the manager's managed-session control plane reuses so it
-# authenticates peers with the exact same key-derived Noise XX identity the
-# in-game mesh uses, without pulling in the EOS interface implementations, the
-# tracer/runtime, or the flat ABI. The SDK links it transitively through
-# eosr_core; the manager links it directly. It must stay free of any GUI, EOS
-# interface, tracer, or socket-driver dependency (message_router — which does
-# touch those — deliberately stays in eosr_core). See adr/0001.
-# ---------------------------------------------------------------------------
+# Identity and sealed channel, shared by the SDK and the manager; no GUI, no EOS interface, no tracer.
 add_library(eosr_mesh STATIC
     src/common/crypto.cpp
     src/common/byte_buffer.cpp
@@ -68,14 +54,10 @@ target_include_directories(eosr_mesh PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include/eos
 )
 target_compile_definitions(eosr_mesh PUBLIC EOS_BUILDING_SDK=1)
-# Monocypher is used only by src/common/crypto.cpp and does not leak through
-# crypto.h, so keep it a private link of this library.
+# Only src/common/crypto.cpp uses Monocypher.
 target_link_libraries(eosr_mesh PRIVATE monocypher)
 
-# Portable OS primitives the identity/handshake and both meshes rest on: the RNG the identity is
-# minted from, the module-path lookup, and the UDP/TCP sockets + interface enumeration. Sockets and
-# net_iface live here (not eosr_core) so the manager's managed-session transport can reuse them
-# without linking the SDK's game message_router. See adr/0003.
+# Here and not in the core, so the manager can use the sockets without the game's message_router.
 if(WIN32)
     target_sources(eosr_mesh PRIVATE
         src/platform/rng_win32.cpp
@@ -99,8 +81,7 @@ endif()
 
 eosr_apply_warnings(eosr_mesh)
 
-# Linked into the shared library through eosr_core, so it must be position-
-# independent with a hidden symbol surface exactly like the core.
+# It ends up in the shared library, so its code is position-independent and its symbols are hidden.
 set_target_properties(eosr_mesh PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     C_VISIBILITY_PRESET hidden
@@ -108,8 +89,7 @@ set_target_properties(eosr_mesh PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-# Portable, OS-agnostic core. Platform-specific code will live under src/platform/ and be
-# added per-OS in a later commit; nothing here touches an OS API directly.
+# The portable core; code for one system belongs in src/platform.
 add_library(eosr_core STATIC
     src/common/ids.cpp
     src/common/eos_names.cpp
@@ -186,22 +166,17 @@ target_compile_definitions(eosr_core PRIVATE
     "EOSR_BUILD_CONFIG=\"$<CONFIG>\""
     "EOSR_BUILD_COMPILER=\"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\"")
 
-# The identity, crypto, and authenticated-channel primitives now live in eosr_mesh; the core links
-# it publicly so every interface and the flat ABI keep resolving those symbols transitively. Only
-# eosr_mesh depends on Monocypher.
+# Public, so the interfaces and the flat ABI get these symbols too.
 target_link_libraries(eosr_core PUBLIC eosr_mesh)
 
-# All OS-specific code now lives in eosr_mesh (sockets, net_iface, rng, paths) and reaches eosr_core
-# transitively through the public link above; src/net/message_router uses those symbols. Only the
-# Windows API-level compile definition stays here for the sources eosr_core still compiles.
+# For the sources that eosr_core compiles itself.
 if(WIN32)
     target_compile_definitions(eosr_core PRIVATE _WIN32_WINNT=0x0600)
 endif()
 
 eosr_apply_warnings(eosr_core)
 
-# The core is linked into the shared library below, so it must be position-independent, and its
-# symbols stay hidden — only the flat EOS_* entry points are exported.
+# The same as eosr_mesh: position-independent, and only the EOS_* entry points are exported.
 set_target_properties(eosr_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     C_VISIBILITY_PRESET hidden
@@ -209,9 +184,7 @@ set_target_properties(eosr_core PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-# The drop-in replacement: the flat C ABI over the portable core. The output is named exactly
-# like the library it replaces so a game loads it unchanged. Visibility is hidden, so the only
-# exported symbols are the EOS_* functions the vendored headers mark for export.
+# Named like the library it replaces, so a game loads it unchanged.
 add_library(eos_shared SHARED
     src/flat/eos_init_flat.cpp
     src/flat/eos_platform_flat.cpp
@@ -229,12 +202,7 @@ add_library(eos_shared SHARED
     src/flat/eos_userinfo_flat.cpp
     src/flat/generated/eos_stubs_flat.cpp
 )
-# Mono can propagate a managed delegate failure through a native callback as Windows structured
-# unwinding rather than a C++ exception. The default MSVC /EHsc skips catches and destructors in
-# that case, which would leave callback_manager::ticking_, sdk_platform::tick_depth_, and the
-# Platform Tick's thread-local execution scope permanently active. Keep asynchronous unwinding
-# limited to the sources that own such state, the router included; other platforms and sources
-# retain the project's normal exception model.
+# Mono unwinds through these files as a structured exception, which /EHsc would let pass the catches.
 if(MSVC)
     set_property(SOURCE
         src/core/callback_manager/callback_manager.cpp
@@ -265,8 +233,7 @@ if(WIN32)
 else()
     set_target_properties(eos_shared PROPERTIES
         OUTPUT_NAME "EOSSDK-Linux-Shipping" PREFIX "lib" SUFFIX ".so")
-    # -fvisibility=hidden does not hide the weak libstdc++ template instantiations the compiler
-    # emits with vague linkage, so pin the exported surface to EOS_* with a linker version script.
+    # Hidden visibility leaves the weak libstdc++ symbols exported, so a version script does the rest.
     include(CheckCXXSourceCompiles)
     set(eosr_version_script "${CMAKE_CURRENT_SOURCE_DIR}/cmake/eos_exports.map")
     set(CMAKE_REQUIRED_FLAGS "-Wl,--version-script=${eosr_version_script}")
@@ -278,14 +245,7 @@ else()
 endif()
 eosr_apply_warnings(eos_shared)
 
-# ---------------------------------------------------------------------------
-# eosr_companion: the command-line social companion.
-#
-# An SDK-side diagnostic and automation tool, so it always builds beside eos_shared (it is not a
-# manager component and is not gated by BUILD_MANAGER). It links only the portable socket shim and
-# byte codec from eosr_mesh plus the shared control protocol; it never loads or links the SDK, it
-# only speaks the loopback control channel to a running instance. See companion-client.qmd.
-# ---------------------------------------------------------------------------
+# The companion only speaks the loopback channel; it never links the SDK.
 add_executable(eosr_companion
     src/companion/main.cpp
     src/control/control_protocol.cpp
@@ -310,8 +270,7 @@ endif()
 eosr_apply_warnings(eosr_companion)
 
 if(BUILD_MANAGER)
-    # The manager vendors one pinned static GUI toolkit. Disable everything outside the desktop
-    # shell's needs before adding FLTK so no tools, shared GUI runtime, GL, or docs reach a package.
+    # Only what the manager's window needs of FLTK.
     set(FLTK_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
     set(FLTK_BUILD_FORMS OFF CACHE BOOL "" FORCE)
     set(FLTK_BUILD_FLUID OFF CACHE BOOL "" FORCE)
@@ -361,9 +320,7 @@ if(BUILD_MANAGER)
     target_include_directories(eosr_manager_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
     target_compile_definitions(eosr_manager_core PRIVATE
         "EOSR_MANAGER_BUILD_ID=\"${EOSR_BUILD_ID}\"")
-    # The managed-session control plane authenticates peers with the same key-derived Noise XX
-    # identity the game mesh uses, reusing eosr_mesh's identity/channel/wire + socket primitives
-    # without pulling in the SDK's game message_router. See adr/0003.
+    # The sealed channel of the mesh without the game's message_router.
     target_link_libraries(eosr_manager_core PUBLIC eosr_mesh)
     eosr_apply_warnings(eosr_manager_core)
 
@@ -445,8 +402,7 @@ if(BUILD_MANAGER)
         target_link_options(eosr_manager_cli PRIVATE -static -static-libgcc -static-libstdc++)
     endif()
 
-    # A GUI dependency in any SDK target — including the shared mesh library the manager also
-    # links — is an architectural failure, not a packaging detail.
+    # No SDK target may depend on the GUI toolkit.
     get_target_property(eosr_core_links eosr_core LINK_LIBRARIES)
     get_target_property(eos_shared_links eos_shared LINK_LIBRARIES)
     get_target_property(eosr_mesh_links eosr_mesh LINK_LIBRARIES)

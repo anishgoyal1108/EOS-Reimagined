@@ -1,7 +1,6 @@
 name: CI
 
-# Manual only: this project builds a drop-in library, and we run the matrix on demand rather
-# than on every push.
+# Started by hand only.
 on:
   workflow_dispatch:
 
