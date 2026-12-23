@@ -237,6 +237,27 @@ bool sdk_lobby::authority_available(const lobby& entry) const {
             connected_peers_.count(entry.infos.owner_id) != 0);
 }
 
+static_assert(offsetof(EOS_Lobby_CreateLobbyCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+static_assert(offsetof(EOS_Lobby_DestroyLobbyCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+static_assert(offsetof(EOS_Lobby_JoinLobbyCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+static_assert(offsetof(EOS_Lobby_LeaveLobbyCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+static_assert(offsetof(EOS_Lobby_UpdateLobbyCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+static_assert(offsetof(EOS_Lobby_PromoteMemberCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+static_assert(offsetof(EOS_Lobby_KickMemberCallbackInfo, LobbyId) ==
+                  offsetof(lobby_id_completion, lobby_id), "LobbyId follows the common prefix");
+
+void fill_lobby_id_completion(void* payload, void* client_data, const std::string& lobby_id) {
+    lobby_id_completion* info = static_cast<lobby_id_completion*>(payload);
+    info->client_data = client_data;
+    info->lobby_id = duplicate(lobby_id);
+}
+
 void remove_member(lobby_infos& infos, const std::string& user_id) {
     for (std::size_t i = 0; i < infos.members.size(); ++i) {
         if (infos.members[i].user_id == user_id) {

@@ -60,11 +60,7 @@ void sdk_lobby::begin_remote_leave(lobby& entry, callback_type_id type, std::siz
 
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(type, info_size, delegate);
-    common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
-    prefix->client_data = client_data;
-    char** id_field = reinterpret_cast<char**>(static_cast<char*>(payload) +
-                                               sizeof(common_completion_prefix));
-    *id_field = const_cast<char*>(duplicate(entry.infos.lobby_id));
+    fill_lobby_id_completion(payload, client_data, entry.infos.lobby_id);
 
     pending_mutation pending;
     pending.kind = pending_mutation::leaving;

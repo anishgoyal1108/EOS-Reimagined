@@ -286,13 +286,8 @@ bool sdk_lobby::deliver_id(callback_type_id type, std::size_t info_size,
     }
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(type, info_size, delegate);
-    common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
-    prefix->result_code = code;
-    prefix->client_data = client_data;
-    // Every id-bearing lobby callback puts the LobbyId right after the common prefix.
-    char** id_field = reinterpret_cast<char**>(static_cast<char*>(payload) +
-                                               sizeof(common_completion_prefix));
-    *id_field = const_cast<char*>(duplicate(lobby_id));
+    static_cast<lobby_id_completion*>(payload)->result_code = code;
+    fill_lobby_id_completion(payload, client_data, lobby_id);
     result->set_done(true);
     return callbacks_.add_callback(this, std::move(result));
 }
@@ -649,11 +644,7 @@ void sdk_lobby::request_member_update(const lobby& entry, const lobby_member& se
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(
         cb_update, sizeof(EOS_Lobby_UpdateLobbyCallbackInfo), delegate);
-    common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
-    prefix->client_data = client_data;
-    char** id_field = reinterpret_cast<char**>(static_cast<char*>(payload) +
-                                               sizeof(common_completion_prefix));
-    *id_field = const_cast<char*>(duplicate(entry.infos.lobby_id));
+    fill_lobby_id_completion(payload, client_data, entry.infos.lobby_id);
 
     pending_mutation pending;
     pending.kind = pending_mutation::updating;
@@ -1426,12 +1417,9 @@ void sdk_lobby::free_callback(frame_result& result) {
     const callback_type_id type = result.type_id();
     if (type == cb_create || type == cb_destroy || type == cb_join || type == cb_leave ||
         type == cb_update || type == cb_promote || type == cb_kick) {
-        // Every id-bearing lobby callback owns a duplicated LobbyId right after the common prefix.
-        char** id_field = reinterpret_cast<char**>(
-            reinterpret_cast<char*>(result.get_callback<common_completion_prefix>()) +
-            sizeof(common_completion_prefix));
-        delete[] *id_field;
-        *id_field = 0;
+        lobby_id_completion* info = result.get_callback<lobby_id_completion>();
+        delete[] info->lobby_id;
+        info->lobby_id = 0;
     } else if (type == cb_notify_update) {
         EOS_Lobby_LobbyUpdateReceivedCallbackInfo* info =
             result.get_callback<EOS_Lobby_LobbyUpdateReceivedCallbackInfo>();

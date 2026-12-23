@@ -741,11 +741,7 @@ void sdk_lobby::start_join(lobby_infos target, EOS_ProductUserId local_user,
 
     std::unique_ptr<frame_result> result(new frame_result());
     void* payload = result->create_callback(cb_join, info_size, delegate);
-    common_completion_prefix* prefix = static_cast<common_completion_prefix*>(payload);
-    prefix->client_data = client_data;
-    char** id_field = reinterpret_cast<char**>(static_cast<char*>(payload) +
-                                               sizeof(common_completion_prefix));
-    *id_field = const_cast<char*>(duplicate(joining.infos.lobby_id));
+    fill_lobby_id_completion(payload, client_data, joining.infos.lobby_id);
     pending_join pending;
     pending.request.request_id = allocate_request_id();
     pending.request.lobby_id = joining.infos.lobby_id;
