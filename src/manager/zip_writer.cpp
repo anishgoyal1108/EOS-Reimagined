@@ -1,5 +1,7 @@
 #include "manager/zip_writer.h"
 
+#include <array>
+
 #include "manager/manager_paths.h"
 #include "manager/run_service.h"
 
@@ -39,23 +41,23 @@ void put_le32(std::vector<u8>& out, u32 value) {
     out.push_back(static_cast<u8>((value >> 24) & 0xff));
 }
 
+// Standard CRC-32 with the reflected polynomial 0xEDB88320.
+std::array<u32, 256> make_crc_table() {
+    std::array<u32, 256> table;
+    for (u32 i = 0; i < table.size(); i++) {
+        u32 crc = i;
+        for (int bit = 0; bit < 8; bit++) {
+            crc = (crc & 1u) ? (0xEDB88320u ^ (crc >> 1)) : (crc >> 1);
+        }
+        table[i] = crc;
+    }
+    return table;
+}
+
 } // namespace
 
 u32 zip_crc32(const u8* data, std::size_t len) {
-    // Standard CRC-32 with the reflected polynomial 0xEDB88320. The 256-entry table is built once on
-    // first use; a function-local static is initialized in a thread-safe way under C++11.
-    static u32 table[256];
-    static bool ready = false;
-    if (!ready) {
-        for (u32 i = 0; i < 256; i++) {
-            u32 crc = i;
-            for (int bit = 0; bit < 8; bit++) {
-                crc = (crc & 1u) ? (0xEDB88320u ^ (crc >> 1)) : (crc >> 1);
-            }
-            table[i] = crc;
-        }
-        ready = true;
-    }
+    static const std::array<u32, 256> table = make_crc_table();
     u32 crc = 0xFFFFFFFFu;
     for (std::size_t i = 0; i < len; i++) {
         crc = table[(crc ^ data[i]) & 0xffu] ^ (crc >> 8);

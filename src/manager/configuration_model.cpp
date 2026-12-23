@@ -295,46 +295,49 @@ configuration_save_result save_result(configuration_save_code code, const std::s
     return out;
 }
 
+std::vector<configuration_field> make_configuration_fields() {
+    std::vector<configuration_field> fields;
+    fields.push_back(field("display_name", "EOSR_DISPLAY_NAME", "Identity",
+                           configuration_field_kind::text));
+    fields.push_back(field("locale", "EOSR_LOCALE", "Language",
+                           configuration_field_kind::text));
+    fields.push_back(field("discovery_ports", "EOSR_DISCOVERY_PORTS", "LAN",
+                           configuration_field_kind::port_range));
+    fields.push_back(field("mesh_port", "EOSR_MESH_PORT", "LAN",
+                           configuration_field_kind::integer));
+    fields.push_back(field("peer_seeds", "EOSR_PEER_SEEDS", "LAN",
+                           configuration_field_kind::string_list));
+    fields.push_back(field("enable_lan", "EOSR_ENABLE_LAN", "LAN",
+                           configuration_field_kind::boolean));
+    fields.push_back(field("peer_timeout_seconds", "EOSR_PEER_TIMEOUT_SECONDS", "Connection",
+                           configuration_field_kind::integer));
+    fields.push_back(field("dial_timeout_seconds", "EOSR_DIAL_TIMEOUT_SECONDS", "Connection",
+                           configuration_field_kind::integer));
+    fields.push_back(field("handshake_timeout_seconds", "EOSR_HANDSHAKE_TIMEOUT_SECONDS",
+                           "Connection", configuration_field_kind::integer));
+    fields.push_back(field("log_level", "EOSR_LOG_LEVEL", "Diagnostics",
+                           configuration_field_kind::choice));
+    fields.push_back(field("trace_level", "EOSR_TRACE", "Diagnostics",
+                           configuration_field_kind::choice));
+    fields.push_back(field("trace_dir", "EOSR_TRACE_DIR", "Diagnostics",
+                           configuration_field_kind::text));
+    fields.push_back(field("trace_max_bytes", "EOSR_TRACE_MAX_BYTES", "Diagnostics",
+                           configuration_field_kind::integer));
+    fields.push_back(field("trace_max_rotated_files", "EOSR_TRACE_MAX_ROTATED",
+                           "Diagnostics", configuration_field_kind::integer));
+    fields.push_back(field("instance_label", "EOSR_INSTANCE_LABEL", "Identity",
+                           configuration_field_kind::text));
+    fields.push_back(field("enable_overlay", "EOSR_ENABLE_OVERLAY", "Compatibility",
+                           configuration_field_kind::boolean, false));
+    fields.push_back(field("unlock_dlcs", "EOSR_UNLOCK_DLCS", "Compatibility",
+                           configuration_field_kind::boolean, false));
+    return fields;
+}
+
 } // namespace
 
 const std::vector<configuration_field>& configuration_fields() {
-    static std::vector<configuration_field> fields;
-    if (fields.empty()) {
-        fields.push_back(field("display_name", "EOSR_DISPLAY_NAME", "Identity",
-                               configuration_field_kind::text));
-        fields.push_back(field("locale", "EOSR_LOCALE", "Language",
-                               configuration_field_kind::text));
-        fields.push_back(field("discovery_ports", "EOSR_DISCOVERY_PORTS", "LAN",
-                               configuration_field_kind::port_range));
-        fields.push_back(field("mesh_port", "EOSR_MESH_PORT", "LAN",
-                               configuration_field_kind::integer));
-        fields.push_back(field("peer_seeds", "EOSR_PEER_SEEDS", "LAN",
-                               configuration_field_kind::string_list));
-        fields.push_back(field("enable_lan", "EOSR_ENABLE_LAN", "LAN",
-                               configuration_field_kind::boolean));
-        fields.push_back(field("peer_timeout_seconds", "EOSR_PEER_TIMEOUT_SECONDS", "Connection",
-                               configuration_field_kind::integer));
-        fields.push_back(field("dial_timeout_seconds", "EOSR_DIAL_TIMEOUT_SECONDS", "Connection",
-                               configuration_field_kind::integer));
-        fields.push_back(field("handshake_timeout_seconds", "EOSR_HANDSHAKE_TIMEOUT_SECONDS",
-                               "Connection", configuration_field_kind::integer));
-        fields.push_back(field("log_level", "EOSR_LOG_LEVEL", "Diagnostics",
-                               configuration_field_kind::choice));
-        fields.push_back(field("trace_level", "EOSR_TRACE", "Diagnostics",
-                               configuration_field_kind::choice));
-        fields.push_back(field("trace_dir", "EOSR_TRACE_DIR", "Diagnostics",
-                               configuration_field_kind::text));
-        fields.push_back(field("trace_max_bytes", "EOSR_TRACE_MAX_BYTES", "Diagnostics",
-                               configuration_field_kind::integer));
-        fields.push_back(field("trace_max_rotated_files", "EOSR_TRACE_MAX_ROTATED",
-                               "Diagnostics", configuration_field_kind::integer));
-        fields.push_back(field("instance_label", "EOSR_INSTANCE_LABEL", "Identity",
-                               configuration_field_kind::text));
-        fields.push_back(field("enable_overlay", "EOSR_ENABLE_OVERLAY", "Compatibility",
-                               configuration_field_kind::boolean, false));
-        fields.push_back(field("unlock_dlcs", "EOSR_UNLOCK_DLCS", "Compatibility",
-                               configuration_field_kind::boolean, false));
-    }
+    static const std::vector<configuration_field> fields = make_configuration_fields();
     return fields;
 }
 
