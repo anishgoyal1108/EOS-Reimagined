@@ -89,8 +89,7 @@ def main() -> int:
         ns_a = "identity#" + "1" * 32
         ns_b = "identity#" + "2" * 32
         user_a = "puid#" + "3" * 32
-        # Deliberately reuse the token text under another namespace. The merger must neither
-        # intersect it nor treat it as a cross-capture identity.
+        # The same text under another kind must not count as the same identity.
         user_b = user_a
         lobby_a = "lobby#" + "5" * 32
         trace_a = root / "run-a.jsonl"

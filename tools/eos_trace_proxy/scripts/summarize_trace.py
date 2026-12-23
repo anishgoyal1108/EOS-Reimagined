@@ -160,9 +160,7 @@ def apply_capture_permission_observations(result, capture_id, facts):
     ]
     managed_metadata = result.setdefault("static_analysis", {}).setdefault(
         "managed_metadata", {})
-    # create_defaults is the manifest's canonical existing field.  Remove the
-    # short-lived nested representation emitted by an earlier generator draft
-    # so a regenerated artifact cannot retain two contradictory defaults.
+    # Older summaries hold a second copy of these defaults.
     managed_metadata.pop("lobby", None)
     defaults = managed_metadata.setdefault("create_defaults", {})
     prior_evidence = defaults.get("permission_level_evidence")

@@ -132,8 +132,7 @@ class PeImage:
         functions_rva = self._u32(directory + 28)
         names_rva = self._u32(directory + 32)
         ordinals_rva = self._u32(directory + 36)
-        # Multiple export names may legally point at the same function-table
-        # index, so NumberOfNames can exceed NumberOfFunctions.
+        # Several names may point at one function.
         if function_count > 100_000 or name_count > 100_000:
             raise PeError(f"{self.path}: unreasonable export table")
 

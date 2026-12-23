@@ -147,8 +147,7 @@ int wmain(int argc, wchar_t** argv) {
     fire_lobby(lobby_b);
     if (lobby_update_a != 1 || lobby_update_b != 2) return 26;
 
-    // Platform A's pending search is retired, while platform B's callback is
-    // delivered once with the application's original ClientData.
+    // The search of A is gone; that of B completes once, with its own ClientData.
     fire_search(search_a);
     fire_search(search_b);
     fire_search(search_b);
@@ -159,8 +158,7 @@ int wmain(int argc, wchar_t** argv) {
     fire_search(search_b);
     if (lobby_update_b != 2 || search_callback_b != 1) return 27;
 
-    // Successful shutdown clears both notification and pending completion
-    // registries, even when the genuine test DLL later replays stale tokens.
+    // Also when the test DLL sends old tokens again.
     const auto shutdown_lobby = get_lobby(platform_a);
     EOS_HLobbySearch shutdown_search{};
     int shutdown_notification{};

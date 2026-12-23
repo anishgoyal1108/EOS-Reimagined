@@ -9,13 +9,10 @@ inline constexpr std::uint64_t log_flush_interval_ms = 1000;
 
 inline bool is_immediate_flush_boundary(std::string_view direction,
                                         std::string_view function) noexcept {
-    // Proxy lifecycle/error records are emitted at the nearest safe point after the loader has
-    // handed control to us. Do not perform file I/O from DllMain while the loader lock is held.
+    // Written later, because no file may be used in DllMain under the loader's lock.
     if (direction == "proxy_lifecycle" || direction == "proxy_error") return true;
 
-    // EOS_Initialize is reached through the generic resolver and therefore has only a call record.
-    // Release and Shutdown have detailed call/return records; both sides are intentionally durable
-    // because a crash or hang inside the genuine SDK is itself useful evidence.
+    // On disk at once, because the genuine SDK may crash or hang here. Initialize has only a call record.
     return function == "EOS_Initialize" || function == "EOS_Platform_Release" ||
            function == "EOS_Shutdown";
 }

@@ -32,9 +32,7 @@ def header_exports(headers: pathlib.Path) -> tuple[list[Export], dict[str, str]]
 
 
 def def_identifier(value: str) -> str:
-    # link.exe treats quotes on a forwarder RHS as an internal symbol name.
-    # Official EOS exports and our deliberately simple renamed module fit this
-    # conservative grammar, keeping the generated .def unambiguous.
+    # link.exe would take quotes as part of the name, so only plain names are allowed.
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
         raise ValueError(f"unsupported .def identifier: {value!r}")
     return value
@@ -102,13 +100,7 @@ def main() -> int:
         generic_stub_count = 0
         for item in exports:
             is_detailed = item.name in detailed_wrappers if item.name else False
-            # A named export does not need a vendored declaration to use the
-            # x64 argument-opaque trampoline.  The trampoline records only the
-            # symbol name, preserves all ABI argument registers, and tail-jumps
-            # to the genuine function resolved by name.  This lets an
-            # original-derived build cover legacy SDK names that are absent
-            # from the current headers without guessing their signatures or
-            # inspecting potentially sensitive arguments.
+            # Without a declaration the trampoline records the name and leaves the arguments untouched.
             is_generic = bool(item.name and not is_detailed)
             is_wrapped = is_detailed or is_generic
             ordinal = f" @{item.ordinal}" if args.original else ""

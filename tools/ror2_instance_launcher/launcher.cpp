@@ -94,9 +94,7 @@ struct child_process {
     void close() noexcept {
         if (!handle) return;
         if (terminate_if_uncommitted && WaitForSingleObject(handle, 0) == WAIT_TIMEOUT) {
-            // This handle identifies only the process created by this launcher. If validation
-            // fails before a successful manifest is durable, do not leave an unverified game
-            // instance running against the staged SDK.
+            // Only our own child, and only while its manifest is not written.
             if (TerminateProcess(handle, ERROR_CANCELLED)) {
                 (void)WaitForSingleObject(handle, 5000);
             }
@@ -485,8 +483,7 @@ BOOL CALLBACK find_process_window(HWND window, LPARAM data) {
     const auto height = static_cast<unsigned long long>(std::max(0L, bounds.bottom - bounds.top));
     const unsigned long long area = width * height;
     if (area > search->area || (area == search->area && !search->window)) {
-        // Do not require a caption: Unity's replacement window can be visible before it assigns
-        // one, and that is precisely the window the launcher must label and place.
+        // Unity's new window can be visible before it has a caption.
         search->window = window;
         search->area = area;
     }
@@ -596,8 +593,7 @@ bool try_place_process_on_secondary(const process_window_placement& placement,
     if (!desired_outer_size(window, width, height)) {
         return reject("required outer size could not be calculated from the current window styles");
     }
-    // UI evidence is defined in exact client pixels. Shrinking to fit would silently invalidate
-    // every screenshot coordinate, so a too-small secondary work area fails closed.
+    // A smaller window would make every click and screenshot wrong.
     if (width > work_width || height > work_height) {
         return reject("secondary work area cannot contain an exact 1280x720 client window");
     }
@@ -605,17 +601,13 @@ bool try_place_process_on_secondary(const process_window_placement& placement,
                       ? target.work.left + (placement.slot == 0 ? 0 : work_width - width)
                       : target.work.left + std::max(0, (work_width - width) / 2);
     const int y = target.work.top + std::max(0, (work_height - height) / 2);
-    // An already exact window proves the geometry contract without synchronously messaging its
-    // UI thread. This matters while ASan-instrumented Unity scans assemblies: a redundant
-    // WM_SETTEXT can time out even though the caption and placement already remain exact.
+    // Setting the caption again can time out while Unity is busy.
     std::string existing_mismatch;
     if (current_window_matches_contract(placement, target, window, &existing_mismatch)) {
         if (mismatch) mismatch->clear();
         return true;
     }
-    // Maintenance must never steal focus from the role currently controlled by PID. The owned
-    // windowed arguments keep Unity out of fullscreen/maximized state; this show request only makes
-    // a replacement startup window visible without activating it.
+    // Shown without taking the focus from the other window.
     (void)ShowWindowAsync(window, SW_SHOWNOACTIVATE);
     DWORD_PTR title_result = FALSE;
     SetLastError(ERROR_SUCCESS);
@@ -642,8 +634,7 @@ void place_process_on_secondary(const process_window_placement& placement,
                                 const monitor_target& target) {
     const ULONGLONG deadline = GetTickCount64() + 90000;
     do {
-        // Re-enumerate on every attempt. The previous HWND may have been destroyed between
-        // discovery and placement while Unity swaps its startup window for the game window.
+        // The last window may be gone, so it is looked up again.
         if (try_place_process_on_secondary(placement, target)) return;
         Sleep(250);
     } while (GetTickCount64() < deadline);
@@ -656,8 +647,7 @@ void maintain_process_windows(const std::vector<process_window_placement>& place
     const std::size_t attempt_limit = ror2_launcher::window_reapply_attempt_limit(duration_ms);
     for (std::size_t attempt = 0; attempt < attempt_limit; ++attempt) {
         for (const process_window_placement& placement : placements) {
-            // A missing or just-destroyed window is transient during Unity startup. Later bounded
-            // passes rediscover the current HWND instead of failing the otherwise valid launch.
+            // No failure: Unity may be changing its window, and a later look finds it.
             (void)try_place_process_on_secondary(placement, target);
         }
         if (attempt + 1 == attempt_limit) break;
@@ -697,8 +687,7 @@ void require_final_window_contract(
                                          " failed final window verification: " + error.what());
             }
         }
-        // Both roles must be exact in this same poll. A success observed for one role on an
-        // earlier pass cannot mask a later replacement, resize, move, or identity failure.
+        // Both in this same look.
         if (all_verified) return;
         if (attempt + 1 == attempt_limit) break;
         const ULONGLONG now = GetTickCount64();
@@ -805,9 +794,7 @@ void set_emulator_environment(environment_map& environment, const settings_map& 
     environment[L"EOSR_DATA_DIR"] = widen(require(settings, (base + "_data_dir").c_str()));
     environment[L"EOSR_CONFIG"] = widen(require(settings, (base + "_config").c_str()));
     environment[L"EOSR_RUN_DIR"] = widen(require(settings, (base + "_run_dir").c_str()));
-    // The paired proxy preserves every API call/return and Tick boundary needed by M6. Keep the
-    // emulator's complementary stream at lifecycle level so it records identities, async pairs,
-    // notifications, and network events without reopening its trace file for every rendered frame.
+    // The proxy records every call already, so the emulator writes only the lifecycle.
     environment[L"EOSR_TRACE"] = ror2_launcher::emulator_trace_level();
     environment[L"EOSR_INSTANCE_LABEL"] = widen(require(settings, (base + "_instance").c_str()));
     environment[L"EOSR_DISPLAY_NAME"] = widen(require(settings, (base + "_display").c_str()));
@@ -1083,8 +1070,7 @@ int run() {
     environment_map host_environment = inherited_environment();
     environment_map client_environment = host_environment;
     if (release_hybrid) {
-        // Do not let the fallback inherit a terminal/session sanitizer contract. The Release
-        // profile neither configures nor claims an in-process sanitizer.
+        // A build without ASan must not take over the shell's options.
         host_environment.erase(L"ASAN_OPTIONS");
         client_environment.erase(L"ASAN_OPTIONS");
     }
@@ -1232,9 +1218,7 @@ int run() {
         try {
             require_final_window_contract(direct_placements, second_monitor);
         } catch (const std::exception& error) {
-            // Preserve the real child identities in a fail-closed diagnostic manifest. The outer
-            // safety handler deliberately will not replace an already-created manifest, and the
-            // uncommitted child guards still terminate these exact launcher-owned processes.
+            // The manifest names the children even now; the guards still end them.
             (void)write_manifest(
                 manifest, "failed", mode, host_process.pid, client_process.pid, error.what(), {},
                 {}, {}, {}, {}, {}, {}, host_process.expected_image,

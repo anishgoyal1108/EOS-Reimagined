@@ -42,8 +42,7 @@ bool is_owned_override(const std::wstring& argument) {
 }
 
 std::vector<std::wstring> parse_configured_arguments(const std::wstring& arguments) {
-    // CommandLineToArgvW needs an argv[0]. A fixed dummy executable lets validation recognize
-    // quoted standalone switches instead of relying on unsafe substring matching.
+    // CommandLineToArgvW expects a program name first.
     const std::wstring command_line = L"ror2-launch-contract " + arguments;
     int argument_count = 0;
     argv_ptr parsed(CommandLineToArgvW(command_line.c_str(), &argument_count));
@@ -64,8 +63,7 @@ std::wstring serialize_argument(const std::wstring& argument) {
         return argument;
     }
 
-    // Apply the Windows argv quoting rules so a configured quote or trailing backslash can never
-    // consume the launcher-owned tail when CreateProcessW reparses the complete command line.
+    // By the Windows rules, so a quote or a last backslash cannot swallow what follows.
     std::wstring result(1, L'\"');
     std::size_t backslashes = 0;
     for (const wchar_t character : argument) {

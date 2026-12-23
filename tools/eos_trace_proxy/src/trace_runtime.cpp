@@ -323,8 +323,7 @@ std::string attribute_digest(const EOS_Lobby_AttributeData* attribute) {
     if (!bounded_c_string(attribute->Key, EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH, key))
         return "null";
 
-    // Type-tag the canonical bytes and include the key. Numeric values use exact bits so locale,
-    // signed formatting, NaNs, and negative zero cannot change the comparison token.
+    // The exact bits, so neither the locale nor a NaN or a negative zero changes the token.
     std::string canonical;
     canonical.reserve(key.size() + 64);
     canonical.append(key.data(), key.size());
@@ -441,12 +440,7 @@ std::uint64_t log_event(const char* direction, const char* function, const event
             total_written += written;
         }
 
-        // Write every complete JSONL record immediately and in order, but do not turn every EOS call
-        // into a storage barrier. RoR2 performs dozens of ordinary Lobby/Connect reads per frame; a
-        // FlushFileBuffers for each record consumed roughly 100 ms of every lobby frame in M6. All
-        // traffic now shares a one-second bounded hard-flush cadence. Critical proxy/EOS lifecycle
-        // boundaries remain immediately durable, including genuine-DLL load/error evidence and both
-        // sides of Platform_Release/Shutdown.
+        // A flush for every record cost 100 ms a frame, so ordinary ones share one flush a second.
         const ULONGLONG now_ms = GetTickCount64();
         if (record_complete &&
             flush_policy.should_flush(now_ms, direction ? direction : "", function ? function : "")) {
@@ -455,8 +449,7 @@ std::uint64_t log_event(const char* direction, const char* function, const event
             }
         }
         if (!record_complete) {
-            // Stop at the incomplete tail instead of appending later records after it. Readers already
-            // treat a final partial JSONL line as non-evidence; the complete prefix remains reviewable.
+            // A reader takes everything before a torn last line.
             CloseHandle(log_file);
             log_file = INVALID_HANDLE_VALUE;
             OutputDebugStringW(L"EOS trace proxy: unable to append a complete JSONL record\n");

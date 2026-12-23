@@ -26,14 +26,12 @@ std::string json_string(const char* value, std::size_t maximum = 256);
 std::string json_string(const std::string& value);
 std::string pseudonym(EOS_ProductUserId value);
 std::string pseudonym_lobby(const char* value);
-// Opaque process handles are useful only for joining records inside one trace. They are run-keyed
-// before being written so a virtual address is never exposed.
+// A key of the run hides the address.
 std::string pseudonym_handle(const char* kind, const void* value);
 std::string attribute_json(const EOS_Lobby_AttributeData* attribute);
 void* original_symbol(const char* name);
 
-// Completion/notification records emitted synchronously by the wrapped Platform_Tick inherit its
-// call order. A callback delivered on another thread intentionally receives no tick_order.
+// Only for callbacks on the thread that runs Platform_Tick.
 class tick_scope {
 public:
     explicit tick_scope(std::uint64_t order);
@@ -51,13 +49,7 @@ Function original(const char* name) {
     return reinterpret_cast<Function>(original_symbol(name));
 }
 
-/**
- * Registry for one-shot callback contexts. A callback first acquires shared
- * ownership and atomically removes its monotonically unique opaque token.
- * Duplicate or late callbacks are ignored; tokens are never recycled, which
- * prevents an ABA match with a newer request context. Optional owner handles
- * allow teardown to retire only one platform's Lobby/search requests.
- */
+// One-shot callback contexts by a token that is never used again, so a late callback finds nothing.
 class pending_contexts {
 public:
     template <typename T>
@@ -93,12 +85,7 @@ private:
     std::uintptr_t next_token_{1};
 };
 
-/**
- * Context registry for notification callbacks. The opaque token handed to EOS
- * is only used as a lookup key. Remove calls invoke EOS first and then erase
- * the registry entry; platform teardown can erase every registration for its
- * Lobby handle. Callbacks already in flight retain shared ownership.
- */
+// Notification contexts by token; a callback that is already running keeps its own share.
 class notification_contexts {
 public:
     template <typename T>

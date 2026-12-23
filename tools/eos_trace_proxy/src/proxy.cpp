@@ -34,8 +34,7 @@ std::unordered_map<void*, void*> search_lobbies;
 struct details_evidence_binding {
     void* lobby{};
     void* search{};
-    // Render the correlation token at bind time so Search_Release can retire the raw handle
-    // without severing the evidence chain for a still-live details handle.
+    // Kept as text, so the details handle stays traceable after the search is released.
     std::string search_id{"null"};
     std::uint32_t search_index{};
     bool has_search_index{};
@@ -195,9 +194,7 @@ bool has_layout(const Options* options, std::int32_t minimum_version = 1) {
     return options && options->ApiVersion >= minimum_version;
 }
 
-// These are ABI boundaries, not feature defaults. EOS option structs grow by appending fields,
-// so a caller compiled against an older SDK owns only the prefix for its declared ApiVersion.
-// Never inspect a later field merely because the current headers contain it.
+// The versions that added the fields; an older game's struct ends before them.
 constexpr std::int32_t create_lobby_with_presence = 2;
 constexpr std::int32_t create_lobby_with_allow_invites = 3;
 constexpr std::int32_t join_lobby_with_presence = 2;
@@ -271,10 +268,7 @@ void forward_async(const char* name, Function function, Handle handle, const Opt
         function(handle, options, token, proxy_callback);
     }
 
-    // EOS asynchronous entry points return void. This boundary record is what
-    // lets a capture prove that a later completion was not invoked inline.
-    // If a genuine SDK violates that contract, its callback record will sort
-    // before this return record under the same correlation id.
+    // A callback record before this one would show that the SDK called back inside the call.
     event_data returned;
     returned.api_version = api_version(options);
     returned.local_user = local_user;
@@ -1185,8 +1179,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyModification_AddAttribute(
     EOS_HLobbyModification Handle, const EOS_LobbyModification_AddAttributeOptions* Options) {
     auto safe = std::string("{\"attribute\":") +
                 eos_trace::attribute_json(has_layout(Options) ? Options->Attribute : nullptr) +
-                // Both fields were already present in the v1 layout. The v2 API revision did not
-                // append Visibility, so retaining it for v1 is safe and preserves trace fidelity.
+                // The field is in version 1 already; version 2 added others.
                 ",\"visibility\":" + (has_layout(Options)
                     ? std::to_string(static_cast<std::int32_t>(Options->Visibility)) : "null") + "}";
     return invoke_result("EOS_LobbyModification_AddAttribute",

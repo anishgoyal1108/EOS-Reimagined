@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""inspect_game -- the EOS import census.
-
-Reads a game's binaries and answers one question: if our library replaced the real EOS SDK, would
-the game still load, and what would it be missing? It inspects only; it never stages or writes into
-a game directory. The report goes to inspection.json.
-
-The census walks every native module (PE and ELF) and every managed assembly under the target,
-recording:
-  * static native imports        -- a missing one of these is loader-fatal: the game never starts.
-  * delay-loaded native imports  -- a missing one fails at first call, not at load.
-  * .NET P/Invoke (ImplMap)      -- Unity/Mono games declare their EOS entry points here.
-  * dynamic-resolution candidates -- GetProcAddress/dlsym capability and unlinked EOS_* strings.
-
-Pure stdlib: this ships nothing and depends on nothing, like the rest of the project.
-"""
+"""Lists the EOS functions a game imports and which of them this library lacks; writes inspection.json."""
 
 import argparse
 import hashlib
@@ -24,10 +10,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# ---------------------------------------------------------------------------------------------
-# Small binary readers. Both formats are read straight out of the file image; we never load or
-# execute anything we are inspecting.
-# ---------------------------------------------------------------------------------------------
+# PE and ELF files are only read, never loaded.
 
 PE_MACHINE = {0x8664: "x86-64", 0x014C: "x86", 0xAA64: "arm64"}
 ELF_MACHINE = {0x3E: "x86-64", 0x03: "x86", 0xB7: "arm64"}
@@ -55,8 +38,7 @@ class Pe:
         self.plus = magic == 0x20B  # PE32+ (64-bit)
         self.image_base = struct.unpack_from("<Q" if self.plus else "<I", data,
                                              opt + (24 if self.plus else 28))[0]
-        # The data-directory array sits after the optional header's fixed part, which differs
-        # between PE32 and PE32+ only in the fields we skip over.
+        # The part before it differs in length between PE32 and PE32+.
         dd = opt + (112 if self.plus else 96)
         ndirs = struct.unpack_from("<I", data, opt + (108 if self.plus else 92))[0]
         self.dirs = []
@@ -131,8 +113,7 @@ class Pe:
         base = self.off(rva)
         if base is None:
             return out
-        # An import descriptor is 20 bytes; a delay descriptor is 32 and its name/thunk fields sit
-        # at different offsets. Both are terminated by an all-zero record.
+        # 32 bytes for a delayed import and 20 for a normal one; a record of zeros ends the table.
         stride = 32 if directory == 13 else 20
         i = 0
         while True:
@@ -143,8 +124,7 @@ class Pe:
             if not any(fields):
                 break
             if directory == 13:
-                # IMAGE_DELAYLOAD_DESCRIPTOR: attrs, DLL name, HMODULE, IAT, INT, bound, unload,
-                # timestamp. dlattrRva (bit 0) selects RVA fields; old descriptors store VAs.
+                # Bit 0 of the attributes means RVAs; older descriptors hold addresses.
                 attributes = fields[0]
                 if attributes & ~1:
                     raise ValueError("unsupported delay-import descriptor attributes")
@@ -301,13 +281,7 @@ def _metadata_table_row_size(table, rows, heap_sizes):
 
 
 def dotnet_pinvoke(meta, diagnostic=None):
-    """Decode exact P/Invoke declarations from the ECMA-335 ImplMap table.
-
-    Each result preserves the native entry point and scope plus the managed member token/name.
-    Merely finding an export-looking value elsewhere in #Strings is intentionally not evidence of
-    a P/Invoke declaration. When supplied, ``diagnostic`` distinguishes an exact empty table from
-    malformed metadata so a compatibility census cannot silently convert parse failure into safety.
-    """
+    """Reads the P/Invoke table; `diagnostic` tells an empty table from a broken one."""
     if diagnostic is not None:
         diagnostic.clear()
 
@@ -464,9 +438,6 @@ class Elf:
         self.ok = True
 
 
-# ---------------------------------------------------------------------------------------------
-# The census
-# ---------------------------------------------------------------------------------------------
 
 NATIVE_SUFFIX = {".exe", ".dll", ".so", ".node"}
 
@@ -765,16 +736,12 @@ def main():
 
     ref_symbols = set(reference.get("symbols", []))
 
-    # ImplMap rows are exact managed declarations and must remain requirements even when a supplied
-    # reference SDK does not export them. Raw image strings are only candidates: without relocation
-    # or disassembly evidence tying one to GetProcAddress/dlsym, they are not imports and must never
-    # be promoted to loader requirements (or hidden merely because they are not SDK exports).
+    # A string in the image is only a hint and never counts as an import; an ImplMap row does.
 
     def missing(mapping):
         return {s: mods for s, mods in sorted(mapping.items()) if s not in our_exports}
 
-    # This scanner does not perform disassembly, so it has no independently linked dynamic imports.
-    # Keep the field for report compatibility, but do not misclassify raw strings as resolver calls.
+    # Always empty, because nothing is disassembled; the report keeps the field.
     dynamic_only = {}
 
     census = {
@@ -799,8 +766,7 @@ def main():
             "optional_delayed": missing(delayed),
             # Declared by managed code, resolved on first managed call.
             "pinvoke_required": missing(pinvoke),
-            # Named in the image but resolved through GetProcAddress/dlsym; a null is the game's
-            # to handle, and most do not.
+            # Found by GetProcAddress or dlsym, so the game gets a null.
             "dynamic_required": missing(dynamic_only),
         },
     }

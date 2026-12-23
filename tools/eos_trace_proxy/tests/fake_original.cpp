@@ -55,9 +55,7 @@ EOS_DECLARE_FUNC(void) EOS_Platform_Tick(EOS_HPlatform platform) {
     slot.callback(&info);
 }
 
-// Legacy-layout probes deliberately pass the shorter v1/v2 option prefixes. The inert original
-// must stay argument-opaque too; the proxy is the component under test for any accidental suffix
-// read.
+// Reads no argument, because some callers here pass the shorter old structs.
 EOS_DECLARE_FUNC(void) EOS_Lobby_CreateLobby(
     EOS_HLobby, const EOS_Lobby_CreateLobbyOptions*, void*,
     const EOS_Lobby_OnCreateLobbyCallback) {}
@@ -89,8 +87,7 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_RemoveNotifyLobbyUpdateReceived(
     const auto index = lobby_index(lobby);
     const auto& slot = notification_slots[index];
     if (!slot.callback || slot.lobby != lobby || notification_id != 77 + index) return;
-    // Exercise the proxy guarantee that the context remains alive until the
-    // genuine remove call returns.
+    // The context must live until the genuine call returns.
     EOS_Lobby_LobbyUpdateReceivedCallbackInfo info{};
     info.ClientData = slot.client_data;
     info.LobbyId = index == 0 ? "fixture-lobby-a" : "fixture-lobby-b";

@@ -13,8 +13,7 @@ set(EOS_TRACE_HEADERS "${CMAKE_CURRENT_LIST_DIR}/../../include/eos" CACHE PATH
     "Directory containing the vendored EOS SDK headers")
 set(EOS_TRACE_ORIGINAL_DLL "" CACHE FILEPATH
     "Launcher-verified genuine EOS DLL used to preserve exact exports/ordinals")
-# Keep this fixed: wrapped calls load EOSSDKOriginal.dll in trace_runtime.cpp,
-# and PE forwarders must target the exact same module.
+# trace_runtime.cpp loads this very name, and the forwarders must name the same module.
 set(EOS_TRACE_FORWARD_MODULE "EOSSDKOriginal")
 
 set(generated_dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -71,8 +70,7 @@ if(MSVC)
     target_compile_options(eos_trace_proxy PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:/W4>
         $<$<COMPILE_LANGUAGE:CXX>:/permissive->
-        # A managed callback can cross this DLL as Windows structured unwinding. /EHa is required
-        # for tick_scope and callback-context destructors to clear their thread-local/owned state.
+        # Mono unwinds as a structured exception, and the destructors have to run for that too.
         $<$<COMPILE_LANGUAGE:CXX>:/EHa>)
 endif()
 set_target_properties(eos_trace_proxy PROPERTIES
@@ -147,8 +145,7 @@ if(BUILD_TESTING)
                 --probe "$<TARGET_FILE:eos_trace_m6_evidence_probe>"
                 --proxy "$<TARGET_FILE:eos_trace_proxy>")
     else()
-        # Static PE inspection only: this test reads the launcher DLL's export
-        # table and bytes but never loads or executes it.
+        # Only reads the DLL and never loads it.
         add_test(NAME eos_trace_proxy_original_export_parity
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/scripts/verify_exports.py"
                 --proxy "$<TARGET_FILE:eos_trace_proxy>"

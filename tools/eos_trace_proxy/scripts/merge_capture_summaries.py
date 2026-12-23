@@ -423,9 +423,7 @@ def apply_lobby_permission_observations(result: dict) -> None:
 
     managed_metadata = result.setdefault("static_analysis", {}).setdefault(
         "managed_metadata", {})
-    # create_defaults is the manifest's canonical existing field.  Drop the
-    # short-lived nested representation from an earlier generator draft so the
-    # checked artifact has exactly one authoritative permission default.
+    # Older summaries hold a second copy of these defaults.
     managed_metadata.pop("lobby", None)
     defaults = managed_metadata.setdefault("create_defaults", {})
     inherited_permission_level = defaults.get("permission_level")

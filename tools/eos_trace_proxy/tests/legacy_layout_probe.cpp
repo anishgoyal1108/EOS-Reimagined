@@ -11,8 +11,7 @@
 
 namespace {
 
-// Historical EOS prefixes. Later fields do not belong to callers compiled against these API
-// versions, even when the current header's struct happens to place one in tail padding.
+// A field in the padding of an old struct does not belong to its caller.
 struct create_lobby_v1 {
     std::int32_t ApiVersion;
     EOS_ProductUserId LocalUserId;
@@ -156,8 +155,7 @@ int wmain(int argc, wchar_t** argv) {
     create(nullptr, reinterpret_cast<const EOS_Lobby_CreateLobbyOptions*>(create_v1),
            nullptr, nullptr);
 
-    // In the v2 ABI, bAllowInvites aliases tail padding. Poison that padding so an invalid read is
-    // visible in the trace even though it cannot cross the guard page.
+    // bAllowInvites lies in the padding of version 2, where the guard page cannot catch a read.
     create_lobby_v2 create_v2{};
     create_v2.ApiVersion = 2;
     create_v2.MaxLobbyMembers = 5;
