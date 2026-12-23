@@ -56,15 +56,7 @@ install_result result(install_result_code code, const std::string& detail,
 }
 
 bool hash_valid(const std::string& hash) {
-    if (hash.size() != 64) {
-        return false;
-    }
-    for (std::size_t i = 0; i < hash.size(); i++) {
-        if (!((hash[i] >= '0' && hash[i] <= '9') || (hash[i] >= 'a' && hash[i] <= 'f'))) {
-            return false;
-        }
-    }
-    return true;
+    return is_lower_hex(hash, 64);
 }
 
 const char* kind_name(eos_binary_kind kind) {
@@ -212,6 +204,17 @@ std::string descriptor_json(const std::string& data_dir) {
     return serialize_json(descriptor);
 }
 
+json_value obsolete_journals_json(const installation_record& record) {
+    json_value obsolete = json_array();
+    for (std::size_t i = 0; i < record.obsolete_journals.size(); i++) {
+        json_value item = json_object();
+        item.members["path"] = json_string(record.obsolete_journals[i].first);
+        item.members["sha256"] = json_string(record.obsolete_journals[i].second);
+        obsolete.elements.push_back(item);
+    }
+    return obsolete;
+}
+
 json_value record_json(const installation_record& record, bool include_journal_hash) {
     json_value out = json_object();
     out.members["artifact_path"] = json_string(record.artifact_path);
@@ -223,14 +226,7 @@ json_value record_json(const installation_record& record, bool include_journal_h
     out.members["journal_path"] = json_string(record.journal_path);
     if (include_journal_hash) {
         out.members["journal_sha256"] = json_string(record.journal_sha256);
-        json_value obsolete = json_array();
-        for (std::size_t i = 0; i < record.obsolete_journals.size(); i++) {
-            json_value item = json_object();
-            item.members["path"] = json_string(record.obsolete_journals[i].first);
-            item.members["sha256"] = json_string(record.obsolete_journals[i].second);
-            obsolete.elements.push_back(item);
-        }
-        out.members["obsolete_journals"] = obsolete;
+        out.members["obsolete_journals"] = obsolete_journals_json(record);
     }
     out.members["original_mode"] = json_int(record.original_mode);
     out.members["original_sha256"] = json_string(record.original_sha256);
@@ -244,23 +240,32 @@ json_value record_json(const installation_record& record, bool include_journal_h
     return out;
 }
 
-json_value obsolete_journals_json(const installation_record& record) {
-    json_value obsolete = json_array();
-    for (std::size_t i = 0; i < record.obsolete_journals.size(); i++) {
-        json_value item = json_object();
-        item.members["path"] = json_string(record.obsolete_journals[i].first);
-        item.members["sha256"] = json_string(record.obsolete_journals[i].second);
-        obsolete.elements.push_back(item);
-    }
-    return obsolete;
-}
-
 bool required(const json_value& root, const char* name, json_kind kind,
               const json_value*& out, std::string& error) {
     out = json_member(root, name);
     if (out == 0 || out->kind != kind) {
         error = std::string("transaction field missing or mistyped: ") + name;
         return false;
+    }
+    return true;
+}
+
+bool parse_obsolete_journals(const json_value& value, installation_record& record,
+                             const char* refusal, std::string& error) {
+    std::set<std::string> paths;
+    for (std::size_t i = 0; i < value.elements.size(); i++) {
+        const json_value& item = value.elements[i];
+        const json_value* path = 0;
+        const json_value* hash = 0;
+        if (item.kind != json_kind::object || item.members.size() != 2 ||
+            !required(item, "path", json_kind::string, path, error) ||
+            !required(item, "sha256", json_kind::string, hash, error) ||
+            !manager_absolute_path(path->text) || !hash_valid(hash->text) ||
+            !paths.insert(path->text).second || path->text == record.journal_path) {
+            error = refusal;
+            return false;
+        }
+        record.obsolete_journals.push_back(std::make_pair(path->text, hash->text));
     }
     return true;
 }
@@ -343,24 +348,9 @@ bool parse_record_json(const std::string& bytes, bool expect_journal_hash,
     out.journal_sha256 = expect_journal_hash ? journal_hash->text : sha256_hex(bytes);
     out.staged_bytes = static_cast<std::size_t>(staged_bytes->integer);
     out.original_mode = static_cast<unsigned int>(original_mode->integer);
-    if (expect_journal_hash) {
-        std::set<std::string> obsolete_paths;
-        for (std::size_t i = 0; i < obsolete_journals->elements.size(); i++) {
-            const json_value& item = obsolete_journals->elements[i];
-            const json_value* path = 0;
-            const json_value* hash = 0;
-            if (item.kind != json_kind::object || item.members.size() != 2 ||
-                !required(item, "path", json_kind::string, path, error) ||
-                !required(item, "sha256", json_kind::string, hash, error) ||
-                !manager_absolute_path(path->text) || !hash_valid(hash->text) ||
-                !obsolete_paths.insert(path->text).second || path->text == out.journal_path) {
-                error = "invalid obsolete journal ownership record";
-                return false;
-            }
-            out.obsolete_journals.push_back(std::make_pair(path->text, hash->text));
-        }
-    }
-    return true;
+    return !expect_journal_hash ||
+           parse_obsolete_journals(*obsolete_journals, out,
+                                   "invalid obsolete journal ownership record", error);
 }
 
 std::string update_intent_json(const update_intent& intent) {
@@ -374,30 +364,6 @@ std::string update_intent_json(const update_intent& intent) {
     root.members["previous_record_sha256"] = json_string(intent.previous_record_sha256);
     root.members["previous_staged_sha256"] = json_string(intent.previous_staged_sha256);
     return serialize_json(root);
-}
-
-bool parse_obsolete_journals(const json_value& value, installation_record& record,
-                             std::string& error) {
-    if (value.kind != json_kind::array) {
-        error = "update obsolete journals must be an array";
-        return false;
-    }
-    std::set<std::string> paths;
-    for (std::size_t i = 0; i < value.elements.size(); i++) {
-        const json_value& item = value.elements[i];
-        const json_value* path = 0;
-        const json_value* hash = 0;
-        if (item.kind != json_kind::object || item.members.size() != 2 ||
-            !required(item, "path", json_kind::string, path, error) ||
-            !required(item, "sha256", json_kind::string, hash, error) ||
-            !manager_absolute_path(path->text) || !hash_valid(hash->text) ||
-            !paths.insert(path->text).second || path->text == record.journal_path) {
-            error = "invalid update obsolete journal";
-            return false;
-        }
-        record.obsolete_journals.push_back(std::make_pair(path->text, hash->text));
-    }
-    return true;
 }
 
 bool parse_update_intent(const std::string& bytes, update_intent& out, std::string& error) {
@@ -450,7 +416,7 @@ bool parse_update_intent(const std::string& bytes, update_intent& out, std::stri
     root.members.erase("obsolete_journals");
     installation_record next;
     if (!parse_record_json(serialize_json(root), false, next, error) ||
-        !parse_obsolete_journals(obsolete_value, next, error)) {
+        !parse_obsolete_journals(obsolete_value, next, "invalid update obsolete journal", error)) {
         return false;
     }
     out.next = next;
