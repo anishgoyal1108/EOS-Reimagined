@@ -13,6 +13,7 @@
 #include "core/callback_manager.h"
 #include "core/frame_result.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 
 namespace eosr {
 
@@ -22,11 +23,6 @@ const callback_type_id cb_login = 1;
 const callback_type_id cb_logout = 2;
 const callback_type_id cb_login_status_changed = 3;
 const callback_type_id cb_stub = 4;
-
-struct common_completion_prefix {
-    EOS_EResult result_code;
-    void* client_data;
-};
 
 // Token lifetime and expiry we report; the emulator's tokens do not actually expire.
 const double token_lifetime_seconds = 3600.0;

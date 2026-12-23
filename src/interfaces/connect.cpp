@@ -16,6 +16,7 @@
 #include "core/frame_result.h"
 #include "core/id_token.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 #include "net/messages.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -33,10 +34,6 @@ const callback_type_id cb_auth_expiration = 5;
 const callback_type_id cb_result_only = 6;
 const callback_type_id cb_create_user = 7;
 const callback_type_id cb_verify_id_token = 8;
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
 
 struct external_account_info_holder {
     EOS_Connect_ExternalAccountInfo info;
@@ -75,23 +72,10 @@ struct id_token_holder {
 std::mutex g_id_token_mutex;
 std::map<void*, std::unique_ptr<id_token_holder> > g_id_tokens;
 
-const char* duplicate(const std::string& text) {
-    char* copy = new char[text.size() + 1];
-    std::memcpy(copy, text.c_str(), text.size() + 1);
-    return copy;
-}
-
 i64 unix_seconds() {
     return static_cast<i64>(
         std::chrono::system_clock::to_time_t(std::chrono::system_clock::now()));
 }
-
-// Every EOS async completion info begins with this common initial sequence, so we can fill the
-// two universal fields of any of them through this view.
-struct common_completion_prefix {
-    EOS_EResult result_code;
-    void* client_data;
-};
 
 // Validate the login request before we mutate any state. We do not authenticate the token, but
 // we do reject malformed input: unsupported option/credential versions, a missing token, or a

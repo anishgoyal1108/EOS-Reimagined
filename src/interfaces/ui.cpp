@@ -6,6 +6,7 @@
 #include "core/frame_result.h"
 #include "core/settings.h"
 #include "core/ui_event_store.h"
+#include "interfaces/callback_info.h"
 
 namespace eosr {
 
@@ -33,10 +34,6 @@ struct show_completion {
     EOS_EpicAccountId local_user_id;
     EOS_EpicAccountId target_user_id;
 };
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
 
 // The header exposes more input-state buttons than it will accept as an overlay toggle. A toggle is
 // built from the triggers, the special buttons, and the thumbsticks, and may additionally include a

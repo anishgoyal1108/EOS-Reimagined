@@ -1,6 +1,5 @@
 #include "interfaces/userinfo.h"
 
-#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -8,6 +7,7 @@
 #include "common/ids.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 #include "interfaces/connect.h"
 #include "net/message_router.h"
 #include "net/messages.h"
@@ -24,18 +24,8 @@ const callback_type_id cb_query_by_external = 3;
 // CopyBestDisplayNameWithPlatform is asked about, and the only platform we have an answer for.
 const EOS_OnlinePlatformType local_platform_type = EOS_OPT_Epic;
 
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
-
 EOS_EpicAccountId epic_from(const std::string& id_str) {
     return id_str.empty() ? 0 : id_registry::instance().get_epic_account_id(id_str);
-}
-
-char* duplicate(const std::string& text) {
-    char* copy = new char[text.size() + 1];
-    std::memcpy(copy, text.c_str(), text.size() + 1);
-    return copy;
 }
 
 const char* or_null(const std::string& text) {

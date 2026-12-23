@@ -1,6 +1,5 @@
 #include "interfaces/sessions.h"
 
-#include <cstring>
 #include <memory>
 #include <utility>
 
@@ -10,6 +9,7 @@
 #include "core/runtime.h"
 #include "core/settings.h"
 #include "core/tracer.h"
+#include "interfaces/callback_info.h"
 #include "interfaces/sessions/shared.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -17,19 +17,6 @@
 namespace eosr {
 
 namespace {
-
-struct common_completion_prefix {
-    EOS_EResult result_code;
-    void* client_data;
-};
-
-// The callback structs hand the game a char*, so the text has to outlive the call. These are freed
-// in free_callback when the result is done with.
-const char* duplicate(const std::string& text) {
-    char* copy = new char[text.size() + 1];
-    std::memcpy(copy, text.c_str(), text.size() + 1);
-    return copy;
-}
 
 // The register/unregister callbacks hand the game an array of the players the call actually
 // changed. The ids are interned handles, so the array only holds pointers; it is freed in

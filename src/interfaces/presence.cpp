@@ -7,6 +7,7 @@
 #include "common/ids.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 #include "net/message_router.h"
 #include "net/wire.h"
 
@@ -29,11 +30,6 @@ const std::size_t max_value_length = EOS_PRESENCE_DATA_MAX_VALUE_LENGTH;
 const std::size_t max_rich_text_length = EOS_PRESENCE_RICH_TEXT_MAX_VALUE_LENGTH;
 const std::size_t max_join_info_length = EOS_PRESENCEMODIFICATION_JOININFO_MAX_LENGTH;
 
-struct common_completion_prefix {
-    EOS_EResult result_code;
-    void* client_data;
-};
-
 // The struct CopyPresence hands out, and the strings it points at. It is freed through the free
 // function below, so it outlives any one platform and lives here.
 struct presence_info_holder {
@@ -51,17 +47,6 @@ struct presence_info_holder {
 
 std::mutex g_info_mutex;
 std::map<void*, std::unique_ptr<presence_info_holder> > g_presence_infos;
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
-
-// The callback struct points at this copy, which free_callback deletes.
-const char* duplicate(const std::string& text) {
-    char* copy = new char[text.size() + 1];
-    std::memcpy(copy, text.c_str(), text.size() + 1);
-    return copy;
-}
 
 std::string text_or_empty(const char* value) {
     return (value != 0) ? value : std::string();

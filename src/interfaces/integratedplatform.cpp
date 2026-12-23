@@ -8,6 +8,7 @@
 #include "common/handle_store.h"
 #include "common/ids.h"
 #include "core/callback_manager.h"
+#include "interfaces/callback_info.h"
 
 namespace eosr {
 
@@ -21,10 +22,6 @@ const callback_type_id cb_login_status_changed = 1;
 // process-unique tokens (handle_store), so a released one never aliases a live container.
 std::mutex g_container_mutex;
 handle_store<integrated_platform_container> g_containers;
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
 
 std::string text_or_empty(const char* value) {
     return (value != 0) ? value : std::string();

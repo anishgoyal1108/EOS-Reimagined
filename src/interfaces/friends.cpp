@@ -5,6 +5,7 @@
 #include "common/ids.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 #include "net/message_router.h"
 #include "net/messages.h"
 
@@ -17,10 +18,6 @@ namespace {
 const callback_type_id cb_completion = 1;
 const callback_type_id cb_friends_update = 2;
 const callback_type_id cb_blocked_users_update = 3;
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
 
 EOS_EpicAccountId epic_from(const std::string& id_str) {
     return id_str.empty() ? 0 : id_registry::instance().get_epic_account_id(id_str);

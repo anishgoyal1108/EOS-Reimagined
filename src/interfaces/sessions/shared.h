@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "interfaces/callback_info.h"
 #include "interfaces/sessions.h"
 
 namespace eosr {
@@ -24,14 +25,6 @@ const callback_type_id cb_notify_join_accepted = 11;
 // A search or a join that never hears back cannot hang forever.
 const std::chrono::milliseconds search_timeout(5000);
 const std::chrono::milliseconds join_timeout(5000);
-
-namespace {
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
-
-} // namespace
 
 // The ApiVersion at which each of these fields first exists. A game built against an older SDK
 // passes a shorter struct, so reading a field it does not have reads the game's own memory.

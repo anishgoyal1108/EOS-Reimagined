@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "interfaces/callback_info.h"
 #include "interfaces/lobby.h"
 
 namespace eosr {
@@ -38,14 +39,7 @@ const std::size_t max_join_cache_entries_per_peer = 32;
 const std::size_t max_lobby_value_bytes = 128 * 1024;
 const std::size_t max_member_value_bytes = 32 * 1024;
 
-struct common_completion_prefix {
-    EOS_EResult result_code;
-    void* client_data;
-};
-
 bool valid_join_result(i32 value);
-const char* duplicate(const std::string& text);
-bool version_ok(i32 version, i32 latest);
 bool bounded_nonempty_string(const std::string& value, std::size_t maximum);
 bool valid_wire_attribute(const session_attribute& attribute);
 std::size_t string_value_bytes(const std::vector<session_attribute>& attributes);

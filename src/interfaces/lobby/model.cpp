@@ -4,19 +4,10 @@
 
 #include "common/ids.h"
 #include "core/settings.h"
+#include "interfaces/callback_info.h"
 #include "interfaces/lobby/shared.h"
 
 namespace eosr {
-
-const char* duplicate(const std::string& text) {
-    char* copy = new char[text.size() + 1];
-    std::memcpy(copy, text.c_str(), text.size() + 1);
-    return copy;
-}
-
-bool version_ok(i32 version, i32 latest) {
-    return version > 0 && version <= latest;
-}
 
 bool bounded_nonempty_string(const std::string& value, std::size_t maximum) {
     if (value.empty() || value.size() > maximum) {
