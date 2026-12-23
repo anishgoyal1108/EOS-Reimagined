@@ -14,12 +14,10 @@ const char* const prologue_domain = "eosr-noise-v1";
 const char* const udp_tag_domain = "eosr-udp-tag-v1";
 const std::size_t key_len = 32;
 
-// How far out of order an unreliable path may deliver before we stop being able to tell a late
-// datagram from a replayed one. Sixty-four fits a u64 bitmap and is far wider than a LAN reorders.
+// As many as a u64 has bits, and far more than a LAN reorders.
 const u64 replay_width = 64;
 
-// The tag that says which peer a datagram is from. It is a digest of the key the sender seals with,
-// which only the two ends hold, so it identifies the peer without naming it in the clear.
+// Only the two ends hold the key, so the tag names the peer to nobody else.
 u32 tag_of_key(const u8 key[32]) {
     canonical_encoder encoder;
     encoder.field(udp_tag_domain).field(key, key_len);
@@ -27,8 +25,7 @@ u32 tag_of_key(const u8 key[32]) {
     return read_be32(digest.data());
 }
 
-// What a datagram is bound to besides its contents: who sent it, who it is for, and where it sits in
-// the sequence. The socket and channel are inside the sealed body, so they cannot be altered either.
+// The socket and the channel are inside the sealed body already.
 std::vector<u8> datagram_ad(const std::string& sender_id, const std::string& dest_id, u64 seq) {
     canonical_encoder encoder;
     encoder.field(sender_id).field(dest_id).field_u64(seq);
@@ -43,11 +40,7 @@ void build_datagram_nonce(u8 out[aead_nonce_len], u64 seq) {
     }
 }
 
-// The XX pattern with empty payloads has exactly three messages of exactly these sizes: 32 for the
-// bare ephemeral; 32 + (32 + 16) + 16 once the first DH has keyed the cipher; (32 + 16) + 16 for the
-// last. Checking the size before a byte of it is read is what makes a frame that is not a handshake
-// message -- an older peer's plaintext advertisement, say, or noise from a port scan -- fail here
-// rather than be mistaken for one with a very large payload.
+// XX with empty payloads: 32, then 32 + (32 + 16) + 16, then (32 + 16) + 16. Any other size is no handshake.
 const std::size_t handshake_message_size[3] = {32, 96, 64};
 const int handshake_message_count = 3;
 
@@ -151,9 +144,7 @@ peer_channel::step peer_channel::read_handshake(const u8* message, std::size_t l
         return step_continue;
     }
 
-    // The peer is authenticated. Keep the key it proved -- every id we attribute to this connection
-    // from here on is recomputed from it -- then key both transports and let the handshake go, so
-    // its secrets do not sit in memory for the life of the session.
+    // The handshake goes as soon as the key is kept, so its secrets do not stay in memory.
     if (!handshake_->have_remote_static()) {
         return step_failed;
     }
@@ -225,9 +216,7 @@ bool peer_channel::open_datagram(const std::string& sender_id, const std::string
         plain.clear();
         return false;
     }
-    // The window is only spent on a datagram that authenticated. Doing it the other way round would
-    // let anyone shove the window to the far end of the sequence space with a forged number and take
-    // every datagram still in flight down with it.
+    // Only after the datagram opened, or a forged number could push the window past everything in flight.
     if (!udp_replay_.accept(seq)) {
         plain.clear();
         return false;

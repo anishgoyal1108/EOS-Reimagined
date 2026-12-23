@@ -8,21 +8,12 @@
 
 namespace eosr {
 
-// Bumped when the envelope or message layout changes in an incompatible way. Version 2 introduced
-// authenticated mesh: a peer runs the Noise handshake before it is anything to us, and every frame
-// after it is sealed. It is pinned into the handshake transcript, so a peer of another version
-// cannot complete one -- there is no downgrade to refuse, only a handshake that does not finish.
-// Version 3 makes Lobby mutation retries idempotent and Lobby state monotonic. Version 4 adds the
-// request-bound Lobby admission acknowledgement used to retire provisional seats safely.
-// Version 5 marks the Lobby search and join that follow a join accepted outside the game.
+// Raised with every incompatible change; the handshake pins it, so two versions never finish one.
 constexpr u8 wire_protocol_version = 5;
 
-// Largest message body we accept from a peer; a larger declared frame is treated as
-// malformed rather than buffered, so a peer cannot exhaust memory.
+// A frame that declares more is refused and not buffered.
 constexpr u32 max_message_size = 4u * 1024u * 1024u;
 
-// The kind of message an envelope carries. Replaces the protobuf oneof discriminator.
-// More tags are added as their interfaces are implemented.
 enum class message_type : u16 {
     none = 0,
 
@@ -66,17 +57,13 @@ enum class message_type : u16 {
     lobby_join_ack = 72,
     lobby_join_ack_response = 73,
 
-    // Discovery and peer lifecycle. net_advertise travels over UDP and is consumed by the
-    // router itself; the peer_connected / peer_disconnected envelopes are synthesized by the
-    // router and dispatched to the interfaces so they can track the roster.
+    // The router uses net_advertise itself and makes the two peer events for the interfaces.
     net_advertise = 40,
     peer_connected = 41,
     peer_disconnected = 42
 };
 
-// The top-level frame that carries one sub-message between peers. `payload` holds the
-// already-serialized sub-message; the router dispatches on `type_tag` and the interface
-// decodes the payload. `dest_id` empty means broadcast.
+// `payload` is the serialized message of `type_tag`; an empty `dest_id` means every peer.
 struct net_envelope {
     u16 type_tag = 0;
     std::string source_id;
@@ -86,13 +73,7 @@ struct net_envelope {
     std::vector<u8> payload;
 };
 
-// What an instance broadcasts so peers can find it: who it is, which game it is running, the TCP
-// port its mesh listener is accepting on, and the UDP port its P2P datagrams should be sent to.
-//
-// Broadcast, this is only a hint -- anyone can send one, and nothing in it is believed. The same
-// message is also sent to each established peer over the sealed mesh, and *there* it is how a peer
-// tells us where to aim its datagrams: the port comes from a frame its key sealed, and the address
-// from the connection that key authenticated, so neither is anyone's to redirect.
+// By broadcast only a hint; over the sealed mesh it tells where the peer's datagrams go.
 struct net_advertise {
     std::string product_user_id;
     std::string game_id;
@@ -146,8 +127,6 @@ struct session_attribute {
     i32 advertisement = 0;
 };
 
-// A session a host is advertising: everything a searcher needs to decide whether it wants in, and
-// how to reach it.
 struct session_infos {
     std::string session_id;
     std::string owner_id;   // the host's ProductUserId
@@ -160,9 +139,7 @@ struct session_infos {
     bool allow_join_in_progress = false;
     bool invites_allowed = false;
     bool sanctions_enabled = false;
-    // Who is in the session. This is the one roster: it is what EOS_ActiveSession reports, what
-    // capacity is measured against, and who session traffic goes to. A player who leaves comes off
-    // it, which is what gives their seat back. Only someone on it may move anyone else on or off.
+    // The one roster: capacity, EOS_ActiveSession and session traffic all go by it.
     std::vector<std::string> registered_players;
     std::vector<session_attribute> attributes;
 };
@@ -173,8 +150,7 @@ struct search_parameter {
     i32 comparison_op = 0; // EOS_EComparisonOp
 };
 
-// A searcher asking every peer for sessions it would want to join. `search_id` comes back on each
-// answer so a searcher with several searches in flight knows which one was answered.
+// `search_id` comes back with each answer, so a searcher can have several searches open.
 struct session_search {
     std::string search_id;
     std::string session_id;     // exact-id search; empty means no id filter
@@ -183,22 +159,17 @@ struct session_search {
     std::vector<search_parameter> parameters;
 };
 
-// A host answering a search with one session that matched it.
-// A peer's whole answer to one search: every session it hosts that matched, in a single reply. One
-// reply per peer -- even an empty one -- is what lets the searcher know that peer is done.
+// One reply per peer, even an empty one, so the searcher knows when that peer is done.
 struct session_search_response {
     std::string search_id;
     std::vector<session_infos> sessions;
 };
 
-// A player asking a host to let it in. The host decides: it is the one that knows whether the
-// session is full and whether it even knows this player.
 struct session_join_request {
     std::string session_id;
 };
 
-// The host's verdict, sent to every member so they all learn who joined. `reason` is an
-// EOS_EResult: Success, or why not.
+// Sent to every member; `reason` is an EOS_EResult.
 struct session_join_response {
     std::string session_id;
     std::string player_id;
@@ -222,9 +193,7 @@ struct presence_data_record {
     std::string value;
 };
 
-// A user's rich presence, keyed by their Epic account id. This is what one peer knows and tells
-// the others about itself: its status, what it is playing, the free-text line a friend sees, and
-// the opaque join string a game hands back to rejoin whatever the user is in.
+// Keyed by the epic account id; the join string is the game's own and opaque to us.
 struct presence_info {
     std::string epic_id;
     i32 status = 0; // EOS_Presence_EStatus
@@ -243,28 +212,21 @@ struct presence_request {
     std::string target_epic_id;
 };
 
-// One member of a lobby: who they are, the platform they are on, and the attributes they published
-// about themselves. A lobby attribute reuses session_attribute -- the same key/typed-value shape --
-// with its `advertisement` field carrying the lobby's EOS_ELobbyAttributeVisibility.
+// In a lobby `advertisement` of an attribute holds its EOS_ELobbyAttributeVisibility.
 struct lobby_member {
     std::string user_id;
-    // The authority assigns a new value whenever this member record changes. It uses the lobby
-    // revision, so a record removed and later re-added cannot be mistaken for the old membership.
+    // A lobby revision, so a member who left and came back is not taken for the old membership.
     u64 revision = 0;
     i32 platform = 0;
     std::vector<session_attribute> attributes;
 };
 
-// A lobby a host is advertising: the Sessions shape, plus members that carry their own attributes
-// and an owner with authority over the roster. The owner is the source of truth and broadcasts the
-// whole thing on any change.
+// The owner is the source of truth and sends all of it on any change.
 struct lobby_infos {
     std::string lobby_id;
-    // Random identity of this logical lobby lifetime. Reusing the same caller-supplied LobbyId
-    // creates a new incarnation so delayed snapshots from the prior lifetime cannot win by revision.
+    // Random, so an old snapshot cannot win when a game uses the same LobbyId again.
     u64 incarnation = 1;
-    // Increased by the authority for every accepted state transition. A receiver never installs a
-    // snapshot at or below the revision it already has.
+    // A snapshot at or below the revision a receiver has is never installed.
     u64 revision = 0;
     std::string owner_id; // the host's ProductUserId
     std::string bucket_id;
@@ -296,12 +258,9 @@ struct lobby_search_response {
     std::vector<lobby_infos> lobbies;
 };
 
-// A player asking a host to let it into a lobby, carrying the attributes it wants to join with.
-// `by_id` is set when the request came from JoinLobbyById, which the host only honours if the lobby
-// enabled join-by-id.
+// `by_id` marks a JoinLobbyById, which the host takes only if the lobby allows it.
 struct lobby_join_request {
-    // Stable across retries. The authority caches the first verdict for (source, request_id), so a
-    // lost response cannot consume a second seat or emit a second JOINED notification.
+    // The same on every retry, so a lost answer cannot take a second seat.
     u64 request_id = 0;
     std::string lobby_id;
     u64 incarnation = 1;
@@ -310,8 +269,7 @@ struct lobby_join_request {
     lobby_member member;
 };
 
-// The host's verdict on a join, sent to the joiner. A success contains the exact authoritative
-// snapshot produced by that mutation, removing response/state reordering ambiguity.
+// A success carries the exact snapshot it produced, so its order with other states does not matter.
 struct lobby_join_response {
     u64 request_id = 0;
     std::string lobby_id;
@@ -321,9 +279,7 @@ struct lobby_join_response {
     lobby_infos infos;
 };
 
-// JoinLobbyById first asks every connected peer a non-mutating eligibility question. Only after all
-// answers (or the probe deadline) does it choose the lexicographically first successful authority
-// and send that one peer the mutating join request. This makes duplicate explicit LobbyIds safe.
+// Asked of every peer before one of them gets the join, so two lobbies with one LobbyId are safe.
 struct lobby_join_probe_request {
     u64 request_id = 0;
     std::string lobby_id;
@@ -336,17 +292,14 @@ struct lobby_join_probe_response {
     i32 reason = 0;
 };
 
-// The joiner confirms that it installed the exact successful admission. Until this arrives the
-// authority treats the new seat as provisional and revokes it after a bounded lease.
+// Until this arrives the new seat is provisional, and it is taken back after a time.
 struct lobby_join_ack {
     u64 request_id = 0;
     std::string lobby_id;
     u64 incarnation = 1;
 };
 
-// A member telling the host it is leaving. Both revisions identify the exact membership the
-// caller observed; the per-member revision is what prevents a delayed leave from removing a later
-// rejoin of the same ProductUserId.
+// The member's revision keeps a late leave from removing the same player after a new join.
 struct lobby_leave_request {
     u64 request_id = 0;
     std::string lobby_id;
@@ -355,9 +308,7 @@ struct lobby_leave_request {
     u64 expected_member_revision = 0;
 };
 
-// A member proposing a replacement for its own member record. `member.revision` is the expected
-// current member revision. The host authenticates the source, then either advances it or returns
-// the current authoritative snapshot without applying stale bytes.
+// `member.revision` is the one expected; a stale update changes nothing and gets the current snapshot.
 struct lobby_member_update {
     u64 request_id = 0;
     std::string lobby_id;
@@ -366,9 +317,7 @@ struct lobby_member_update {
     lobby_member member;
 };
 
-// Common response shape for leave and member-update requests. Update success always carries the
-// exact accepted snapshot. A stale request may also carry the current snapshot so the caller can
-// converge before attempting another mutation.
+// A refused request may carry the current snapshot too, so the caller can catch up.
 struct lobby_mutation_response {
     u64 request_id = 0;
     std::string lobby_id;
@@ -378,9 +327,7 @@ struct lobby_mutation_response {
     lobby_infos infos;
 };
 
-// The host telling a member the lobby is gone for it. `reason` is an EOS_ELobbyMemberStatus so the
-// member can tell a kick (3, EOS_LMS_KICKED) from the whole lobby closing (5, EOS_LMS_CLOSED); it
-// defaults to a kick because that is the targeted case, and a full teardown sets it explicitly.
+// `reason` is an EOS_ELobbyMemberStatus: a kick by default, or the lobby closing.
 struct lobby_destroy {
     std::string lobby_id;
     u64 incarnation = 1;

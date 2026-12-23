@@ -59,9 +59,7 @@ bool message_router::send_datagram(const std::string& peer_id, const std::vector
     datagram.insert(datagram.end(), header, header + sizeof(header));
     datagram.insert(datagram.end(), sealed.begin(), sealed.end());
 
-    // A datagram that the socket will not take is a datagram that was lost, which is exactly what
-    // the caller signed up for. We do not queue it, because holding it would be the head-of-line
-    // blocking they asked us to avoid.
+    // Not queued: a datagram may be lost, and holding it would hold up the ones after it.
     if (udp_.send_to(datagram.data(), datagram.size(), it->second.datagram_addr) <= 0) {
         return false;
     }
@@ -76,8 +74,7 @@ void message_router::handle_datagram(const u8* data, std::size_t len) {
     const u32 tag = read_be32(data + 1);
     const u64 seq = read_be64(data + 5);
 
-    // The tag says whose key this was sealed with. Only the two ends hold that key, so finding the
-    // peer by it is not trusting anybody: a datagram we cannot then open is simply not from them.
+    // Only the two ends hold the key this tag comes from, so a datagram that does not open is not theirs.
     std::map<std::string, peer>::iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
         if (!peer_drop_pending(it->first) && it->second.channel &&
@@ -93,14 +90,11 @@ void message_router::handle_datagram(const u8* data, std::size_t len) {
     if (!it->second.channel->open_datagram(it->first, product_user_id_, seq,
                                            data + datagram_header_len,
                                            len - datagram_header_len, plain)) {
-        // It did not authenticate, or we have already had it. Either way it is dropped, and quietly:
-        // unlike the mesh, an unreliable path has no session to tear down, and a peer that can send
-        // us rubbish over UDP must not be able to end a working connection by doing so.
+        // Dropped quietly: rubbish sent over UDP must not be able to end a working connection.
         return;
     }
 
-    // From here it is the same message the mesh would have carried. Who it is from is the key that
-    // opened it, never anything inside it.
+    // Who it is from is the key that opened it, never anything inside it.
     net_envelope msg;
     msg.type_tag = static_cast<u16>(message_type::p2p_data);
     msg.source_id = it->first;
@@ -125,9 +119,7 @@ void message_router::handle_datagram(const u8* data, std::size_t len) {
     }
 }
 
-// A peer's sealed advertisement is the only thing that tells us where to aim a datagram at it. The
-// port comes from a frame its key sealed; the address comes from the connection that key
-// authenticated. Neither is anyone else's to redirect.
+// The port comes from a frame the peer sealed and the address from its connection, so nobody can redirect it.
 bool message_router::learn_datagram_port(const std::string& peer_id, const net_envelope& msg) {
     net_advertise infos;
     byte_reader reader(msg.payload.data(), msg.payload.size());
@@ -157,8 +149,7 @@ void message_router::drain_datagrams() {
         }
         const std::size_t len = static_cast<std::size_t>(count);
 
-        // A sealed datagram is P2P gameplay data, and the key that opens it is the only thing that
-        // says who sent it.
+        // Sealed P2P data; the key that opens it says who sent it.
         if (temp[0] == datagram_p2p) {
             handle_datagram(temp, len);
             if (!running_) {
@@ -170,8 +161,7 @@ void message_router::drain_datagrams() {
             continue;
         }
 
-        // Discovery is the only thing that arrives here in the clear, and it is believed about
-        // nothing: all it can do is start a handshake that decides for itself who is there.
+        // Discovery is in the clear and believed about nothing; it can only start a handshake.
         byte_reader reader(temp + 1, len - 1);
         net_envelope msg;
         if (!deserialize(reader, msg) || reader.remaining() != 0) {

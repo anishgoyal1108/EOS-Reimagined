@@ -6,10 +6,7 @@ namespace eosr {
 
 namespace {
 
-// Upper bounds on how many elements an inbound list may claim. The byte-count bound alone is far
-// too loose -- a std::string is 32 bytes, so a 4 MiB message could ask us to reserve room for four
-// million of them (~128 MB), and reserve() throwing bad_alloc would cross the C ABI as a crash.
-// These mirror the EOS ABI maxima; a peer that exceeds them is malformed and rejected.
+// The byte limit alone would let 4 MiB ask for millions of strings; these are the maxima of the EOS ABI.
 const u64 max_players_in_list = 1000;   // EOS_SESSIONS_MAXREGISTEREDPLAYERS
 const u64 max_attributes_in_list = 64;  // EOS_SESSIONMODIFICATION_MAX_SESSION_ATTRIBUTES
 const u64 max_search_parameters = 64;   // one condition per attribute is already generous
@@ -17,8 +14,7 @@ const u64 max_search_results = 200;     // EOS_SESSIONS/LOBBY_MAX_SEARCH_RESULTS
 const u64 max_data_records = 32;        // EOS_PRESENCE_DATA_MAX_KEYS
 const u64 max_lobby_members = 64;       // EOS_LOBBY_MAX_LOBBY_MEMBERS
 
-// Read a list length that is safe to reserve: it must fit both the bytes left (every element costs
-// at least one) and the ABI cap for this kind of list.
+// Fits both the bytes left and the limit for this kind of list.
 bool read_list_count(byte_reader& reader, u64& count, u64 cap) {
     return reader.get_var(count) && count <= cap && count <= reader.remaining();
 }

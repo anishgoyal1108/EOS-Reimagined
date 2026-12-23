@@ -101,9 +101,7 @@ u32 read_be32(const u8* data);
 // One message on a TCP stream is [u32 big-endian length][body]; UDP datagrams are unframed.
 std::vector<u8> frame_message(const std::vector<u8>& body);
 
-// Extract one framed message from the front of `data`. Returns true and fills `body` +
-// `consumed` when a whole frame is present. Returns false with `consumed == 0` when more bytes
-// are needed or the declared body exceeds max_message_size. Never reads out of bounds.
+// False with `consumed == 0` when more bytes are needed or the frame declares too many.
 bool try_deframe(const u8* data, std::size_t len, std::vector<u8>& body, std::size_t& consumed);
 
 enum frame_state {

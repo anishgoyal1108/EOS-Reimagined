@@ -23,8 +23,7 @@ const int mesh_backlog = 16;
 // How many ports we try from a configured mesh port on, for several copies on one machine.
 const u32 mesh_port_tries = 16;
 
-// Ten discovery slots, so up to ten instances on one machine can each hold one and still hear
-// the others: this is what lets two copies of a game on the same PC find each other.
+// Ten slots, so ten instances on one machine can find each other.
 const u16 default_discovery_port_first = 55789;
 const u16 default_discovery_port_last = 55798;
 
@@ -72,8 +71,7 @@ void message_router::set_identity(const identity& profile, const std::string& pr
     }
     std::memcpy(static_priv_, profile.secret_key(), profile_key_len);
     std::memcpy(static_pub_, profile.public_key(), profile_key_len);
-    // We derive our own id by the same formula every peer will apply to the key we prove to it, so
-    // there is no other id we could answer to and none we could be talked into.
+    // By the formula every peer applies to our key.
     product_user_id_ = id_of_key(static_pub_);
     prologue_ = mesh_prologue(product_id, sandbox_id, deployment_id);
 }
@@ -152,8 +150,7 @@ bool message_router::start() {
     // Recover cleanly if an earlier attempt only initialized some sockets.
     stop();
 
-    // Without a key there is nothing to prove and nothing a peer could verify, so there is no mesh
-    // to be had. Better to say so than to run a network nobody can trust.
+    // Without a key no peer could be authenticated.
     if (!have_profile_) {
         net_reason("listen", std::string(), "no_profile", false, true);
         log_error("net: no profile key, so no peer could be authenticated; the mesh stays down");
@@ -202,9 +199,7 @@ bool message_router::start() {
     }
 
     if (global_tracer().enabled()) {
-        // Which discovery slot we took, out of the range we searched: two copies of one game on one
-        // machine must land on different ones, and a trace that shows them on the same one explains
-        // instantly why they never met.
+        // Two copies on one machine must show different ports here, or they never met.
         std::vector<trace_field> fields;
         fields.push_back(make_field(field_id::port, tv_uint(discovery_port_)));
         fields.push_back(make_field(field_id::port_first, tv_uint(config_.discovery_port_first)));
@@ -212,9 +207,7 @@ bool message_router::start() {
         fields.push_back(make_field(field_id::count, tv_uint(config_.peer_seed_addresses.size())));
         net_record("listen", fields);
 
-        // `port` is intentionally a single-valued schema field. Keep the TCP endpoint in
-        // its own unambiguous startup record rather than overloading a range/count field or emitting
-        // a duplicate key that the privacy-safe serializer would discard.
+        // A record of its own, because `port` can stand in a record only once.
         std::vector<trace_field> mesh_fields;
         mesh_fields.push_back(make_field(field_id::port, tv_uint(mesh_port_)));
         if (moved) {
@@ -229,9 +222,7 @@ bool message_router::start() {
 void message_router::stop() {
     ++run_epoch_;
     finish_peer_streams();
-    // Every socket goes, including the connections still proving who they are and the ones we are
-    // still dialing: leaving those open would let a stale frame arrive after a restart, and would
-    // hold their descriptors for the life of the process.
+    // The unproved connections go too, or an old frame could arrive after a restart.
     pending_peer_drops_.clear();
     cached_peer_messages_.clear();
     const std::vector<std::string> connected = peer_ids();
@@ -338,8 +329,7 @@ void message_router::cb_run_frame() {
     if (!running_) {
         return;
     }
-    // A stream promoted by drain_handshaking waits until the next tick for established frames, so
-    // handshake and data processing cannot each consume a full frame budget in one tick.
+    // Listed before the handshakes, so a new peer's frames wait a tick and get a budget of their own.
     const std::vector<std::string> established_before_handshakes = peer_ids();
     drain_handshaking();
     if (!running_) {

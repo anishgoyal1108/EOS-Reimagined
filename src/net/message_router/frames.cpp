@@ -22,9 +22,7 @@ std::size_t message_router::stream_frame_capacity_per_tick() {
 }
 
 bool message_router::accept_inbound(const net_envelope& msg) const {
-    // The Noise transcript has already bound this connection to our title. Preserve the existing
-    // empty-game envelope form for interface/test compatibility, but reject any explicit mismatch;
-    // a frame addressed to a peer other than us is likewise not ours to deliver.
+    // The handshake has bound the title already, so an envelope without a game is still taken.
     if (!msg.game_id.empty() && msg.game_id != game_id_) {
         return false;
     }
@@ -78,8 +76,7 @@ void message_router::receive_from_peers(const std::vector<std::string>& ids,
             std::vector<u8> plain;
             if (!entry.channel->unseal(sealed.data(), sealed.size(), prefix, sizeof(prefix),
                                        plain)) {
-                // The tag did not verify. That is a forged, tampered, replayed, or reordered frame,
-                // and there is no way to resynchronize a counter -- the connection ends here.
+                // Forged, changed, replayed or reordered: the counters cannot be brought together again.
                 log_warn("net: a frame from a peer failed to authenticate; dropping the connection");
                 broken = true;
                 terminal_reason = "authentication_failed";
@@ -92,20 +89,16 @@ void message_router::receive_from_peers(const std::vector<std::string>& ids,
                 terminal_reason = "malformed_envelope";
                 break;
             }
-            // The key that opened this frame is who it is from -- not the source_id the sender
-            // wrote. Every ownership check downstream rests on that, so a peer cannot speak as
-            // another even if it says it is.
+            // From the key that opened the frame, not from what the sender wrote: owner checks rest on it.
             msg.source_id = ids[i];
             if (msg.type_tag == static_cast<u16>(message_type::net_advertise)) {
-                // Sealed, this is the peer telling us where to aim its datagrams. It is also the
-                // keepalive, and it is not for the interfaces.
+                // The peer's datagram port and its sign of life; the interfaces do not see it.
                 if (accept_inbound(msg) && learn_datagram_port(ids[i], msg)) {
                     entry.last_seen = std::chrono::steady_clock::now();
                 }
                 continue;
             }
-            // Connection lifecycle tags are synthesized only after a successful authenticated
-            // adoption/drop. A peer cannot manufacture either transition on the wire.
+            // Only this router makes these two, so a peer that sends one is not believed.
             if (msg.type_tag == static_cast<u16>(message_type::peer_connected) ||
                 msg.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
                 continue;
@@ -140,9 +133,7 @@ void message_router::receive_from_peers(const std::vector<std::string>& ids,
             continue;
         }
         if (!broken && has_buffered_frame_work(entry.buffer)) {
-            // The per-tick frame budget was exhausted before already-buffered input. Keep the peer
-            // quarantined and drain another bounded batch next tick rather than discarding valid
-            // frames that arrived before EOF or the outbound failure.
+            // The frame budget ran out before the buffer did; the rest is read next tick and not thrown away.
             drop_peer(ids[i], true, terminal_reason.c_str());
             pending_peer_drops_[ids[i]].receive_done = true;
         } else {
@@ -191,8 +182,7 @@ bool message_router::dispatch_cached_messages(const std::vector<net_envelope>& m
 }
 
 void message_router::drain_self_pipe(std::vector<net_envelope>& messages, u64 drain_epoch) {
-    // The self-pipe is our own trusted loopback; its frames stay in the clear, but still obey the
-    // same framing/parser and per-tick work limits as a remote stream.
+    // Our own loopback is in the clear but keeps the limits of a remote stream.
     const stream_health self_health = read_stream(self_recv_, self_buffer_);
     std::size_t self_frames = 0;
     while (self_frames < max_stream_frames_per_tick) {
@@ -249,18 +239,12 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
     } scope(draining_peers_);
     const u64 drain_epoch = run_epoch_;
 
-    // Drain each peer in turn, and push out anything a full send buffer made us hold back. Complete
-    // the socket traversal before invoking listeners so a callback cannot invalidate the peer table
-    // underneath us. Cache a count for every source before retiring any transport; a disconnect is
-    // then deferred until that source's count reaches zero. This preserves ordering even when a
-    // callback for peer A drops peer B or reenters cb_run_frame while B still has cached messages.
+    // All sockets are read before any listener runs, because a listener may change the peer table.
     std::vector<net_envelope> messages;
     std::vector<dead_peer> dead;
     receive_from_peers(ids, messages, dead);
 
-    // Publish every source count before any retirement can emit a lifecycle callback. A listener
-    // handling an unrelated disconnect can therefore drop another source without overtaking that
-    // source's accepted envelopes later in this vector.
+    // Counted before any peer is retired, so a disconnect is never told before that peer's last messages.
     for (std::size_t i = 0; i < messages.size(); i++) {
         ++cached_peer_messages_[messages[i].source_id];
     }
@@ -310,9 +294,7 @@ message_router::stream_health message_router::read_stream(socket& sock, std::vec
             received += static_cast<std::size_t>(count);
             continue;
         }
-        // Zero is an orderly hangup, and any error other than "nothing to read yet" means the
-        // connection is finished. Either way the peer is gone and we should not wait out its
-        // advertisement timeout to notice.
+        // The peer hung up or the connection failed; we do not wait for its timeout.
         if (count == 0 || sock.last_error() != sock_error::would_block) {
             return stream_closed;
         }

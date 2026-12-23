@@ -29,11 +29,7 @@ bool message_router::open_discovery() {
     if (!udp_.set_broadcast(true)) {
         return false;
     }
-    // Take the first free slot in the range; a slot already held by another local instance is not
-    // an error, it just means that instance got there first, and we move to the next one. The
-    // slot has to be exclusive for that to work, so we deliberately do not set SO_REUSEADDR here:
-    // with it, a second instance would happily bind the same port and the two would then split
-    // the datagrams sent to it instead of each holding its own slot.
+    // Without SO_REUSEADDR, or a second local instance would share this port and take half its datagrams.
     for (u32 port = config_.discovery_port_first; port <= config_.discovery_port_last; port++) {
         if (udp_.bind(endpoint(ip_any, static_cast<u16>(port)))) {
             discovery_port_ = static_cast<u16>(port);
@@ -73,8 +69,7 @@ void message_router::advertise() {
     std::vector<u32> targets = config_.broadcast_addresses;
     if (targets.empty()) {
         targets = broadcast_addresses();
-        // Adapter enumeration can fail or return enough interfaces to hit the target cap. Keep
-        // loopback first so same-PC discovery remains guaranteed in both cases.
+        // Loopback stays first, so two copies on one PC meet even when the adapters cannot be listed.
         const std::vector<u32>::iterator loopback =
             std::find(targets.begin(), targets.end(), platform::ip_loopback);
         if (loopback != targets.end()) {
@@ -107,10 +102,7 @@ void message_router::advertise() {
         }
     }
 
-    // The same announcement goes to every established peer over the sealed mesh, where it means
-    // something. Send it independently: one backpressured peer must not suppress keepalives to every
-    // healthy peer through the all-or-none application-broadcast admission rule. Liveness rests on
-    // a frame the peer's key sealed, never on a UDP broadcast anyone could have sent.
+    // To each peer on its own, so one that reads slowly does not keep the others from their sign of life.
     const std::vector<std::string> peers = peer_ids();
     for (std::size_t i = 0; i < peers.size(); ++i) {
         net_envelope sealed_announcement = self_advertisement();
@@ -136,9 +128,7 @@ void message_router::handle_advertise(const net_envelope& msg, const endpoint& f
         return;
     }
 
-    // An advertisement is a hint about where to look and nothing more. It cannot refresh a peer's
-    // liveness -- that rests on frames the peer's key sealed -- and it cannot introduce anyone: all
-    // it does is start a handshake that will decide for itself who is there.
+    // No sign of life and no introduction: it can only start a handshake.
     const std::map<std::string, peer>::iterator known = peers_.find(infos.product_user_id);
     if (known != peers_.end() && !is_silent(known->second)) {
         return;

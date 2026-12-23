@@ -142,30 +142,23 @@ bool message_router::adopt_peer(const std::string& id, socket connection,
     peer& entry = peers_[id];
     entry.connection = std::move(connection);
     entry.channel = std::move(channel);
-    // The epic account id comes from the same key as the product user id, so it is as unforgeable as
-    // the one we just adopted this peer under. An interface that keys on it never has to take a
-    // peer's word for it.
+    // From the same key as the product user id, so no interface has to take the peer's word for it.
     entry.epic_id = derive_epic_account_id(entry.channel->remote_static());
     entry.buffer = leftover;
     entry.outbox = unsent;
-    // Datagrams go to the address whose handshake we just authenticated -- nobody without the key
-    // could have been at the other end of that connection. The port waits for the peer to tell us,
-    // over the sealed mesh, which it does as soon as it hears from us.
+    // The port follows in the peer's first sealed advertisement.
     entry.datagram_addr = endpoint(remote.ip, 0);
     entry.last_seen = std::chrono::steady_clock::now();
 
     if (global_tracer().enabled()) {
-        // The id is recomputed from the key the handshake proved, so this one is real -- and it is the
-        // first point at which a fingerprint means anything, which is what lets two traces be joined.
+        // The first moment at which the fingerprint is that of a proved key.
         std::vector<trace_field> fields;
         fields.push_back(peer_field(id));
         fields.push_back(peer_fp_field(id));
         net_record("adopt", fields);
     }
 
-    // Queue our sealed advertisement before announcing the peer to interfaces. A listener may send
-    // immediately from its peer_connected callback; preserving this order keeps transport setup
-    // ahead of interface traffic on the authenticated stream.
+    // Before the interfaces hear of the peer, because a listener may send at once.
     const queue_result announced = announce_to(id);
     if (announced != queue_ok) {
         peers_.erase(id);
@@ -189,10 +182,7 @@ void message_router::drop_peer(const std::string& id, bool notify, const char* r
         return;
     }
 
-    // A failed write does not prove the receive queue was empty. Quarantine the transport from
-    // further sends, then let drain_peers perform one bounded read/decode pass before retirement.
-    // This also makes listener-triggered failures non-reentrant: no disconnect callback is emitted
-    // synchronously from inside an ordinary-message callback.
+    // No more sends, but one last read: a failed write does not mean that nothing has arrived.
     pending_peer_drop& pending = pending_peer_drops_[id];
     pending.notify = pending.notify || notify;
     if (pending.reason.empty()) {
@@ -245,9 +235,7 @@ void message_router::retire_peer(const std::string& id, bool notify, const char*
     std::map<std::string, std::size_t>::const_iterator cached =
         cached_peer_messages_.find(id);
     if (cached == cached_peer_messages_.end() || cached->second == 0) {
-        // Keep the retiring generation reserved throughout every disconnect listener. A listener
-        // may tick the router recursively, but adopt_peer must not announce a replacement generation
-        // before later listeners have observed this one's disconnect.
+        // Kept through every disconnect listener, or a nested tick could announce the peer again too early.
         const u64 notification_epoch = run_epoch_;
         try {
             dispatch_peer_event(message_type::peer_disconnected, id);

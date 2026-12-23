@@ -41,8 +41,7 @@ bool message_router::flush_outbox(socket& connection, std::vector<u8>& outbox) {
             sent += static_cast<std::size_t>(count);
             continue;
         }
-        // The kernel buffer is full. That is the peer reading slower than we are writing, not a
-        // broken connection, so we keep what is left and try again as the socket drains.
+        // A full buffer is a slow peer and no broken connection, so the rest waits.
         if (count < 0 && connection.last_error() == sock_error::would_block) {
             return true;
         }
@@ -90,8 +89,7 @@ bool message_router::send(const net_envelope& msg) {
         if (it == peers_.end() || peer_drop_pending(msg.dest_id)) {
             return false;
         }
-        // Capacity is checked before sealing. Sealing advances the authenticated stream counter;
-        // rejecting those bytes afterwards would leave the peer waiting for a nonce we skipped.
+        // Before sealing, which moves the counter: a frame refused later would leave the peer waiting for it.
         if (!can_queue_output(it->second.outbox.size(), framed_size, max_outbox_bytes)) {
             return false;
         }
@@ -108,11 +106,7 @@ bool message_router::send(const net_envelope& msg) {
         return queued == queue_ok;
     }
 
-    // A broadcast reaches every peer in the mesh, but each gets its own sealed copy: they hold
-    // different keys and their own counters, so one set of bytes could not open at two of them. We
-    // admit capacity for the entire fan-out before sealing any copy. A capacity rejection therefore
-    // cannot advance only some channels or leave an authoritative state broadcast half-delivered.
-    // We collect genuinely dead peers and drop them after the loop so traversal is not invalidated.
+    // Room for every copy is checked before any is sealed, so a broadcast goes to all peers or to none.
     std::size_t recipients = 0;
     std::map<std::string, peer>::const_iterator active = peers_.begin();
     for (; active != peers_.end(); ++active) {
@@ -169,8 +163,7 @@ bool message_router::send(const net_envelope& msg) {
 }
 
 bool message_router::send_to_self(const net_envelope& msg) {
-    // The self-pipe is our own loopback, not a peer: there is nobody to authenticate to and nothing
-    // to hide from, so it stays in the clear and simply reuses the dispatch path.
+    // Our own loopback, so nothing is sealed.
     if (!running_ || is_wire_transport_control(msg.type_tag)) {
         return false;
     }

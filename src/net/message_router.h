@@ -20,11 +20,7 @@
 
 namespace eosr {
 
-// Where discovery looks for peers. Every instance binds one port out of the range and advertises
-// to all of them, so several instances on one machine each get a slot and still find each other:
-// that is what makes two local copies of a game see one another. Tests inject a private range and
-// a loopback-only address list so they never touch the real network.
-// Spec: UDP discovery (wiki/developers/internals/protocol.qmd)
+// Each instance binds one port of the range and advertises to all of them, so local copies meet.
 struct net_config {
     u16 discovery_port_first;
     u16 discovery_port_last;
@@ -47,20 +43,9 @@ struct net_config {
     net_config();
 };
 
-// Moves envelopes between this instance and its peers, and hands each decoded envelope to the
-// interface that registered for its type.
-//
-// Discovery is a UDP advertisement broadcast on a timer. An advertisement is only ever a hint: it
-// says where to look, and it is believed about nothing else. A peer that answers there runs a Noise
-// handshake first, and only when that completes -- proving it holds the key its identity is derived
-// from -- does it become a peer at all. Every frame afterwards is sealed under that handshake, so a
-// frame cannot be forged, replayed, reordered, or read off the wire. Locally-originated envelopes
-// go through a loopback self-pipe, in the clear, so they take the same decode-and-dispatch path
-// without pretending to be a peer. A peer appearing or timing out is dispatched to the interfaces
-// as a synthetic peer_connected / peer_disconnected envelope.
-// Spec: Network (wiki/developers/internals/protocol.qmd), authenticated mesh (wiki/developers/internals/adr/0001)
 enum class peer_change { done, already_listed, list_full, unknown_peer, not_running };
 
+// Only a peer that proved its key in the handshake is in the mesh; a discovery datagram is just a hint.
 class message_router {
 public:
     typedef std::function<bool(const net_envelope&, const std::vector<u8>&)>
@@ -72,19 +57,13 @@ public:
     message_router(const message_router&) = delete;
     message_router& operator=(const message_router&) = delete;
 
-    // Who we are on the mesh. The profile's key is what proves this identity to a peer, and what a
-    // peer's key proves to us: we recompute the id it answers to rather than believe the one it
-    // claims. The title is bound into every handshake, so an instance of another game cannot finish
-    // one. Our own id is derived here by the same formula a peer will use on us -- there is no other
-    // id we could answer to. Set before start.
+    // Call before start. Our id comes from the key, by the formula every peer applies to it.
     void set_identity(const identity& profile, const std::string& product_id,
                       const std::string& sandbox_id, const std::string& deployment_id);
     void set_config(const net_config& config);
     std::chrono::milliseconds peer_timeout() const { return config_.peer_timeout; }
 
-    // Bind a discovery slot, open the mesh listener, and establish the loopback self-pipe.
-    // Returns false without a profile key, if no discovery port in the range is free, or if a
-    // socket step fails.
+    // False without a profile key, without a free discovery port, or when a socket fails.
     bool start();
     void stop();
     bool is_running() const { return running_; }
@@ -97,13 +76,10 @@ public:
     void register_listener(message_type type, i_run_network* listener);
     void unregister_listener(message_type type, i_run_network* listener);
 
-    // Route an envelope: an empty dest_id goes to every peer, otherwise to that one peer. Each peer
-    // gets its own sealed copy -- they hold different keys -- so one set of bytes never goes to two.
-    // The envelope is not looped back to us; use send_to_self for that.
+    // An empty dest_id goes to every peer, but never back to us.
     bool send(const net_envelope& msg);
 
-    // Fail closed when an interface cannot retain an authoritative publication within its own
-    // hard bounds. Retirement is deferred through the normal ordered peer_disconnected path.
+    // For an interface that can hold no more for this peer; the disconnect comes in its normal order.
     void disconnect_peer_for_backpressure(const std::string& peer_id);
 
     // Changes to the peers while running; they last until the next start.
@@ -113,40 +89,24 @@ public:
     peer_change remove_peer(const std::string& id);
     peer_change readmit_peer(const std::string& id);
 
-    // Replace the socket path in deterministic unit tests after the envelope has passed the
-    // router's real serialization/size gate. The callback receives those exact serialized bytes;
-    // an empty function restores the production transport. Configure only while the router is
-    // stopped and no frame callback is running.
+    // For tests: gets the serialized bytes in place of the sockets. Set it only while the router is stopped.
     void set_test_outbound_transport(const test_outbound_transport& transport) {
         test_outbound_transport_ = transport;
     }
 
-    // Deliver an envelope to ourselves through the self-pipe, so locally-originated messages
-    // flow through the same decode-and-dispatch path as messages from peers.
+    // Takes the same way as a message from a peer.
     bool send_to_self(const net_envelope& msg);
 
-    // Send a P2P payload to `peer` as a datagram: sealed, but unreliable and unordered, and it may
-    // simply not arrive. That is the point. A game that asks for an unreliable packet is also saying
-    // it does not want the next one stuck behind this one, and a reliable stream cannot promise
-    // that -- one lost segment there holds up every packet after it, including the ones that were
-    // still perfectly good.
-    //
-    // False when we do not yet know where to aim a datagram at this peer, which is a moment that
-    // exists between meeting a peer and its first sealed advertisement. The caller falls back to the
-    // mesh, so the packet still arrives; it is only its unreliability that is briefly unavailable.
+    // False until the peer has told us its datagram port; the caller then uses the mesh.
     bool send_datagram(const std::string& peer_id, const std::vector<u8>& payload);
 
     // The product user ids of every authenticated peer in the mesh.
     std::vector<std::string> peer_ids() const;
 
-    // The epic account id a peer's key derives, or empty if we have no such peer. It is recomputed
-    // from the static key the handshake proved, exactly as the product user id is, so it is not a
-    // claim a peer makes -- it is the one identity that key can have. An interface that keys on an
-    // epic account id asks here rather than believing a payload.
+    // Empty for no such peer. It comes from the key the peer proved, never from what it sends.
     std::string peer_epic_id(const std::string& peer_id) const;
 
-    // Bytes we are holding for peers whose send buffer was full. Non-zero means we are under
-    // backpressure right now.
+    // Above zero while a peer reads more slowly than we send.
     std::size_t pending_output_bytes() const;
 
     // Bounded-state diagnostics used by endurance and adversarial tests.
@@ -157,14 +117,11 @@ public:
     static std::size_t aggregate_output_capacity();
     static std::size_t stream_frame_capacity_per_tick();
 
-    // How much P2P traffic actually took the datagram path. A game whose unreliable packets are all
-    // arriving over the mesh is a game whose reliability setting is not doing anything, and that is
-    // worth being able to see rather than infer.
+    // Shows whether a game's unreliable packets really go as datagrams.
     u64 datagrams_sent() const { return datagrams_sent_; }
     u64 datagrams_received() const { return datagrams_received_; }
 
-    // Drain the ready sockets, advertise if it is time, drop timed-out peers, and dispatch
-    // whatever decoded. Called once per tick.
+    // Once per tick.
     void cb_run_frame();
 
 private:
@@ -182,10 +139,7 @@ private:
 
     typedef std::shared_ptr<listener_registration> listener_registration_ptr;
 
-    // One authenticated peer. `outbox` holds bytes the socket would not take yet: a send that fills
-    // the kernel buffer is backpressure, not a dead peer, and abandoning a half-written frame
-    // would desynchronize the peer's stream. We keep the remainder and push it out as the socket
-    // drains. `channel` is the only thing that turns an envelope into bytes for this peer.
+    // `outbox` keeps what the socket would not take: half a frame lost would break the peer's stream.
     struct peer {
         platform::socket connection;
         std::vector<u8> buffer;
@@ -193,16 +147,12 @@ private:
         std::unique_ptr<peer_channel> channel;
         // The epic account id this peer's key derives. Computed once, when the key is proved.
         std::string epic_id;
-        // Where this peer's datagrams go. The address comes from the connection whose handshake
-        // authenticated it; the port comes from a sealed advertisement it sent us. Port zero means
-        // it has not told us yet, and datagrams take the mesh until it does.
+        // Port zero until the peer has told us its port; its datagrams take the mesh until then.
         platform::endpoint datagram_addr;
         std::chrono::steady_clock::time_point last_seen;
     };
 
-    // A transport failure first becomes a pending drop so one bounded receive pass can preserve
-    // final inbound frames. Once the peer is retired, its disconnect notification remains here
-    // until every envelope already accepted from that source has finished dispatching.
+    // Kept until every message already taken from the peer is dispatched, so the disconnect comes last.
     struct pending_peer_drop {
         pending_peer_drop() : notify(false), retired(false), receive_done(false) {}
 
@@ -212,32 +162,26 @@ private:
         std::string reason;
     };
 
-    // A connection whose far end has not proved who it is yet. It is deliberately not a peer: an
-    // unauthenticated socket has no identity to key it by, so it waits here -- out of the peer
-    // table, invisible to every interface -- until the handshake says who it is.
+    // Not in the peer table and seen by no interface until the handshake says who it is.
     struct handshaking_peer {
         platform::socket connection;
         std::vector<u8> buffer;
         std::vector<u8> outbox;
         std::unique_ptr<peer_channel> channel;
-        // For a connection we dialed: the id the advertisement promised would answer. The key has
-        // the last word. If it derives a different id, the advertisement was not telling the truth
-        // about who lives at that address, and we want no part of the connection.
+        // The id the advertisement promised; the connection is dropped when the key proves another one.
         std::string expected_id;
         // The id the far end's key derives, once the handshake has proved it.
         std::string proved_id;
         // Dialed from the configured addresses, so nobody promised an id.
         bool direct = false;
-        // The far end of this connection. Once the handshake authenticates it, this is the address
-        // its datagrams may be sent to -- nobody without the key could have been on the other end.
+        // After the handshake this is where the peer's datagrams go.
         platform::endpoint remote;
         std::chrono::steady_clock::time_point started_at;
         // Set once only an older connection of the same peer keeps this one from being adopted.
         std::chrono::steady_clock::time_point waiting_since;
     };
 
-    // A peer we are dialing. The socket is non-blocking, so the connect is still in flight and we
-    // finish it on a later tick rather than stalling the game inside connect().
+    // The connect goes on in the background, so the game never waits in it.
     struct dialing_peer {
         platform::socket connection;
         platform::endpoint address;
@@ -314,9 +258,7 @@ private:
     bool is_silent(peer& entry) const;
     bool must_wait_for_older(handshaking_peer& entry) const;
 
-    // Bring an authenticated connection into the mesh under the id its key derived. Refuses -- and
-    // drops the connection -- when that id is already connected, so a second socket cannot take over
-    // an established peer's identity even if it does hold the key.
+    // Refused when the id is connected already, even though the new connection proved the same key.
     bool adopt_peer(const std::string& id, platform::socket connection,
                     std::unique_ptr<peer_channel> channel, const platform::endpoint& remote,
                     const std::vector<u8>& leftover, const std::vector<u8>& unsent);
@@ -324,15 +266,11 @@ private:
     queue_result announce_to(const std::string& id);
     // A peer's sealed advertisement is where we learn its datagram port.
     bool learn_datagram_port(const std::string& peer_id, const net_envelope& msg);
-    // Take one sealed datagram apart: find whose key it is tagged for, open it, and deliver it as
-    // the same p2p_data envelope the mesh would have carried.
+    // Delivered as the same p2p_data envelope the mesh would have carried.
     void handle_datagram(const u8* data, std::size_t len);
-    // Whether an inbound frame from a meshed peer is one we should deliver: not for a different
-    // game, and not addressed to a peer other than us.
+    // False for another game or for another peer's envelope.
     bool accept_inbound(const net_envelope& msg) const;
-    // Schedule a terminal peer for one last bounded receive pass. `reason` is the stable trace code
-    // for why the mesh lost it. Retirement and notification are separate so cached source messages
-    // can never be overtaken by peer_disconnected under listener reentrancy.
+    // `reason` is the trace code. The peer is read once more before it is retired.
     void drop_peer(const std::string& id, bool notify, const char* reason);
     void retire_peer(const std::string& id, bool notify, const char* reason);
     // Close every live peer in order: closing over unread input resets the stream and loses sent frames.
@@ -343,8 +281,7 @@ private:
     void expire_handshaking();
 
     bool has_buffered_frame_work(const std::vector<u8>& buffer) const;
-    // Read whatever the socket has into `buffer`. What the bytes mean is the caller's business: a
-    // handshaking connection reads them as handshake messages, an established one as sealed frames.
+    // What the bytes mean is the caller's business.
     stream_health read_stream(platform::socket& sock, std::vector<u8>& buffer);
 
     void dispatch(const net_envelope& msg);
@@ -354,8 +291,7 @@ private:
     void finish_listener_call(const listener_registration_ptr& registration);
     void retire_all_listeners();
 
-    // Queue `framed` within the per-peer and aggregate bounds, then offer one bounded flush. The
-    // result distinguishes capacity rejection from a genuinely broken connection.
+    // Tells a full queue from a broken connection.
     queue_result queue_and_flush(peer& entry, const std::vector<u8>& framed);
     bool can_queue_output(std::size_t current, std::size_t added,
                           std::size_t per_connection_limit) const;
@@ -397,9 +333,7 @@ private:
     std::set<std::string> removed_peers_;
     std::chrono::steady_clock::time_point last_advertise_;
 
-    // Registrations carry retirement/active-call state so dispatch never calls user-owned
-    // listeners under the container lock and unregister can wait until an in-flight callback
-    // returns. The listener itself remains non-owning.
+    // Shared, so an unregister on another thread can wait for a call that is still running.
     std::map<message_type, std::vector<listener_registration_ptr> > listeners_;
     mutable std::mutex listeners_mutex_;
     test_outbound_transport test_outbound_transport_;

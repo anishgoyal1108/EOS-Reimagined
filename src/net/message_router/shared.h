@@ -11,14 +11,11 @@ namespace eosr {
 
 const std::size_t stream_chunk = 4096;
 
-// What a datagram is. Discovery is in the clear and believed about nothing; P2P data is sealed and
-// is the only thing on this socket that carries any weight. The byte is what tells them apart, so
-// neither has to be guessed at from its shape.
+// The first byte of a datagram: discovery is in the clear, P2P data is sealed.
 const u8 datagram_discovery = 0x01;
 const u8 datagram_p2p = 0x02;
 
-// Hard bounds keep a silent peer, handshake flood, or busy local producer from turning one game
-// tick into unbounded work or process memory growth.
+// No silent peer, flood of handshakes or busy producer may use up a tick or the memory.
 const std::size_t max_outbox_bytes = 4 * 1024 * 1024;
 const std::size_t max_handshake_outbox_bytes = 64 * 1024;
 const std::size_t max_aggregate_outbox_bytes = 16 * 1024 * 1024;

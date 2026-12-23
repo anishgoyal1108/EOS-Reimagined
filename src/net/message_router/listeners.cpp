@@ -90,8 +90,7 @@ void message_router::finish_listener_call(
     std::lock_guard<std::mutex> lock(listeners_mutex_);
     if (registration->active_calls != 0) {
         --registration->active_calls;
-        // A reentrant unregister waits only for calls on *other* threads, so its target may be the
-        // number of callbacks active on this thread rather than zero. Wake on every decrement.
+        // On every decrement: an unregister from inside a callback waits for a count above zero.
         registration->idle.notify_all();
     }
 }
@@ -121,9 +120,7 @@ void message_router::dispatch_peer_event(message_type type, const std::string& p
     event.type_tag = static_cast<u16>(type);
     event.source_id = peer_id;
     event.game_id = game_id_;
-    // A peer arrives carrying the epic account id its key derives. An interface that keys on one --
-    // Presence does, and so do Friends and UserInfo -- learns it here, from the key we authenticated,
-    // rather than from a payload the peer wrote later and could have written anything into.
+    // Presence, Friends and UserInfo learn the epic account id here, from the key and not from a payload.
     const std::string epic_id = peer_epic_id(peer_id);
     event.payload.assign(epic_id.begin(), epic_id.end());
     dispatch(event);
@@ -142,9 +139,7 @@ void message_router::dispatch(const net_envelope& msg) {
         }
         listeners = it->second;
     }
-    // Acquire a quiescence lease immediately before each callback, then call without holding the
-    // registration lock. An earlier listener can retire a later one before its lease begins, and
-    // unregister on another thread waits until an in-flight lease returns.
+    // Counted before each call and called without the lock, so an earlier listener may retire a later one.
     for (std::size_t i = 0; i < listeners.size(); i++) {
         listener_registration_ptr registration = listeners[i];
         {
@@ -164,8 +159,7 @@ void message_router::dispatch(const net_envelope& msg) {
             }
         }
         finish_listener_call(registration);
-        // stop()+start() creates a new transport generation even when `running_` is true again.
-        // Do not hand an old-generation envelope to later listeners from this stable snapshot.
+        // The router was stopped, and perhaps started again: this message belongs to the old run.
         if (run_epoch_ != dispatch_epoch) {
             return;
         }

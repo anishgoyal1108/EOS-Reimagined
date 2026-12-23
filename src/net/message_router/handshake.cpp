@@ -35,8 +35,7 @@ void message_router::stop_dialing_directly(const endpoint& address) {
 }
 
 void message_router::accept_peers() {
-    // A peer dials our mesh listener after hearing our advertisement. It is nobody yet: it has to
-    // prove which key it holds before it is a peer, so it goes straight into a handshake.
+    // A connection is nobody until it has proved a key.
     for (std::size_t accepted = 0; accepted < max_accepts_per_tick; ++accepted) {
         socket incoming;
         endpoint from;
@@ -201,9 +200,7 @@ void message_router::start_handshake(dialing_peer dialed) {
 
 void message_router::read_handshake_frames(handshaking_peer& entry, bool& failed,
                                            const char*& failure_reason) {
-    // One frame at a time, and we stop the moment the handshake completes: a peer may well
-    // pipeline its first sealed frame behind its last handshake message, and that frame is not
-    // a handshake message. It stays in the buffer for the established path to open.
+    // Stops when the handshake is done: what follows in the buffer is the first sealed frame.
     std::size_t frames = 0;
     while (!failed && !entry.channel->established() &&
            frames < max_stream_frames_per_tick) {
@@ -290,9 +287,7 @@ void message_router::drain_handshaking() {
             continue;
         }
 
-        // The advertisement said who would answer here. The key says who actually did. If they
-        // disagree, the advertisement was not telling the truth about who lives at this address,
-        // and we want no part of the connection -- we do not quietly adopt whoever turned up.
+        // Somebody else than advertised answers here, so the connection goes.
         if (!failed && !proved.empty() && !entry.expected_id.empty() &&
             entry.expected_id != proved) {
             log_warn("net: the peer that answered is not the one that was advertised");
@@ -300,11 +295,7 @@ void message_router::drain_handshaking() {
             failure_reason = "identity_mismatch";
         }
 
-        // A peer that hung up is gone, and a valid proof arriving in the same read does not bring it
-        // back: a closed socket cannot carry a frame. Adopting one would announce a peer that is
-        // already unreachable -- every interface would take it onto a roster, and then take it off
-        // again on the very next tick when the dead stream reads closed. So the EOF decides,
-        // whether or not the handshake finished first.
+        // A closed stream decides even over a valid proof, or every interface would see a peer come and go.
         if (failed || health == stream_closed) {
             if (failure_reason == 0) {
                 const bool duplicate = peers_.find(entry.proved_id) != peers_.end();
@@ -335,8 +326,7 @@ void message_router::drain_handshaking() {
             continue;
         }
 
-        // Take everything out of the entry before it is erased, so the peer inherits the bytes that
-        // arrived behind the handshake and any reply the socket would not take yet.
+        // The peer inherits what came behind the handshake and what the socket would not take yet.
         socket connection = std::move(entry.connection);
         std::unique_ptr<peer_channel> channel = std::move(entry.channel);
         const endpoint remote = entry.remote;

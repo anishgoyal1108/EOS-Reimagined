@@ -9,12 +9,10 @@ namespace eosr {
 
 namespace {
 
-// Noise_XX_25519_ChaChaPoly_SHA256 is exactly 32 bytes, so the initial hash is the name itself
-// (no padding, no pre-hash), per Noise's InitializeSymmetric.
+// Exactly 32 bytes, so by Noise's rule the first hash is the name itself.
 const char* const protocol_name = "Noise_XX_25519_ChaChaPoly_SHA256";
 
-// The label the P2P data path's keys are derived under, keeping them independent of the two
-// transport keys Split hands back. Spec: wiki/developers/internals/adr/0001 §7
+// Keeps the P2P keys apart from the two transport keys.
 const char* const udp_subkey_domain = "eosr-udp-subkey-v1";
 
 const std::size_t hash_len = 32;
@@ -41,7 +39,7 @@ const std::vector<token>& xx_message(int index) {
 
 } // namespace
 
-// --- cipher_state ---
+// cipher_state
 
 cipher_state::cipher_state() : nonce_(0), has_key_(false) {
     std::memset(key_, 0, sizeof(key_));
@@ -111,7 +109,7 @@ bool cipher_state::decrypt(u8* plain, const u8* ad, std::size_t ad_len, const u8
     return true;
 }
 
-// --- noise_handshake ---
+// noise_handshake
 
 noise_handshake::noise_handshake(bool initiator, const u8 static_priv[32], const u8 static_pub[32],
                                  const u8* prologue, std::size_t prologue_len)
@@ -214,8 +212,7 @@ bool noise_handshake::ensure_ephemeral() {
 bool noise_handshake::write_message(const u8* payload, std::size_t payload_len,
                                     std::vector<u8>& out) {
     out.clear();
-    // It must be our turn to write this message (initiator writes even, responder odd), and the
-    // whole encoded frame must fit Noise's limit -- both checked before any transcript state moves.
+    // The initiator writes the even messages; checked before the transcript moves.
     if (done_ || !we_write(message_index_)) {
         return false;
     }
@@ -293,8 +290,6 @@ bool noise_handshake::write_message(const u8* payload, std::size_t payload_len,
 bool noise_handshake::read_message(const u8* message, std::size_t message_len,
                                    std::vector<u8>& payload) {
     payload.clear();
-    // It must be the other side's turn to have written this (so ours to read), and the frame must
-    // be within Noise's size limit.
     if (done_ || we_write(message_index_) || message_len > max_noise_message) {
         return false;
     }
@@ -363,18 +358,12 @@ bool noise_handshake::read_message(const u8* message, std::size_t message_len,
 
 bool noise_handshake::split(cipher_state& send, cipher_state& recv, u8 udp_send[32],
                             u8 udp_recv[32]) {
-    // Only after the peer is authenticated, and only once -- a second call must not re-key a live
-    // transport back to nonce zero, and a call before done() must not hand out any key at all. The
-    // passed states are left untouched on refusal.
+    // Once only: a second call would set a live transport back to nonce zero.
     if (!done_ || split_done_) {
         return false;
     }
 
-    // The UDP keys are derived from ck_, the secret chaining key, and never from the handshake hash:
-    // that hash is a digest of transcript data anyone watching the wire can see, so a key derived
-    // from it would be a key an eavesdropper could rebuild. ck_ has every DH secret mixed into it
-    // and never leaves this process. Its own label keeps these two keys clear of the transport pair
-    // below, so a UDP sequence opening at zero can never meet a TCP counter at zero under one key.
+    // From ck_ and never from the handshake hash, which anyone on the wire can compute.
     canonical_encoder subkey_input;
     subkey_input.field(udp_subkey_domain);
     std::vector<std::vector<u8> > udp;
@@ -390,8 +379,7 @@ bool noise_handshake::split(cipher_state& send, cipher_state& recv, u8 udp_send[
         eosr::secure_wipe(udp[1].data(), udp[1].size());
         return false;
     }
-    // The initiator sends with the first key and receives with the second; the responder is the
-    // mirror. Both sides agree on which key is which, on both transports.
+    // The responder holds the two keys the other way round.
     if (initiator_) {
         send.init_key(out[0].data());
         recv.init_key(out[1].data());
