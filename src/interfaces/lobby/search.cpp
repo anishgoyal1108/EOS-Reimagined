@@ -28,7 +28,7 @@ const bool unknown_op_matches = false;
 // Epic's header has the two collection operators for a session search only.
 bool is_lobby_operator(i32 op) {
     return op >= static_cast<i32>(EOS_EComparisonOp::EOS_CO_EQUAL) &&
-           op < static_cast<i32>(EOS_EComparisonOp::EOS_CO_SIZE) &&
+           op <= static_cast<i32>(EOS_EComparisonOp::EOS_CO_SIZE) &&
            op != static_cast<i32>(EOS_EComparisonOp::EOS_CO_ONEOF) &&
            op != static_cast<i32>(EOS_EComparisonOp::EOS_CO_NOTONEOF);
 }

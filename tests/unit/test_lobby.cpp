@@ -5645,6 +5645,31 @@ TEST_CASE("a lobby search for a pattern") {
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
 }
 
+TEST_CASE("a lobby search for a size") {
+    lobby_fixture fx;
+    host_with(fx, {string_attr("mode", "coop"), int64_attr("level", 5), bool_attr("open", true)});
+    CHECK(find_attribute_count(fx, string_attr("mode", "duel"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coop"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "coops"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "4"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", ""),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, string_attr("absent", "coop"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Duel"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 1);
+    CHECK(find_attribute_count(fx, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "Versus"),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, int64_attr("level", 5), EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, bool_attr("open", true), EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+    CHECK(find_attribute_count(fx, int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1),
+                               EOS_EComparisonOp::EOS_CO_SIZE) == 0);
+}
+
 TEST_CASE("multiple search filters reject partial matches and cap deduplicated results") {
     lobby_fixture fx;
     const std::string peer_id(32, '9');

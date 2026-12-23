@@ -15,7 +15,7 @@ namespace eosr {
 
 inline bool is_special_op(i32 op) {
     return op >= static_cast<i32>(EOS_EComparisonOp::EOS_CO_DISTANCE) &&
-           op <= static_cast<i32>(EOS_EComparisonOp::EOS_CO_REGEXMATCH);
+           op <= static_cast<i32>(EOS_EComparisonOp::EOS_CO_SIZE);
 }
 
 // A type that a special operator has no meaning for does not match.

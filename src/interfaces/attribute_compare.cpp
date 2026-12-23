@@ -79,6 +79,8 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op)
         // A peer writes the pattern, and a short one can hold std::regex for minutes.
         case EOS_EComparisonOp::EOS_CO_REGEXMATCH:
             return false;
+        case EOS_EComparisonOp::EOS_CO_SIZE:
+            return mine.size() == theirs.size();
         default:
             return false;
     }
