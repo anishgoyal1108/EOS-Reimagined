@@ -40,14 +40,11 @@ namespace {
 
 EOS_EResult preferred_probe_error(EOS_EResult current, EOS_EResult candidate) {
     // Make the final error independent of response arrival order. Policy/capacity errors are more
-    // useful than NotFound; malformed/not-owner replies are deliberately least authoritative.
+    // useful than NotFound; every other reply leaves the error as it is.
     const EOS_EResult order[] = {
         EOS_EResult::EOS_Lobby_TooManyPlayers,
         EOS_EResult::EOS_Lobby_NotAllowed,
-        EOS_EResult::EOS_NotFound,
-        EOS_EResult::EOS_Lobby_NotOwner,
-        EOS_EResult::EOS_InvalidParameters,
-        EOS_EResult::EOS_Lobby_MemberUpdateOnly
+        EOS_EResult::EOS_NotFound
     };
     for (std::size_t i = 0; i < sizeof(order) / sizeof(order[0]); ++i) {
         if (current == order[i]) {
@@ -966,9 +963,6 @@ bool sdk_lobby::on_lobby_join_probe_response(const net_envelope& message) {
         const EOS_EResult reason = static_cast<EOS_EResult>(answer.reason);
         if (reason == EOS_EResult::EOS_Success && answer.incarnation != 0) {
             pending.eligible_incarnations.emplace(message.source_id, answer.incarnation);
-        } else if (reason == EOS_EResult::EOS_Success) {
-            pending.best_error = preferred_probe_error(
-                pending.best_error, EOS_EResult::EOS_InvalidParameters);
         } else {
             pending.best_error = preferred_probe_error(pending.best_error, reason);
         }

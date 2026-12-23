@@ -8,9 +8,6 @@
 namespace eosr {
 
 bool sdk_lobby::can_modify_lobby_wide(const modification_object& object) const {
-    if (object.creating) {
-        return true;
-    }
     const lobby* entry = find_lobby(object.lobby_id);
     return entry != 0 && is_game_visible(*entry) &&
            object.local_membership_epoch != 0 &&
@@ -84,7 +81,7 @@ EOS_EResult sdk_lobby::modification_set_max_members(
     if (!can_modify_lobby_wide(*object)) {
         return EOS_EResult::EOS_Lobby_NotOwner;
     }
-    const lobby* entry = object->creating ? 0 : find_lobby(object->lobby_id);
+    const lobby* entry = find_lobby(object->lobby_id);
     const std::size_t effective_member_count =
         entry != 0 ? entry->infos.members.size() : object->infos.members.size();
     if (options->MaxMembers == 0 || options->MaxMembers > EOS_LOBBY_MAX_LOBBY_MEMBERS ||
@@ -161,7 +158,7 @@ EOS_EResult sdk_lobby::modification_add_attribute(
         options->Visibility != EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    const lobby* entry = object->creating ? 0 : find_lobby(object->lobby_id);
+    const lobby* entry = find_lobby(object->lobby_id);
     std::vector<session_attribute> effective_public_attributes =
         entry != 0 ? entry->infos.attributes : object->infos.attributes;
     std::vector<session_attribute> effective_private_attributes;
@@ -245,7 +242,7 @@ EOS_EResult sdk_lobby::modification_add_member_attribute(
         options->Visibility != EOS_ELobbyAttributeVisibility::EOS_LAT_PRIVATE) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    const lobby* entry = object->creating ? 0 : find_lobby(object->lobby_id);
+    const lobby* entry = find_lobby(object->lobby_id);
     if (entry != 0 &&
         (!is_game_visible(*entry) || object->local_membership_epoch == 0 ||
          object->local_membership_epoch != entry->local_membership_epoch)) {

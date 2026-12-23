@@ -290,7 +290,6 @@ private:
     struct modification_object {
         std::string lobby_id;
         std::string local_user;
-        bool creating;
         u64 local_membership_epoch;
         lobby_infos infos;
         // Lobby-wide setters are deltas, not a replacement snapshot. Multiple handles may be
@@ -307,7 +306,7 @@ private:
         std::vector<std::string> member_deleted;
 
         modification_object()
-            : creating(false), local_membership_epoch(0), bucket_id_dirty(false),
+            : local_membership_epoch(0), bucket_id_dirty(false),
               permission_level_dirty(false),
               max_members_dirty(false), allow_invites_dirty(false) {}
     };
@@ -534,10 +533,7 @@ private:
         std::string target_authority;
         message_type request_type;
         std::vector<u8> request_payload;
-        // Full local visibility deltas reserve the combined 64-key namespace while this request is
-        // in flight; private-only effects below are committed only after authenticated success.
-        std::vector<session_attribute> projected_member_set;
-        std::vector<std::string> projected_member_deleted;
+        // Private-only effects, committed only after authenticated success.
         std::vector<session_attribute> private_member_set;
         std::vector<std::string> private_member_deleted;
         std::chrono::steady_clock::time_point next_retry;

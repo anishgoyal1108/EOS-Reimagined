@@ -1,6 +1,5 @@
 #include "interfaces/lobby.h"
 
-#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -564,7 +563,6 @@ EOS_EResult sdk_lobby::update_lobby_modification(
     std::unique_ptr<modification_object> object(new modification_object());
     object->lobby_id = options->LobbyId;
     object->local_user = options->LocalUserId->id_str;
-    object->creating = false;
     object->local_membership_epoch = entry->local_membership_epoch;
     object->infos = entry->infos;
     *out = reinterpret_cast<EOS_HLobbyModification>(modifications_.add(std::move(object)));
@@ -646,40 +644,6 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         entry->private_member_attributes;
     if (self != 0) {
         effective_public_member_attributes = self->attributes;
-        // Private-only updates do not advance the authority's public member revision, so several
-        // can legitimately be in flight at once. Reserve their projected keys before admitting a
-        // new update; otherwise 65 stale handles could each pass a 64-key check and all commit.
-        std::vector<const pending_mutation*> earlier_private_updates;
-        for (std::map<frame_result*, pending_mutation>::const_iterator pending =
-                 pending_mutations_.begin();
-             pending != pending_mutations_.end(); ++pending) {
-            if (!pending->first->done() && pending->second.kind == pending_mutation::updating &&
-                pending->second.lobby_id == entry->infos.lobby_id &&
-                pending->second.local_membership_epoch == entry->local_membership_epoch) {
-                earlier_private_updates.push_back(&pending->second);
-            }
-        }
-        std::sort(earlier_private_updates.begin(), earlier_private_updates.end(),
-                  [](const pending_mutation* left, const pending_mutation* right) {
-                      return left->request_id < right->request_id;
-        });
-        for (std::size_t i = 0; i < earlier_private_updates.size(); ++i) {
-            // Reserve the union of in-flight additions in either visibility store. Do not credit
-            // another request's uncommitted deletes: that request can fail or arrive later while
-            // this one succeeds independently.
-            for (std::size_t s = 0;
-                 s < earlier_private_updates[i]->projected_member_set.size(); ++s) {
-                const session_attribute& reserved =
-                    earlier_private_updates[i]->projected_member_set[s];
-                if (is_public_attribute(reserved)) {
-                    remove_attribute(effective_private_member_attributes, reserved.key);
-                    upsert_attribute(effective_public_member_attributes, reserved);
-                } else {
-                    remove_attribute(effective_public_member_attributes, reserved.key);
-                    upsert_attribute(effective_private_member_attributes, reserved);
-                }
-            }
-        }
         apply_attribute_deltas(effective_public_member_attributes,
                                effective_private_member_attributes, object->member_set,
                                object->member_deleted);
@@ -788,8 +752,6 @@ void sdk_lobby::update_lobby(const EOS_Lobby_UpdateLobbyOptions* options, void* 
         pending.target_authority = entry->infos.owner_id;
         pending.request_type = message_type::lobby_member_update;
         pending.request_payload = writer.data();
-        pending.projected_member_set = object->member_set;
-        pending.projected_member_deleted = object->member_deleted;
         for (std::size_t i = 0; i < object->member_deleted.size(); ++i) {
             pending.private_member_deleted.push_back(object->member_deleted[i]);
         }

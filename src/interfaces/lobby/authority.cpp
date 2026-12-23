@@ -337,12 +337,8 @@ bool sdk_lobby::drain_deferred_authority_records(lobby& entry, lobby_destroy& te
                 terminal.reason = static_cast<i32>(EOS_ELobbyMemberStatus::EOS_LMS_KICKED);
                 return true;
             }
-            if (!install_authoritative_snapshot(entry, next, authority, false)) {
-                // The record was authenticated but failed monotonic/member validation. Drop it
-                // rather than let one malformed future-owner record suppress a retained terminal
-                // or disconnect proof from that same authority.
-                continue;
-            }
+            // A record that fails validation is dropped, so it cannot hide a proof from that authority.
+            install_authoritative_snapshot(entry, next, authority, false);
             // install_authoritative_snapshot may name a new owner. Loop before considering a
             // disconnect so an already-authenticated record from that owner wins over later EOF.
             continue;

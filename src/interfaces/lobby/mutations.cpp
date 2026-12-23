@@ -346,9 +346,7 @@ bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
     bool removed = false;
     if (!connect_.is_known_peer(message.source_id)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotOwner);
-    } else if (entry == 0) {
-        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
-    } else if (entry->infos.incarnation != request.incarnation) {
+    } else if (entry == 0 || entry->infos.incarnation != request.incarnation) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
     } else if (!reserve_request_id(message.source_id, request.request_id)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
@@ -464,9 +462,7 @@ bool sdk_lobby::on_lobby_member_update(const net_envelope& message) {
     bool changed = false;
     if (!connect_.is_known_peer(message.source_id)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_Lobby_NotOwner);
-    } else if (entry == 0) {
-        answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
-    } else if (entry->infos.incarnation != request.incarnation) {
+    } else if (entry == 0 || entry->infos.incarnation != request.incarnation) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
     } else if (!reserve_request_id(message.source_id, request.request_id)) {
         answer.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
