@@ -107,6 +107,43 @@ class manager_cli_workflow(unittest.TestCase):
             self.assertFalse(refused["instance"]["ok"])
             self.assertEqual(settings.read_text(), "{")
 
+    @unittest.skipIf(os.name == "nt", "folder modes do not refuse a removal there")
+    def test_unfinished_cleanup_still_counts_as_installed(self):
+        with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
+            root = Path(temporary)
+            for name in ("game", "state", "data", "journals"):
+                (root / name).mkdir()
+            target = root / "game" / "EOSSDK-Win64-Shipping.dll"
+            target.write_bytes(pe(b"original"))
+            artifacts = []
+            for name in ("one", "two"):
+                (root / name).mkdir()
+                artifacts.append(root / name / "EOSSDK-Win64-Shipping.dll")
+                artifacts[-1].write_bytes(pe(name.encode()))
+            size = len(pe(b"one"))
+            hashes = [hashlib.sha256(path.read_bytes()).hexdigest() for path in artifacts]
+            record = root / "state" / "target.json"
+            self.command(
+                "install", "1" * 32, "fixture-one", target, artifacts[0], "windows", size,
+                hashes[0], str(target) + ".eosr-original", root / "journals" / "journal.json",
+                root / "game" / "eosr-bootstrap.json", record, root / "data",
+            )
+            (root / "journals").chmod(0o500)
+            try:
+                try:
+                    (root / "journals" / "probe").touch()
+                    self.skipTest("this user may write anywhere")
+                except PermissionError:
+                    pass
+                updated = self.command("update", "2" * 32, "fixture-two", record, artifacts[1],
+                                       "windows", size, hashes[1], root / "data")
+                self.assertEqual(updated["code"], "cleanup_incomplete")
+                recovered = self.command("recover", str(record) + ".update-" + "2" * 32 + ".json")
+                self.assertEqual(recovered["code"], "cleanup_incomplete")
+            finally:
+                (root / "journals").chmod(0o700)
+            self.assertEqual(target.read_bytes(), artifacts[1].read_bytes())
+
     def test_install_status_runs_bundle_and_restore(self):
         with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
             root = Path(temporary)

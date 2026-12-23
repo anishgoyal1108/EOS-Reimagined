@@ -20,6 +20,7 @@
 #include "manager/state_store.h"
 #include "manager/steam_discovery.h"
 #include "manager/target_inspection.h"
+#include "manager/ui_policy.h"
 #include "platform/manager_application.h"
 #include "platform/manager_discovery.h"
 #include "platform/manager_runs.h"
@@ -600,7 +601,7 @@ int install_artifact(install_job& job) {
     }
     const install_result result =
         run_installation(next, plan, transaction, job.transaction_files);
-    if (result.code != install_result_code::installed)
+    if (!target_is_installed(result))
         return fail_phase("install", std::string(action) + " failed: " +
                                          install_code_name(result.code) +
                                          (result.detail.empty() ? "" : " (" + result.detail + ")"));
@@ -796,7 +797,7 @@ int main(int argc, char** argv) {
         request.descriptor_path = argv[11]; request.record_path = argv[12];
         request.data_dir = argv[13];
         const install_result installed = install_release(request, transaction_files);
-        return emit(install_json(installed), installed.code == install_result_code::installed ? 0 : 2);
+        return emit(install_json(installed), target_is_installed(installed) ? 0 : 2);
     }
     if (command == "update" && argc == 10) {
         update_request request;
@@ -807,11 +808,11 @@ int main(int argc, char** argv) {
         if (!valid) return usage("artifact kind or byte count is invalid");
         request.data_dir = argv[9];
         const install_result updated = update_installation(request, transaction_files);
-        return emit(install_json(updated), updated.code == install_result_code::installed ? 0 : 2);
+        return emit(install_json(updated), target_is_installed(updated) ? 0 : 2);
     }
     if (command == "recover" && argc == 3) {
         const install_result recovered = recover_installation(argv[2], transaction_files);
-        return emit(install_json(recovered), recovered.code == install_result_code::installed ? 0 : 2);
+        return emit(install_json(recovered), target_is_installed(recovered) ? 0 : 2);
     }
     if (command == "restore" && argc == 3) {
         const install_result restored = restore_installation(argv[2], transaction_files);
