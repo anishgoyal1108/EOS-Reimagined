@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -28,6 +29,67 @@ class manager_cli_workflow(unittest.TestCase):
         )
         self.assertEqual(result.returncode, expected, result.stderr + result.stdout)
         return json.loads(result.stdout)
+
+    def install_and_launch(self, home, *args, expected=0):
+        environment = {"HOME": str(home), "PATH": str(home / "bin"), "LANG": "C.UTF-8"}
+        result = subprocess.run(
+            [str(self.cli), "install-and-launch", *map(str, args), "--no-launch"],
+            check=False, capture_output=True, text=True, env=environment,
+        )
+        self.assertEqual(result.returncode, expected, result.stderr + result.stdout)
+        lines = [json.loads(line) for line in result.stdout.splitlines() if line]
+        return {line["phase"]: line for line in lines}
+
+    @unittest.skipIf(os.name == "nt", "the made-up Steam library is a Linux one")
+    def test_install_and_launch_phases(self):
+        with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
+            home = Path(temporary)
+            steam = home / ".local/share/Steam"
+            apps = steam / "steamapps"
+            game = apps / "common" / "Fixture"
+            devices = apps / "compatdata" / "480" / "pfx" / "dosdevices"
+            for directory in (game, devices, home / "bin"):
+                directory.mkdir(parents=True)
+            (devices / "z:").symlink_to("/")
+            (apps / "libraryfolders.vdf").write_text(
+                '"libraryfolders" { "0" { "path" "%s" } }' % steam)
+            (apps / "appmanifest_480.acf").write_text(
+                '"AppState" { "appid" "480" "name" "Fixture" "installdir" "Fixture" }')
+            target = game / "EOSSDK-Win64-Shipping.dll"
+            target.write_bytes(pe(b"original"))
+            artifact = home / "EOSSDK-Win64-Shipping.dll"
+            artifact.write_bytes(pe(b"reimagined"))
+
+            missing = self.install_and_launch(home, "481", artifact, expected=2)
+            self.assertEqual(list(missing), ["storage", "discover", "summary"])
+            self.assertEqual(missing["summary"]["failed_phase"], "discover")
+            self.assertEqual(target.read_bytes(), pe(b"original"))
+
+            phases = ["storage", "discover", "target", "artifact", "instance", "runtime_path",
+                      "install", "summary"]
+            first = self.install_and_launch(home, "480", artifact, "Alice")
+            self.assertEqual(list(first), phases)
+            self.assertTrue(all(line["ok"] for line in first.values()))
+            self.assertFalse(first["discover"]["reused_state"])
+            self.assertFalse(first["instance"]["reused"])
+            self.assertEqual(first["instance"]["slug"], "alice")
+            self.assertEqual(first["install"]["action"], "install")
+            self.assertFalse(first["summary"]["launched"])
+            self.assertEqual(target.read_bytes(), pe(b"reimagined"))
+            configuration = json.loads(
+                (Path(first["instance"]["data_dir"]) / "eosr.json").read_text())
+            self.assertEqual(configuration["trace_level"], "full")
+
+            artifact.write_bytes(pe(b"reimagined again"))
+            second = self.install_and_launch(home, "480", artifact, "Alice")
+            self.assertEqual(list(second), phases)
+            self.assertTrue(second["discover"]["reused_state"])
+            self.assertTrue(second["instance"]["reused"])
+            self.assertEqual(second["install"]["action"], "update")
+            self.assertEqual(second["instance"]["data_dir"], first["instance"]["data_dir"])
+            self.assertEqual(second["runtime_path"]["target_data_dir"],
+                             first["runtime_path"]["target_data_dir"])
+            self.assertEqual(target.read_bytes(), pe(b"reimagined again"))
 
     def test_install_status_runs_bundle_and_restore(self):
         with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
