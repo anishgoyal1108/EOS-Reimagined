@@ -141,6 +141,17 @@ std::vector<u8> hmac_sha256(const u8* key, std::size_t key_len, const u8* messag
     return result;
 }
 
+std::string to_hex(const u8* data, std::size_t len) {
+    static const char digits[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(len * 2);
+    for (std::size_t i = 0; i < len; i++) {
+        out.push_back(digits[(data[i] >> 4) & 0xf]);
+        out.push_back(digits[data[i] & 0xf]);
+    }
+    return out;
+}
+
 std::string base64url_encode(const u8* data, std::size_t len) {
     const char* table = base64url_table();
     const u32 sextet_mask = 0x3f;

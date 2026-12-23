@@ -1,6 +1,7 @@
 #include "control/control_broker.h"
 
 #include "common/byte_buffer.h"
+#include "common/crypto.h"
 #include "common/ids.h"
 #include "common/log.h"
 #include "core/config.h"
@@ -31,17 +32,6 @@ const std::size_t max_connections = 8;
 const std::size_t max_listed_rooms = 256;
 const std::size_t max_room_tokens = 1024;
 const std::size_t max_listed_text = 64;
-
-std::string to_hex(const u8* data, std::size_t len) {
-    static const char digits[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(len * 2);
-    for (std::size_t i = 0; i < len; i++) {
-        out += digits[(data[i] >> 4) & 0xf];
-        out += digits[data[i] & 0xf];
-    }
-    return out;
-}
 
 // Cuts between characters, so the companion never gets half of one.
 std::string shortened(const std::string& text) {

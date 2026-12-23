@@ -27,17 +27,6 @@ const char* const profile_comment =
     "# EOS Reimagined profile. This key is your identity: keep it secret, and back it up -- there\n"
     "# is nobody who can reissue it. Copy this file to another machine to be the same player there.";
 
-std::string to_hex(const u8* data, std::size_t len) {
-    static const char digits[] = "0123456789abcdef";
-    std::string out;
-    out.reserve(len * 2);
-    for (std::size_t i = 0; i < len; i++) {
-        out.push_back(digits[(data[i] >> 4) & 0xf]);
-        out.push_back(digits[data[i] & 0xf]);
-    }
-    return out;
-}
-
 bool hex_digit(char character, int& value) {
     if (character >= '0' && character <= '9') {
         value = character - '0';

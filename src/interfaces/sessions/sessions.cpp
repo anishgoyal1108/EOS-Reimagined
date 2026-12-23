@@ -13,7 +13,6 @@
 #include "interfaces/sessions/shared.h"
 #include "net/message_router.h"
 #include "net/wire.h"
-#include "platform/rng.h"
 
 namespace eosr {
 
@@ -42,23 +41,6 @@ EOS_ProductUserId* alloc_player_array(const std::vector<std::string>& ids) {
     EOS_ProductUserId* out = new EOS_ProductUserId[ids.size()];
     for (std::size_t i = 0; i < ids.size(); i++) {
         out[i] = id_registry::instance().get_product_user_id(ids[i]);
-    }
-    return out;
-}
-
-// A session needs an id nobody else will pick. The same source the identity is minted from does.
-std::string generate_session_id() {
-    static const char digits[] = "0123456789abcdef";
-    u8 bytes[16];
-    if (!platform::random_bytes(bytes, sizeof(bytes))) {
-        // Never hand back an id we cannot tell apart from another session's.
-        return std::string();
-    }
-    std::string out;
-    out.reserve(32);
-    for (std::size_t i = 0; i < sizeof(bytes); i++) {
-        out += digits[(bytes[i] >> 4) & 0xf];
-        out += digits[bytes[i] & 0xf];
     }
     return out;
 }
@@ -288,7 +270,7 @@ void sdk_sessions::update_session(const EOS_Sessions_UpdateSessionOptions* optio
 
     if (object->creating) {
         const std::string new_id =
-            object->infos.session_id.empty() ? generate_session_id() : object->infos.session_id;
+            object->infos.session_id.empty() ? random_hex_id() : object->infos.session_id;
         if (entry != 0) {
             code = EOS_EResult::EOS_Sessions_SessionAlreadyExists;
         } else if (new_id.empty()) {

@@ -38,6 +38,9 @@ constexpr std::size_t max_interned_id_string_length = 128;
 // True when id_str is exactly id_hex_length hex digits and not the all-zero null id.
 bool id_string_is_valid(const std::string& id_str);
 
+// Empty without secure randomness: a guessable id could be another room's.
+std::string random_hex_id();
+
 // Interns id strings so a given string always resolves to the same handle pointer, which
 // is what lets the flat API validate a handle by identity. The registry owns every handle.
 // Spec: EOSSDK_Client id maps (wiki/developers/internals/client.qmd §2)

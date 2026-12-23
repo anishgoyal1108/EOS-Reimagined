@@ -25,21 +25,6 @@ const std::size_t max_publication_records = 4096;
 const std::size_t max_publication_bytes_per_peer = 4u * 1024u * 1024u;
 const std::size_t max_publication_bytes_total = 16u * 1024u * 1024u;
 
-std::string generate_lobby_id() {
-    static const char digits[] = "0123456789abcdef";
-    u8 bytes[16];
-    if (!platform::random_bytes(bytes, sizeof(bytes))) {
-        return std::string();
-    }
-    std::string out;
-    out.reserve(32);
-    for (std::size_t i = 0; i < sizeof(bytes); i++) {
-        out += digits[(bytes[i] >> 4) & 0xf];
-        out += digits[bytes[i] & 0xf];
-    }
-    return out;
-}
-
 u64 generate_lobby_incarnation() {
     u64 value = 0;
     for (int attempt = 0; attempt < 2 && value == 0; ++attempt) {
@@ -379,7 +364,7 @@ void sdk_lobby::create_lobby(const EOS_Lobby_CreateLobbyOptions* options, void* 
     const char* requested_id =
         (version >= createlobby_with_lobby_id) ? options->LobbyId : 0;
 
-    std::string lobby_id = (requested_id != 0) ? requested_id : generate_lobby_id();
+    std::string lobby_id = (requested_id != 0) ? requested_id : random_hex_id();
     if (!bounded_nonempty_string(lobby_id, max_wire_lobby_id_length) ||
         (requested_id != 0 &&
          lobby_id.size() < EOS_LOBBY_MIN_LOBBYIDOVERRIDE_LENGTH)) {

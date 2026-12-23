@@ -1,5 +1,8 @@
 #include "common/ids.h"
 
+#include "common/crypto.h"
+#include "platform/rng.h"
+
 namespace eosr {
 
 static bool is_hex_char(char c) {
@@ -20,6 +23,14 @@ bool id_string_is_valid(const std::string& id_str) {
         }
     }
     return !all_zero;
+}
+
+std::string random_hex_id() {
+    u8 bytes[id_hex_length / 2];
+    if (!platform::random_bytes(bytes, sizeof(bytes))) {
+        return std::string();
+    }
+    return to_hex(bytes, sizeof(bytes));
 }
 
 id_registry& id_registry::instance() {
