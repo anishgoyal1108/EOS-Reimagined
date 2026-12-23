@@ -435,8 +435,6 @@ void sdk_sessions::remove_notification(EOS_NotificationId id) {
     callbacks_.remove_notification(this, id);
 }
 
-// --- Companion join path ---
-
 EOS_NotificationId sdk_sessions::add_notify_join_session_accepted(
     const EOS_Sessions_AddNotifyJoinSessionAcceptedOptions* options, void* client_data,
     EOS_Sessions_OnJoinSessionAcceptedCallback delegate) {

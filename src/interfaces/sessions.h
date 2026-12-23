@@ -124,7 +124,6 @@ public:
         void* handle, const EOS_ActiveSession_GetRegisteredPlayerByIndexOptions* options) const;
     void active_release(void* handle);
 
-    // --- Companion join path (wiki/developers/internals/companion-client.qmd) ---
     EOS_NotificationId add_notify_join_session_accepted(
         const EOS_Sessions_AddNotifyJoinSessionAcceptedOptions* options, void* client_data,
         EOS_Sessions_OnJoinSessionAcceptedCallback delegate);

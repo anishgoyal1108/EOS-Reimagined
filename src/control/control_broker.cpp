@@ -311,7 +311,7 @@ void control_broker::begin_join(connection& c, const std::vector<u8>& body) {
     if (c.join_route != 0) {
         ask_route(c, c.join_route);
     } else {
-        // JoinLobby and JoinSession refuse the rooms of a peer that is not signed in to Connect.
+        // JoinLobby refuses a peer not signed in to Connect, so only its join string is asked for.
         ask_route(c, connect_.is_known_peer(peer_id) ? control::route_lobby
                                                      : control::route_presence);
     }
