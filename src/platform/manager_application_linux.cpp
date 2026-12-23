@@ -12,6 +12,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "common/crypto.h"
+
 namespace eosr {
 namespace platform {
 
@@ -165,13 +167,7 @@ std::string manager_random_id(std::string& error) {
         error = "system random source read failed";
         return std::string();
     }
-    const char hex[] = "0123456789abcdef";
-    std::string out(32, '0');
-    for (std::size_t i = 0; i < sizeof(bytes); i++) {
-        out[i * 2] = hex[bytes[i] >> 4];
-        out[i * 2 + 1] = hex[bytes[i] & 15];
-    }
-    return out;
+    return to_hex(bytes, sizeof(bytes));
 }
 
 std::string manager_utc_now() {

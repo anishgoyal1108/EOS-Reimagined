@@ -8,6 +8,9 @@
 
 namespace eosr {
 
+// One SHA-256 compression over a 64-byte block, updating the eight state words.
+void sha256_compress(u32 state[8], const u8 block[64]);
+
 // SHA-256 of `data`, returned as 32 raw bytes. A from-scratch implementation of FIPS 180-4.
 std::vector<u8> sha256(const u8* data, std::size_t len);
 

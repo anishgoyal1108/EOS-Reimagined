@@ -16,7 +16,12 @@ u32 rotr(u32 value, u32 bits) {
     return (value >> bits) | (value << (32 - bits));
 }
 
-// One SHA-256 compression over a 64-byte block, updating the eight state words.
+const char* base64url_table() {
+    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+}
+
+} // namespace
+
 void sha256_compress(u32 state[8], const u8 block[64]) {
     static const u32 k[64] = {
         0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u,
@@ -56,12 +61,6 @@ void sha256_compress(u32 state[8], const u8 block[64]) {
     state[0] += a; state[1] += b; state[2] += c; state[3] += d;
     state[4] += e; state[5] += f; state[6] += g; state[7] += h;
 }
-
-const char* base64url_table() {
-    return "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-}
-
-} // namespace
 
 std::vector<u8> sha256(const u8* data, std::size_t len) {
     u32 state[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,

@@ -10,6 +10,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include "common/crypto.h"
 #include "platform/wide_text_win32.h"
 
 namespace eosr {
@@ -164,13 +165,7 @@ std::string manager_random_id(std::string& error) {
         error = "Windows system random source failed";
         return std::string();
     }
-    const char hex[] = "0123456789abcdef";
-    std::string out(32, '0');
-    for (std::size_t i = 0; i < sizeof(bytes); i++) {
-        out[i * 2] = hex[bytes[i] >> 4];
-        out[i * 2 + 1] = hex[bytes[i] & 15];
-    }
-    return out;
+    return to_hex(bytes, sizeof(bytes));
 }
 
 std::string manager_utc_now() {

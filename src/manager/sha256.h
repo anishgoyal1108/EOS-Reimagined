@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <string>
 
+#include "common/types.h"
+
 namespace eosr {
 namespace manager {
 
@@ -18,9 +20,7 @@ public:
     std::string final_hex();
 
 private:
-    void compress(const unsigned char block[64]);
-
-    unsigned int state_[8];
+    u32 state_[8];
     unsigned char buffer_[64];
     std::size_t buffer_size_;
     unsigned long long byte_count_;
