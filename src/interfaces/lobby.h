@@ -340,6 +340,10 @@ private:
 
     bool on_peer_connected(const net_envelope& message);
     bool on_peer_disconnected(const net_envelope& message);
+    void forget_peer_requests(const std::string& peer);
+    // The by-id joins that waited for this peer alone; the caller advances them last.
+    std::vector<frame_result*> release_joins_from_peer(const std::string& peer);
+    void release_memberships_of_peer(const std::string& peer);
     bool on_lobby_search(const net_envelope& message);
     bool on_lobby_search_response(const net_envelope& message);
     bool on_lobby_join_request(const net_envelope& message);
@@ -547,6 +551,13 @@ private:
               request_type(message_type::none) {}
     };
     std::map<frame_result*, pending_mutation> pending_mutations_;
+
+    bool search_ready(frame_result& result, void* handle,
+                      std::chrono::steady_clock::time_point now);
+    bool join_ready(frame_result& result, pending_join& pending,
+                    std::chrono::steady_clock::time_point now);
+    bool mutation_ready(frame_result& result, pending_mutation& pending,
+                        std::chrono::steady_clock::time_point now);
 
     typedef std::pair<std::string, u64> join_cache_key;
     struct join_cache_entry {

@@ -1021,17 +1021,12 @@ bool sdk_lobby::on_peer_connected(const net_envelope& message) {
     return true;
 }
 
-bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
-    purge_publications_for_peer(message.source_id);
-    retiring_publication_peers_.erase(message.source_id);
-    connected_peers_.erase(message.source_id);
-    requests_.peer_gone(message.source_id);
-
+void sdk_lobby::forget_peer_requests(const std::string& peer) {
     // A disconnected identity cannot reuse an old request cache entry after reconnecting. This
     // also releases its bounded share immediately rather than waiting for global FIFO eviction.
     std::deque<join_cache_key>::iterator order = join_response_order_.begin();
     while (order != join_response_order_.end()) {
-        if (order->first == message.source_id) {
+        if (order->first == peer) {
             join_response_cache_.erase(*order);
             order = join_response_order_.erase(order);
         } else {
@@ -1041,19 +1036,19 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
     std::deque<join_cache_key>::iterator mutation_order =
         mutation_response_order_.begin();
     while (mutation_order != mutation_response_order_.end()) {
-        if (mutation_order->first == message.source_id) {
+        if (mutation_order->first == peer) {
             mutation_response_cache_.erase(*mutation_order);
             mutation_order = mutation_response_order_.erase(mutation_order);
         } else {
             ++mutation_order;
         }
     }
-    request_replay_windows_.erase(message.source_id);
+    request_replay_windows_.erase(peer);
 
     std::map<join_cache_key, provisional_join>::iterator provisional =
         provisional_joins_.begin();
     while (provisional != provisional_joins_.end()) {
-        if (provisional->first.first == message.source_id) {
+        if (provisional->first.first == peer) {
             provisional_joins_.erase(provisional++);
         } else {
             ++provisional;
@@ -1062,34 +1057,28 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
     std::map<std::string, pending_join_ack>::iterator pending_ack =
         pending_join_acks_.begin();
     while (pending_ack != pending_join_acks_.end()) {
-        if (pending_ack->second.target_authority == message.source_id) {
+        if (pending_ack->second.target_authority == peer) {
             pending_join_acks_.erase(pending_ack++);
         } else {
             ++pending_ack;
         }
     }
+}
 
-    std::map<frame_result*, void*>::iterator pending_find = pending_finds_.begin();
-    for (; pending_find != pending_finds_.end(); ++pending_find) {
-        search_object* search = searches_.find(pending_find->second);
-        if (search != 0) {
-            search->awaiting.erase(message.source_id);
-        }
-    }
-
+std::vector<frame_result*> sdk_lobby::release_joins_from_peer(const std::string& peer) {
     std::vector<frame_result*> probes_ready;
     std::map<frame_result*, pending_join>::iterator pending_join_it = pending_joins_.begin();
     for (; pending_join_it != pending_joins_.end(); ++pending_join_it) {
         pending_join& pending = pending_join_it->second;
         if (pending.probing_by_id) {
-            pending.awaiting_probe_peers.erase(message.source_id);
-            pending.eligible_incarnations.erase(message.source_id);
+            pending.awaiting_probe_peers.erase(peer);
+            pending.eligible_incarnations.erase(peer);
             if (pending.awaiting_probe_peers.empty()) {
                 probes_ready.push_back(pending_join_it->first);
             }
         } else if ((pending.cleaning_after_ack_timeout
                         ? pending.cleanup_target_authority
-                        : pending.target_authority) == message.source_id &&
+                        : pending.target_authority) == peer &&
                    !pending_join_it->first->done()) {
             if (pending.cleaning_after_ack_timeout) {
                 // A predecessor may already have handed the lobby to a successor whose signed
@@ -1111,17 +1100,10 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
             }
         }
     }
-    std::map<frame_result*, pending_mutation>::iterator pending_mutation_it =
-        pending_mutations_.begin();
-    for (; pending_mutation_it != pending_mutations_.end(); ++pending_mutation_it) {
-        if (pending_mutation_it->second.target_authority == message.source_id &&
-            !pending_mutation_it->first->done()) {
-            complete_pending_mutation(*pending_mutation_it->first,
-                                      EOS_EResult::EOS_TimedOut, 0,
-                                      message.source_id);
-        }
-    }
+    return probes_ready;
+}
 
+void sdk_lobby::release_memberships_of_peer(const std::string& peer) {
     // A peer that leaves takes its membership with it. If it owned a lobby we are in, that
     // lobby is gone; if it was a member of one we host, we drop it and tell the rest. We work
     // from a snapshot of the lobby ids and re-look-up each, because a notification fired here
@@ -1138,7 +1120,7 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
             continue; // a fired notification already removed it
         }
         if (entry->local_state != lobby::hosting &&
-            entry->infos.owner_id == message.source_id) {
+            entry->infos.owner_id == peer) {
             bool cleanup_waits_for_proof = entry->local_state == lobby::admitting ||
                                            entry->local_state == lobby::quarantined;
             for (std::map<frame_result*, pending_join>::const_iterator pending =
@@ -1147,7 +1129,7 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
                 cleanup_waits_for_proof =
                     !pending->first->done() &&
                     pending->second.cleaning_after_ack_timeout &&
-                    pending->second.cleanup_target_authority == message.source_id &&
+                    pending->second.cleanup_target_authority == peer &&
                     pending->second.request.lobby_id == entry->infos.lobby_id &&
                     pending->second.request.incarnation == entry->infos.incarnation &&
                     pending->second.local_membership_epoch == entry->local_membership_epoch;
@@ -1164,19 +1146,50 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
             erase_pending_join_ack(ids[k], entry->local_membership_epoch,
                                    entry->infos.incarnation);
             lobbies_.erase(ids[k]);
-            fire_member_status(callbacks_, this, ids[k], message.source_id,
+            fire_member_status(callbacks_, this, ids[k], peer,
                                EOS_ELobbyMemberStatus::EOS_LMS_CLOSED);
         } else if (entry->local_state == lobby::hosting &&
-                   find_member(entry->infos, message.source_id) != 0) {
-            remove_member(entry->infos, message.source_id);
+                   find_member(entry->infos, peer) != 0) {
+            remove_member(entry->infos, peer);
             entry->infos.available_slots = open_slots_of(entry->infos);
             ++entry->infos.revision;
             broadcast_lobby(*entry);
-            fire_member_status(callbacks_, this, ids[k], message.source_id,
+            fire_member_status(callbacks_, this, ids[k], peer,
                                EOS_ELobbyMemberStatus::EOS_LMS_DISCONNECTED);
             fire_lobby_update(callbacks_, this, ids[k]);
         }
     }
+}
+
+bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
+    purge_publications_for_peer(message.source_id);
+    retiring_publication_peers_.erase(message.source_id);
+    connected_peers_.erase(message.source_id);
+    requests_.peer_gone(message.source_id);
+
+    forget_peer_requests(message.source_id);
+
+    std::map<frame_result*, void*>::iterator pending_find = pending_finds_.begin();
+    for (; pending_find != pending_finds_.end(); ++pending_find) {
+        search_object* search = searches_.find(pending_find->second);
+        if (search != 0) {
+            search->awaiting.erase(message.source_id);
+        }
+    }
+
+    const std::vector<frame_result*> probes_ready = release_joins_from_peer(message.source_id);
+    std::map<frame_result*, pending_mutation>::iterator pending_mutation_it =
+        pending_mutations_.begin();
+    for (; pending_mutation_it != pending_mutations_.end(); ++pending_mutation_it) {
+        if (pending_mutation_it->second.target_authority == message.source_id &&
+            !pending_mutation_it->first->done()) {
+            complete_pending_mutation(*pending_mutation_it->first,
+                                      EOS_EResult::EOS_TimedOut, 0,
+                                      message.source_id);
+        }
+    }
+
+    release_memberships_of_peer(message.source_id);
     for (std::size_t i = 0; i < probes_ready.size(); ++i) {
         advance_join_probe(*probes_ready[i], false);
     }
@@ -1268,109 +1281,124 @@ bool sdk_lobby::cb_run_frame() {
     return true;
 }
 
+bool sdk_lobby::search_ready(frame_result& result, void* handle,
+                             std::chrono::steady_clock::time_point now) {
+    search_object* object = searches_.find(handle);
+    if (object == 0) {
+        global_tracer().record_search("lobby_cancelled", std::string(), 0);
+        // Releasing a search is cancellation. Keep the pending mapping until this Tick frees
+        // its retained slot, but replace the game's original delegate with a no-op.
+        result.create_callback(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo), 0);
+        result.set_done(true);
+        return true;
+    }
+    if (object->awaiting.empty() || now > object->deadline) {
+        const bool timed_out = !object->awaiting.empty();
+        object->searching = false;
+        object->request_payload = byte_writer();
+        global_tracer().record_search(
+            timed_out ? "lobby_timeout" : "lobby_complete", std::string(),
+            object->results.size(), timed_out);
+        return true;
+    }
+    if (now >= object->next_retry) {
+        send_search_to_awaited_peers(*object);
+        object->next_retry = now + retry_interval;
+    }
+    return false;
+}
+
+bool sdk_lobby::join_ready(frame_result& result, pending_join& pending,
+                           std::chrono::steady_clock::time_point now) {
+    if (result.done()) {
+        return true;
+    }
+    if (pending.cleaning_after_ack_timeout) {
+        const lobby* entry = find_lobby(pending.request.lobby_id);
+        if (entry == 0 ||
+            entry->local_membership_epoch != pending.local_membership_epoch ||
+            entry->infos.incarnation != pending.request.incarnation) {
+            complete_join_cleanup(result, true);
+            return true;
+        }
+        if (now > pending.deadline) {
+            // The retry window is bounded, but absence is not inferred from silence. Move the
+            // exact membership into the hidden, same-ID-blocking quarantine so a successor's
+            // committed seat remains locally accountable until late proof resolves it.
+            complete_join_cleanup(result, false);
+            return true;
+        }
+        if (now >= pending.next_retry) {
+            send_pending_join_cleanup(pending);
+        }
+        return false;
+    }
+    if (now > pending.deadline) {
+        if (pending.probing_by_id) {
+            advance_join_probe(result, true);
+            return result.done();
+        }
+        if (pending.awaiting_ack) {
+            if (prepare_join_cleanup(pending)) {
+                // The ACK may have committed the seat even though every echo was lost. Switch
+                // to a real retrying Leave transaction; the join callback stays pending until
+                // authenticated convergence rather than reporting a potentially false timeout.
+                send_pending_join_cleanup(pending);
+            } else {
+                lobby* current = find_lobby(pending.request.lobby_id);
+                const bool membership_retired =
+                    current == 0 ||
+                    current->local_membership_epoch !=
+                        pending.local_membership_epoch ||
+                    current->infos.incarnation != pending.request.incarnation;
+                pending.cleaning_after_ack_timeout = true;
+                pending.awaiting_ack = false;
+                complete_join_cleanup(result, membership_retired);
+                return true;
+            }
+            return false;
+        }
+        complete_pending_join(result, EOS_EResult::EOS_TimedOut, 0, std::string());
+        return true;
+    }
+    if (!pending.awaiting_ack && now >= pending.next_retry) {
+        send_pending_join(pending);
+    }
+    return false;
+}
+
+bool sdk_lobby::mutation_ready(frame_result& result, pending_mutation& pending,
+                               std::chrono::steady_clock::time_point now) {
+    if (result.done()) {
+        return true;
+    }
+    if (now > pending.deadline) {
+        complete_pending_mutation(result, EOS_EResult::EOS_TimedOut, 0,
+                                  pending.target_authority);
+        return true;
+    }
+    if (now >= pending.next_retry) {
+        send_pending_mutation(pending);
+    }
+    return false;
+}
+
 bool sdk_lobby::run_callbacks(frame_result& result) {
     const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 
     std::map<frame_result*, void*>::iterator find_it = pending_finds_.find(&result);
     if (find_it != pending_finds_.end()) {
-        search_object* object = searches_.find(find_it->second);
-        if (object == 0) {
-            global_tracer().record_search("lobby_cancelled", std::string(), 0);
-            // Releasing a search is cancellation. Keep the pending mapping until this Tick frees
-            // its retained slot, but replace the game's original delegate with a no-op.
-            result.create_callback(cb_find, sizeof(EOS_LobbySearch_FindCallbackInfo), 0);
-            result.set_done(true);
-            return true;
-        }
-        if (object->awaiting.empty() || now > object->deadline) {
-            const bool timed_out = !object->awaiting.empty();
-            object->searching = false;
-            object->request_payload = byte_writer();
-            global_tracer().record_search(
-                timed_out ? "lobby_timeout" : "lobby_complete", std::string(),
-                object->results.size(), timed_out);
-            return true;
-        }
-        if (now >= object->next_retry) {
-            send_search_to_awaited_peers(*object);
-            object->next_retry = now + retry_interval;
-        }
-        return false;
+        return search_ready(result, find_it->second, now);
     }
 
     std::map<frame_result*, pending_join>::iterator join_it = pending_joins_.find(&result);
     if (join_it != pending_joins_.end()) {
-        if (result.done()) {
-            return true;
-        }
-        if (join_it->second.cleaning_after_ack_timeout) {
-            const lobby* entry = find_lobby(join_it->second.request.lobby_id);
-            if (entry == 0 ||
-                entry->local_membership_epoch != join_it->second.local_membership_epoch ||
-                entry->infos.incarnation != join_it->second.request.incarnation) {
-                complete_join_cleanup(result, true);
-                return true;
-            }
-            if (now > join_it->second.deadline) {
-                // The retry window is bounded, but absence is not inferred from silence. Move the
-                // exact membership into the hidden, same-ID-blocking quarantine so a successor's
-                // committed seat remains locally accountable until late proof resolves it.
-                complete_join_cleanup(result, false);
-                return true;
-            }
-            if (now >= join_it->second.next_retry) {
-                send_pending_join_cleanup(join_it->second);
-            }
-            return false;
-        }
-        if (now > join_it->second.deadline) {
-            if (join_it->second.probing_by_id) {
-                advance_join_probe(result, true);
-                return result.done();
-            }
-            if (join_it->second.awaiting_ack) {
-                if (prepare_join_cleanup(join_it->second)) {
-                    // The ACK may have committed the seat even though every echo was lost. Switch
-                    // to a real retrying Leave transaction; the join callback stays pending until
-                    // authenticated convergence rather than reporting a potentially false timeout.
-                    send_pending_join_cleanup(join_it->second);
-                } else {
-                    lobby* current = find_lobby(join_it->second.request.lobby_id);
-                    const bool membership_retired =
-                        current == 0 ||
-                        current->local_membership_epoch !=
-                            join_it->second.local_membership_epoch ||
-                        current->infos.incarnation != join_it->second.request.incarnation;
-                    join_it->second.cleaning_after_ack_timeout = true;
-                    join_it->second.awaiting_ack = false;
-                    complete_join_cleanup(result, membership_retired);
-                    return true;
-                }
-                return false;
-            }
-            complete_pending_join(result, EOS_EResult::EOS_TimedOut, 0, std::string());
-            return true;
-        }
-        if (!join_it->second.awaiting_ack && now >= join_it->second.next_retry) {
-            send_pending_join(join_it->second);
-        }
-        return false;
+        return join_ready(result, join_it->second, now);
     }
     std::map<frame_result*, pending_mutation>::iterator mutation_it =
         pending_mutations_.find(&result);
     if (mutation_it != pending_mutations_.end()) {
-        if (result.done()) {
-            return true;
-        }
-        if (now > mutation_it->second.deadline) {
-            complete_pending_mutation(result, EOS_EResult::EOS_TimedOut, 0,
-                                      mutation_it->second.target_authority);
-            return true;
-        }
-        if (now >= mutation_it->second.next_retry) {
-            send_pending_mutation(mutation_it->second);
-        }
-        return false;
+        return mutation_ready(result, mutation_it->second, now);
     }
     return false;
 }
