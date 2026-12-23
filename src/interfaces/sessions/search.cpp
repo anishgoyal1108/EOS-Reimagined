@@ -295,7 +295,7 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
 
         // The well-known keys ask about the session itself rather than about an attribute of it.
         if (key == key_bucket) {
-            if (parameter.attribute.value_type != 3 ||
+            if (parameter.attribute.value_type != attribute_string ||
                 !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op,
                                               unknown_op_matches)) {
                 return false;
@@ -317,7 +317,7 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
         if (key == key_min_slots) {
             if (!compare_ordered<i64>(static_cast<i64>(open_slots_of(infos)),
                                       parameter.attribute.as_int64,
-                                      op == 0 ? 3 : op, // an exact-equal minimum means "at least"
+                                      minimum_op(op),
                                       unknown_op_matches)) {
                 return false;
             }

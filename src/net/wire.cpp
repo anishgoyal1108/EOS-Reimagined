@@ -6,12 +6,6 @@ namespace eosr {
 
 namespace {
 
-// EOS_EAttributeType, as it travels on the wire.
-const i64 attribute_bool = 0;
-const i64 attribute_int64 = 1;
-const i64 attribute_double = 2;
-const i64 attribute_string = 3;
-
 // Upper bounds on how many elements an inbound list may claim. The byte-count bound alone is far
 // too loose -- a std::string is 32 bytes, so a 4 MiB message could ask us to reserve room for four
 // million of them (~128 MB), and reserve() throwing bad_alloc would cross the C ABI as a crash.

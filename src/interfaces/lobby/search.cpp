@@ -75,7 +75,7 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
         const i32 op = parameter.comparison_op;
 
         if (key == key_bucket) {
-            if (parameter.attribute.value_type != 3 ||
+            if (parameter.attribute.value_type != attribute_string ||
                 !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op,
                                               unknown_op_matches)) {
                 return false;
@@ -85,9 +85,8 @@ bool sdk_lobby::lobby_matches(const lobby_infos& infos, const lobby_search& quer
         if (key == key_min_members || key == key_min_slots) {
             const u32 count = key == key_min_slots ? infos.available_slots :
                 infos.max_members - std::min(infos.max_members, infos.available_slots);
-            // Equality on these EOS search keys expresses a minimum count.
-            if (parameter.attribute.value_type != 1 ||
-                !compare_ordered<i64>(count, parameter.attribute.as_int64, op == 0 ? 3 : op,
+            if (parameter.attribute.value_type != attribute_int64 ||
+                !compare_ordered<i64>(count, parameter.attribute.as_int64, minimum_op(op),
                                       unknown_op_matches)) {
                 return false;
             }

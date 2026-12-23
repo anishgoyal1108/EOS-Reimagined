@@ -322,6 +322,23 @@ u64 sdk_lobby::allocate_membership_epoch() {
     return next_membership_epoch_++;
 }
 
+bool same_attribute_value(const session_attribute& a, const session_attribute& b) {
+    if (a.key != b.key || a.value_type != b.value_type) {
+        return false;
+    }
+    switch (a.value_type) {
+        case attribute_bool: return a.as_bool == b.as_bool;
+        case attribute_int64: return a.as_int64 == b.as_int64;
+        case attribute_double:
+            return std::memcmp(&a.as_double, &b.as_double, sizeof(f64)) == 0;
+        default: return a.as_string == b.as_string;
+    }
+}
+
+bool same_wire_attribute(const session_attribute& a, const session_attribute& b) {
+    return a.advertisement == b.advertisement && same_attribute_value(a, b);
+}
+
 // Two members carry the same attributes? Compared in order, which is how they are applied, so a
 // spurious extra notification is the worst a reorder could cause.
 bool same_member_attributes(const lobby_member& a, const lobby_member& b) {
@@ -329,39 +346,11 @@ bool same_member_attributes(const lobby_member& a, const lobby_member& b) {
         return false;
     }
     for (std::size_t i = 0; i < a.attributes.size(); i++) {
-        const session_attribute& x = a.attributes[i];
-        const session_attribute& y = b.attributes[i];
-        if (x.key != y.key || x.value_type != y.value_type) {
-            return false;
-        }
-        bool same = false;
-        switch (x.value_type) {
-            case 0: same = x.as_bool == y.as_bool; break;
-            case 1: same = x.as_int64 == y.as_int64; break;
-            case 2:
-                same = std::memcmp(&x.as_double, &y.as_double, sizeof(f64)) == 0;
-                break;
-            default: same = x.as_string == y.as_string; break;
-        }
-        if (!same) {
+        if (!same_attribute_value(a.attributes[i], b.attributes[i])) {
             return false;
         }
     }
     return true;
-}
-
-bool same_wire_attribute(const session_attribute& a, const session_attribute& b) {
-    if (a.key != b.key || a.value_type != b.value_type ||
-        a.advertisement != b.advertisement) {
-        return false;
-    }
-    switch (a.value_type) {
-        case 0: return a.as_bool == b.as_bool;
-        case 1: return a.as_int64 == b.as_int64;
-        case 2:
-            return std::memcmp(&a.as_double, &b.as_double, sizeof(f64)) == 0;
-        default: return a.as_string == b.as_string;
-    }
 }
 
 bool same_wire_attributes(const std::vector<session_attribute>& a,

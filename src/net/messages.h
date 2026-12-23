@@ -128,8 +128,13 @@ constexpr std::size_t max_attribute_value_length = 8192;
 // Largest sum of the rows of one search answer: the router refuses a frame that is too large.
 constexpr std::size_t max_search_answer_bytes = max_message_size / 2;
 
-// One key/value a session advertises. The value's meaning is decided by `value_type`, which is
-// an EOS_EAttributeType: 0 bool, 1 int64, 2 double, 3 string.
+// The values of EOS_EAttributeType, as `value_type` carries them.
+constexpr i32 attribute_bool = 0;
+constexpr i32 attribute_int64 = 1;
+constexpr i32 attribute_double = 2;
+constexpr i32 attribute_string = 3;
+
+// One key/value a session advertises. `value_type` names the member that holds the value.
 struct session_attribute {
     std::string key;
     i32 value_type = 0;

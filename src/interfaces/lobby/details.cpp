@@ -41,9 +41,9 @@ void write_attribute(const session_attribute& from, EOS_Lobby_AttributeData& out
     out.Key = key_storage.c_str();
     out.ValueType = static_cast<EOS_EAttributeType>(from.value_type);
     switch (from.value_type) {
-        case 0: out.Value.AsBool = from.as_bool ? EOS_TRUE : EOS_FALSE; break;
-        case 1: out.Value.AsInt64 = from.as_int64; break;
-        case 2: out.Value.AsDouble = from.as_double; break;
+        case attribute_bool: out.Value.AsBool = from.as_bool ? EOS_TRUE : EOS_FALSE; break;
+        case attribute_int64: out.Value.AsInt64 = from.as_int64; break;
+        case attribute_double: out.Value.AsDouble = from.as_double; break;
         default:
             value_storage = from.as_string;
             out.Value.AsUtf8 = value_storage.c_str();
