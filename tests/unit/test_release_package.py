@@ -10,7 +10,7 @@ import warnings
 import zipfile
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "package_release", ROOT / "tools" / "package_release.py"
 )

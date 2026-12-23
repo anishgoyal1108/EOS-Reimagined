@@ -85,19 +85,19 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_test(
         NAME alpha_runner_tests
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_alpha_runner.py
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/unit/test_alpha_runner.py
     )
     add_test(
         NAME release_package_tests
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_release_package.py
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/unit/test_release_package.py
     )
     add_test(
         NAME manager_package_tests
-        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_manager_package.py
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/manager/test_manager_package.py
     )
     add_test(
         NAME inspect_game_tests
-        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/test_inspect_game.py
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/unit/test_inspect_game.py
     )
     add_test(
         NAME generated_stubs_current
@@ -225,7 +225,7 @@ add_test(
         "-DLIBRARY=$<TARGET_FILE:eos_shared>"
         "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-mesh-probe"
         "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_mesh_probe.cmake
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_abi_mesh_probe.cmake
 )
 set_tests_properties(integration_abi_mesh PROPERTIES TIMEOUT 60)
 add_test(
@@ -236,7 +236,7 @@ add_test(
         "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-mesh-direct-probe"
         "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
         -DDIRECT=ON
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_mesh_probe.cmake
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_abi_mesh_probe.cmake
 )
 set_tests_properties(integration_abi_mesh_direct PROPERTIES TIMEOUT 60)
 
@@ -267,7 +267,7 @@ add_test(
         "-DLIBRARY=$<TARGET_FILE:eos_shared>"
         "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-join-probe"
         "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_abi_join_probe.cmake
 )
 set_tests_properties(integration_abi_join PROPERTIES TIMEOUT 120)
 add_test(
@@ -278,7 +278,7 @@ add_test(
         "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-join-presence-probe"
         "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
         "-DHOST_PERMISSION=presence"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_abi_join_probe.cmake
 )
 set_tests_properties(integration_abi_join_presence PROPERTIES TIMEOUT 120)
 add_test(
@@ -289,7 +289,7 @@ add_test(
         "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-join-session-probe"
         "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
         "-DHOST_PERMISSION=session"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_abi_join_probe.cmake
 )
 set_tests_properties(integration_abi_join_session PROPERTIES TIMEOUT 120)
 add_test(
@@ -300,7 +300,7 @@ add_test(
         "-DPROBE_ROOT=${CMAKE_BINARY_DIR}/abi-join-info-probe"
         "-DEMULATOR=${CMAKE_CROSSCOMPILING_EMULATOR}"
         "-DHOST_PERMISSION=join-info"
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/run_abi_join_probe.cmake
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/run_abi_join_probe.cmake
 )
 set_tests_properties(integration_abi_join_info PROPERTIES TIMEOUT 120)
 
@@ -395,7 +395,7 @@ if(UNIX AND CMAKE_NM)
         COMMAND ${CMAKE_COMMAND}
             -DNM=${CMAKE_NM}
             -DLIBRARY=$<TARGET_FILE:eos_shared>
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exports.cmake
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/check_exports.cmake
     )
 endif()
 
@@ -463,11 +463,11 @@ if(BUILD_MANAGER)
     add_test(NAME manager_cli_smoke COMMAND eosr_manager_cli version)
     if(Python3_Interpreter_FOUND AND UNIX AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME manager_cli_workflow
-                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_manager_cli.py
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/manager/test_manager_cli.py
                          --cli $<TARGET_FILE:eosr_manager_cli>)
         add_test(NAME manager_loaded_sdk_workflow
                  COMMAND ${Python3_EXECUTABLE}
-                         ${CMAKE_CURRENT_SOURCE_DIR}/test_manager_loaded_sdk.py
+                         ${CMAKE_CURRENT_SOURCE_DIR}/manager/test_manager_loaded_sdk.py
                          --cli $<TARGET_FILE:eosr_manager_cli>
                          --probe $<TARGET_FILE:bootstrap_descriptor_probe>
                          --artifact $<TARGET_FILE:eos_shared>)

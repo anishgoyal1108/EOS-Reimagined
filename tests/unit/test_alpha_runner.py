@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("alpha_runner", ROOT / "tools" / "alpha_runner.py")
 alpha_runner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(alpha_runner)
