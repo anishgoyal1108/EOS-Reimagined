@@ -367,14 +367,16 @@ if(BUILD_MANAGER)
     eosr_apply_warnings(eosr_manager_core)
 
     add_library(eosr_manager_platform STATIC
-        src/manager/launch_service.cpp)
+        src/manager/launch_service.cpp
+        src/platform/manager_runs.cpp)
     if(WIN32)
         target_sources(eosr_manager_platform PRIVATE
             src/platform/proton_paths_win32.cpp
             src/platform/manager_discovery_win32.cpp
             src/platform/manager_transactions_win32.cpp
             src/platform/manager_runs_win32.cpp
-            src/platform/manager_application_win32.cpp)
+            src/platform/manager_application_win32.cpp
+            src/platform/wide_text_win32.cpp)
         target_link_libraries(eosr_manager_platform PUBLIC advapi32 bcrypt shell32 ole32)
     else()
         target_sources(eosr_manager_platform PRIVATE

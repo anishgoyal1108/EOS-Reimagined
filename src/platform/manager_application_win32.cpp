@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <ctime>
-#include <limits>
 #include <vector>
 
 #include <windows.h>
@@ -11,33 +10,12 @@
 #include <shellapi.h>
 #include <shlobj.h>
 
+#include "platform/wide_text_win32.h"
+
 namespace eosr {
 namespace platform {
 
 namespace {
-
-bool utf8_to_wide(const std::string& text, std::wstring& out) {
-    out.clear();
-    if (text.empty() || text.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)()))
-        return false;
-    const int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                                          static_cast<int>(text.size()), 0, 0);
-    if (count <= 0) return false;
-    out.resize(static_cast<std::size_t>(count));
-    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                               static_cast<int>(text.size()), &out[0], count) == count;
-}
-
-bool wide_to_utf8(const std::wstring& text, std::string& out) {
-    out.clear();
-    if (text.empty()) return true;
-    const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
-                                          static_cast<int>(text.size()), 0, 0, 0, 0);
-    if (count <= 0) return false;
-    out.resize(static_cast<std::size_t>(count));
-    return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(),
-                               static_cast<int>(text.size()), &out[0], count, 0, 0) == count;
-}
 
 manager_action_result failure(const char* code, const std::string& detail) {
     manager_action_result out;
@@ -68,12 +46,12 @@ std::wstring quote_argument(const std::wstring& value) {
 manager_action_result create_process(const std::string& executable,
                                      const std::vector<std::string>& arguments) {
     std::wstring wide_executable;
-    if (!utf8_to_wide(executable, wide_executable) || arguments.size() > 128)
+    if (!nonempty_utf8_to_wide(executable, wide_executable) || arguments.size() > 128)
         return failure("invalid_launch", "launch executable or argument array is invalid");
     std::wstring command = quote_argument(wide_executable);
     for (std::size_t i = 0; i < arguments.size(); i++) {
         std::wstring wide;
-        if (!utf8_to_wide(arguments[i], wide))
+        if (!nonempty_utf8_to_wide(arguments[i], wide))
             return failure("invalid_launch", "launch argument is not valid UTF-8");
         command += L" " + quote_argument(wide);
     }
@@ -151,7 +129,7 @@ std::string manager_executable_path() {
 bool manager_ensure_private_directory(const std::string& path, std::string& error) {
     error.clear();
     std::wstring wide;
-    if (!utf8_to_wide(path, wide) || !absolute_path(wide)) {
+    if (!nonempty_utf8_to_wide(path, wide) || !absolute_path(wide)) {
         error = "manager directory path is invalid or not absolute";
         return false;
     }
@@ -211,7 +189,7 @@ manager_action_result manager_launch_steam(const manager::steam_launch_request& 
             request.arguments[0].compare(0, 12, "steam://run/") != 0)
             return failure("invalid_launch", "registered URI launch request is invalid");
         std::wstring uri;
-        if (!utf8_to_wide(request.arguments[0], uri))
+        if (!nonempty_utf8_to_wide(request.arguments[0], uri))
             return failure("invalid_launch", "Steam URI is not valid UTF-8");
         return shell_open(uri);
     }
@@ -220,7 +198,7 @@ manager_action_result manager_launch_steam(const manager::steam_launch_request& 
 
 manager_action_result manager_open_location(const std::string& path, bool select_file) {
     std::wstring wide;
-    if (!utf8_to_wide(path, wide) || !absolute_path(wide))
+    if (!nonempty_utf8_to_wide(path, wide) || !absolute_path(wide))
         return failure("invalid_path", "location path is invalid or not absolute");
     if (!select_file) return shell_open(wide);
     const HRESULT initialized = CoInitializeEx(0, COINIT_APARTMENTTHREADED);
