@@ -117,7 +117,7 @@ TEST_CASE("manager defaults and normalized output conform to the SDK resolver") 
 TEST_CASE("the manager and the SDK accept the same peer seed ports and mesh ports") {
     const char* seeds[] = {"10.0.0.7", "10.0.0.7:1", "10.0.0.7:65535", "10.0.0.7:", "10.0.0.7:0",
                            "10.0.0.7:65536", "10.0.0.7:01", "10.0.0.7:x", "10.0.0.7:1:2",
-                           ":28900"};
+                           ":28900", "0.1.2.3", "0.0.0.0", "224.0.0.1"};
     for (std::size_t i = 0; i < sizeof(seeds) / sizeof(seeds[0]); i++) {
         manager::manager_configuration config = manager::default_manager_configuration();
         config.peer_seeds.push_back(seeds[i]);

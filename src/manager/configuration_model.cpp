@@ -244,7 +244,7 @@ bool is_ipv4(const std::string& value) {
             }
         }
     }
-    return position == value.size() && address != 0 && (address >> 24) < 224;
+    return position == value.size() && (address >> 24) != 0 && (address >> 24) < 224;
 }
 
 bool is_peer_seed(const std::string& value) {
