@@ -147,6 +147,7 @@ add_library(eosr_core STATIC
     src/interfaces/lobby/notifications.cpp
     src/interfaces/lobby/modification.cpp
     src/interfaces/lobby/publications.cpp
+    src/interfaces/lobby/authority.cpp
     src/interfaces/ui.cpp
     src/interfaces/integratedplatform.cpp
     src/interfaces/friends.cpp
