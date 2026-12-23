@@ -387,6 +387,8 @@ private:
     void retire_publication_peer(const std::string& peer);
     bool can_retain_snapshot_for_members(const lobby_infos& snapshot,
                                          const std::string& except) const;
+    std::string heir_of(const lobby& entry) const;
+    lobby_infos handed_to(const lobby_infos& infos, const std::string& heir) const;
     // Retire a lobby we host. LeaveLobby may hand it to a survivor when migration is enabled;
     // DestroyLobby always closes it for every member. Does not erase our own copy; the caller does.
     void close_hosted_lobby(lobby& entry, bool permit_migration);

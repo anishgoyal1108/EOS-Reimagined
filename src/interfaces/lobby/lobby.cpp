@@ -228,17 +228,27 @@ void sdk_lobby::expire_publication_retries_for_test() {
     }
 }
 
+std::string sdk_lobby::heir_of(const lobby& entry) const {
+    return entry.infos.allow_host_migration
+               ? elect_owner(entry.infos.members, settings_.product_user_id())
+               : std::string();
+}
+
+lobby_infos sdk_lobby::handed_to(const lobby_infos& infos, const std::string& heir) const {
+    lobby_infos handoff = infos;
+    ++handoff.revision;
+    handoff.owner_id = heir;
+    remove_member(handoff, settings_.product_user_id());
+    handoff.available_slots = open_slots_of(handoff);
+    return handoff;
+}
+
 void sdk_lobby::close_hosted_lobby(lobby& entry, bool permit_migration) {
     lobby_infos candidate = entry.infos;
     ++candidate.revision;
-    std::string heir =
-        permit_migration && entry.infos.allow_host_migration
-            ? elect_owner(entry.infos.members, settings_.product_user_id())
-            : std::string();
+    std::string heir = permit_migration ? heir_of(entry) : std::string();
     if (!heir.empty()) {
-        candidate.owner_id = heir;
-        remove_member(candidate, settings_.product_user_id());
-        candidate.available_slots = open_slots_of(candidate);
+        candidate = handed_to(entry.infos, heir);
         // Internal cleanup paths have no caller to retry a rejected handoff. If the bounded
         // publication outbox cannot retain every failed recipient, close the lobby instead of
         // creating a successor that might never learn it owns the lobby.
@@ -477,24 +487,15 @@ void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* cl
             complete(EOS_EResult::EOS_AlreadyPending, lobby_id);
             return;
         }
-        const std::string heir = entry->infos.allow_host_migration
-                                     ? elect_owner(entry->infos.members,
-                                                   settings_.product_user_id())
-                                     : std::string();
+        const std::string heir = heir_of(*entry);
         const bool sole_owner =
             entry->infos.members.size() == 1 &&
             entry->infos.owner_id == settings_.product_user_id() &&
             entry->infos.members[0].user_id == settings_.product_user_id();
-        if (!heir.empty()) {
-            lobby_infos handoff = entry->infos;
-            ++handoff.revision;
-            handoff.owner_id = heir;
-            remove_member(handoff, settings_.product_user_id());
-            handoff.available_slots = open_slots_of(handoff);
-            if (!can_retain_snapshot_for_members(handoff, std::string())) {
-                complete(EOS_EResult::EOS_TooManyRequests, lobby_id);
-                return;
-            }
+        if (!heir.empty() &&
+            !can_retain_snapshot_for_members(handed_to(entry->infos, heir), std::string())) {
+            complete(EOS_EResult::EOS_TooManyRequests, lobby_id);
+            return;
         }
         if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
             return;
