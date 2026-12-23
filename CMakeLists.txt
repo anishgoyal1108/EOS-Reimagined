@@ -348,7 +348,12 @@ if(BUILD_MANAGER)
         src/manager/operation_log.cpp
         src/manager/run_service.cpp
         src/manager/ui_policy.cpp
-        src/manager/manager_session.cpp
+        src/manager/manager_session/manager_session.cpp
+        src/manager/manager_session/discovery.cpp
+        src/manager/manager_session/handshake.cpp
+        src/manager/manager_session/roster.cpp
+        src/manager/manager_session/log_transfer.cpp
+        src/manager/manager_session/frames.cpp
         src/manager/zip_writer.cpp
     )
     target_include_directories(eosr_manager_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
