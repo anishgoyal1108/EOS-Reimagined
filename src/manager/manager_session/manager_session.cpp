@@ -132,6 +132,9 @@ bool manager_session::start() {
         return true;
     }
     stop();
+    if (!net_init()) {
+        return false;
+    }
     if (config_.session_token.empty()) {
         config_.session_token = config_.app_id;
     }

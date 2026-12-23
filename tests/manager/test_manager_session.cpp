@@ -158,8 +158,6 @@ bool have_unzip() {
 } // namespace
 
 TEST_CASE("manager_session: two instances handshake, exchange presence, and track state") {
-    REQUIRE(eosr::platform::net_init());
-
     manager_session alice;
     manager_session bob;
     alice.set_config(make_config("Alice", "shared-token", key_path("mgr-alice"), 55830, 55839));
@@ -224,8 +222,6 @@ TEST_CASE("manager_session: two instances handshake, exchange presence, and trac
 }
 
 TEST_CASE("manager_session: a different session token does not complete a handshake") {
-    REQUIRE(eosr::platform::net_init());
-
     manager_session one;
     manager_session two;
     // The token is part of the handshake, so it can never finish.
@@ -300,8 +296,6 @@ TEST_CASE("zip_writer: STORE archive is valid and round-trips") {
 }
 
 TEST_CASE("manager_session: share_log transfers a verified zip end-to-end") {
-    REQUIRE(eosr::platform::net_init());
-
     manager_session alice;
     manager_session bob;
     alice.set_config(make_config("Alice", "log-token", key_path("mgr-share-alice"), 55850, 55859));
@@ -396,8 +390,6 @@ TEST_CASE("manager_session: share_log transfers a verified zip end-to-end") {
 }
 
 TEST_CASE("manager_session: a member with sharing disabled declines an offer") {
-    REQUIRE(eosr::platform::net_init());
-
     manager_session alice;
     manager_session bob;
     alice.set_config(make_config("Alice", "log-token", key_path("mgr-decl-alice"), 55860, 55869));
