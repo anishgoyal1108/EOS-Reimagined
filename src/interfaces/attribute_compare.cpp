@@ -67,7 +67,7 @@ bool compare_special(f64, f64, i32 op, u64&) {
     return op == distance_op;
 }
 
-bool compare_special(const std::string& mine, const std::string& theirs, i32 op, u64& regex_steps) {
+bool compare_special(const std::string& mine, const std::string& theirs, i32 op, u64& search_steps) {
     switch (static_cast<EOS_EComparisonOp>(op)) {
         case EOS_EComparisonOp::EOS_CO_ANYOF:
             return list_has(theirs, mine);
@@ -80,7 +80,7 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op,
         case EOS_EComparisonOp::EOS_CO_CONTAINS:
             return mine.find(theirs) != std::string::npos;
         case EOS_EComparisonOp::EOS_CO_REGEXMATCH:
-            return regex_match(theirs, mine, regex_steps);
+            return regex_match(theirs, mine, search_steps);
         case EOS_EComparisonOp::EOS_CO_SIZE:
             return mine.size() == theirs.size();
         default:
@@ -89,23 +89,23 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op,
 }
 
 bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op,
-                       bool unknown_op_matches, u64& regex_steps) {
+                       bool unknown_op_matches, u64& search_steps) {
     if (mine.value_type != theirs.value_type) {
         return false; // a type mismatch is not a comparison, it is a different question
     }
     switch (mine.value_type) {
         case attribute_bool:
             return compare_ordered<bool>(mine.as_bool, theirs.as_bool, op, unknown_op_matches,
-                                         regex_steps);
+                                         search_steps);
         case attribute_int64:
             return compare_ordered<i64>(mine.as_int64, theirs.as_int64, op, unknown_op_matches,
-                                        regex_steps);
+                                        search_steps);
         case attribute_double:
             return compare_ordered<f64>(mine.as_double, theirs.as_double, op, unknown_op_matches,
-                                        regex_steps);
+                                        search_steps);
         default:
             return compare_ordered<std::string>(mine.as_string, theirs.as_string, op,
-                                                unknown_op_matches, regex_steps);
+                                                unknown_op_matches, search_steps);
     }
 }
 

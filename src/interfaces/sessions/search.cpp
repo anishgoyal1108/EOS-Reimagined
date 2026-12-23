@@ -183,14 +183,14 @@ void sdk_sessions::search_find(void* handle, const EOS_SessionSearch_FindOptions
 
     // A session we only joined is its host's to show.
     const bool by_distance = prefers_distance(query.parameters);
-    u64 regex_steps = regex_steps_per_tick;
+    u64 search_steps = search_steps_per_tick;
     std::map<std::string, session>::const_iterator local = sessions_.begin();
     for (; local != sessions_.end(); ++local) {
         if (!by_distance && results.size() >= object->max_results) {
             break;
         }
         if (local->second.local_state == session::hosting &&
-            session_matches(local->second.infos, query, regex_steps)) {
+            session_matches(local->second.infos, query, search_steps)) {
             results.push_back(local->second.infos);
         }
     }
@@ -278,7 +278,7 @@ void sdk_sessions::search_release(void* handle) {
 
 // Does this session answer that question?
 bool sdk_sessions::session_matches(const session_infos& infos, const session_search& query,
-                                   u64& regex_steps) const {
+                                   u64& search_steps) const {
     if (!values_fit(infos)) {
         return false;
     }
@@ -307,7 +307,7 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
         if (key == key_bucket) {
             if (parameter.attribute.value_type != attribute_string ||
                 !compare_ordered<std::string>(infos.bucket_id, parameter.attribute.as_string, op,
-                                              unknown_op_matches, regex_steps)) {
+                                              unknown_op_matches, search_steps)) {
                 return false;
             }
             continue;
@@ -328,7 +328,7 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
             if (!compare_ordered<i64>(static_cast<i64>(open_slots_of(infos)),
                                       parameter.attribute.as_int64,
                                       minimum_op(op),
-                                      unknown_op_matches, regex_steps)) {
+                                      unknown_op_matches, search_steps)) {
                 return false;
             }
             continue;
@@ -340,7 +340,7 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
                 continue;
             }
             if (!compare_attribute(infos.attributes[a], parameter.attribute, op,
-                                   unknown_op_matches, regex_steps)) {
+                                   unknown_op_matches, search_steps)) {
                 return false;
             }
             matched = true;
@@ -371,7 +371,7 @@ bool sdk_sessions::on_session_search(const net_envelope& message) {
                 continue;
             }
             const session_infos row = advertised(it->second.infos);
-            if (session_matches(row, query, regex_steps_)) {
+            if (session_matches(row, query, search_steps_)) {
                 found.push_back(row);
             }
         }
@@ -427,14 +427,14 @@ bool sdk_sessions::on_session_search_response(const net_envelope& message) {
         object->awaiting.erase(message.source_id);
         const bool by_distance = prefers_distance(object->query.parameters);
         // Its host tested these rows with no more steps than this.
-        u64 regex_steps = regex_steps_per_tick;
+        u64 search_steps = search_steps_per_tick;
         for (std::size_t s = 0; s < answer.sessions.size(); s++) {
             if (!by_distance && object->results.size() >= object->max_results) {
                 break;
             }
             // Tested again here, because the peer may not have filtered.
             if (answer.sessions[s].owner_id == message.source_id &&
-                session_matches(answer.sessions[s], object->query, regex_steps)) {
+                session_matches(answer.sessions[s], object->query, search_steps)) {
                 object->results.push_back(answer.sessions[s]);
             }
         }

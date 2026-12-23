@@ -375,9 +375,9 @@ private:
     // The caller erases our own copy. With `permit_migration` the lobby may go to a survivor instead.
     void close_hosted_lobby(lobby& entry, bool permit_migration);
     void send_accept_search(const std::string& search_id, const std::string& peer);
-    bool lobby_matches(const lobby_infos& infos, const lobby_search& query, u64& regex_steps) const;
+    bool lobby_matches(const lobby_infos& infos, const lobby_search& query, u64& search_steps) const;
     bool validate_network_lobby(const lobby_infos& infos, bool search_summary) const;
-    std::vector<lobby_infos> hosted_search_results(const lobby_search& query, u64& regex_steps) const;
+    std::vector<lobby_infos> hosted_search_results(const lobby_search& query, u64& search_steps) const;
     void send_search_to_awaited_peers(const search_object& search);
     u32 open_slots_of(const lobby_infos& infos) const;
     u64 allocate_request_id();
@@ -649,7 +649,7 @@ private:
     std::size_t pending_publication_bytes_;
 
     u64 next_search_id_;
-    u64 regex_steps_ = regex_steps_per_tick; // for the searches of other machines
+    u64 search_steps_ = search_steps_per_tick; // for the searches of other machines
     u64 next_request_id_;
     u64 next_membership_epoch_;
     std::size_t outbound_messages_;

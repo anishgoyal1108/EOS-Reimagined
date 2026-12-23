@@ -214,7 +214,7 @@ private:
     void send_peer_search(const std::string& search_id, const std::string& peer);
     bool fire_join_session_accepted(EOS_ProductUserId local_user, EOS_UI_EventId ui_event);
     bool session_matches(const session_infos& infos, const session_search& query,
-                         u64& regex_steps) const;
+                         u64& search_steps) const;
     bool is_local_user(EOS_ProductUserId user) const;
     EOS_EResult emit_attribute(const session_attribute& from, EOS_SessionDetails_Attribute** out);
     // False when the completion was refused; then nothing may change or be sent.
@@ -244,7 +244,7 @@ private:
     std::map<frame_result*, pending_join> pending_joins_;
 
     u64 next_search_id_;
-    u64 regex_steps_ = regex_steps_per_tick; // for the searches of other machines
+    u64 search_steps_ = search_steps_per_tick; // for the searches of other machines
     std::size_t outbound_messages_;
     bool registered_;
 };

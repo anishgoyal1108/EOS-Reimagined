@@ -12,13 +12,13 @@ using namespace eosr;
 namespace {
 
 bool matches(const std::string& pattern, const std::string& text) {
-    u64 steps = regex_steps_per_tick;
+    u64 steps = search_steps_per_tick;
     return regex_match(pattern, text, steps);
 }
 
 // With steps enough for the largest pattern.
 bool fits(const std::string& pattern, const std::string& text) {
-    u64 steps = 100 * regex_steps_per_tick;
+    u64 steps = 100 * search_steps_per_tick;
     return regex_match(pattern, text, steps);
 }
 
@@ -93,9 +93,9 @@ TEST_CASE("a text of 8192 bytes is searched to its end and a longer one is not")
 }
 
 TEST_CASE("the steps of a tick end every comparison") {
-    u64 steps = regex_steps_per_tick;
+    u64 steps = search_steps_per_tick;
     CHECK(regex_match("^coop$", "coop", steps));
-    const u64 used = regex_steps_per_tick - steps;
+    const u64 used = search_steps_per_tick - steps;
     CHECK(used > 0);
     CHECK(used < 200);
 
@@ -110,18 +110,18 @@ TEST_CASE("the steps of a tick end every comparison") {
         CHECK(steps == 0);
     }
 
-    steps = regex_steps_per_tick;
+    steps = search_steps_per_tick;
     CHECK_FALSE(regex_match("a{1001}", "a", steps));
-    CHECK(regex_steps_per_tick - steps > 1000);
+    CHECK(search_steps_per_tick - steps > 1000);
 }
 
 TEST_CASE("reading a pattern takes steps and stops at the ceiling") {
-    u64 steps = regex_steps_per_tick;
+    u64 steps = search_steps_per_tick;
     CHECK_FALSE(regex_match(std::string(511, 'a') + "(", "a", steps));
-    CHECK(regex_steps_per_tick - steps > 4000);
-    steps = regex_steps_per_tick;
+    CHECK(search_steps_per_tick - steps > 4000);
+    steps = search_steps_per_tick;
     CHECK_FALSE(regex_match("(a{999}){1000}", "a", steps));
-    CHECK(regex_steps_per_tick - steps < 10000);
+    CHECK(search_steps_per_tick - steps < 10000);
 }
 
 TEST_CASE("no pattern holds a comparison for long") {

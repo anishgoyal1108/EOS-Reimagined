@@ -19,15 +19,15 @@ inline bool is_special_op(i32 op) {
 }
 
 // A type that a special operator has no meaning for does not match.
-bool compare_special(bool mine, bool theirs, i32 op, u64& regex_steps);
-bool compare_special(i64 mine, i64 theirs, i32 op, u64& regex_steps);
-bool compare_special(f64 mine, f64 theirs, i32 op, u64& regex_steps);
-bool compare_special(const std::string& mine, const std::string& theirs, i32 op, u64& regex_steps);
+bool compare_special(bool mine, bool theirs, i32 op, u64& search_steps);
+bool compare_special(i64 mine, i64 theirs, i32 op, u64& search_steps);
+bool compare_special(f64 mine, f64 theirs, i32 op, u64& search_steps);
+bool compare_special(const std::string& mine, const std::string& theirs, i32 op, u64& search_steps);
 
 // `unknown_op_matches` answers for a number that EOS_EComparisonOp does not name.
 template <class value_type>
 bool compare_ordered(const value_type& mine, const value_type& theirs, i32 op,
-                     bool unknown_op_matches, u64& regex_steps) {
+                     bool unknown_op_matches, u64& search_steps) {
     switch (op) {
         case 0: return mine == theirs;  // EOS_CO_EQUAL
         case 1: return mine != theirs;  // EOS_CO_NOTEQUAL
@@ -36,7 +36,7 @@ bool compare_ordered(const value_type& mine, const value_type& theirs, i32 op,
         case 4: return mine < theirs;   // EOS_CO_LESSTHAN
         case 5: return mine <= theirs;  // EOS_CO_LESSTHANOREQUAL
         default:
-            return is_special_op(op) ? compare_special(mine, theirs, op, regex_steps)
+            return is_special_op(op) ? compare_special(mine, theirs, op, search_steps)
                                      : unknown_op_matches;
     }
 }
@@ -48,7 +48,7 @@ inline i32 minimum_op(i32 op) {
 }
 
 bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op,
-                       bool unknown_op_matches, u64& regex_steps);
+                       bool unknown_op_matches, u64& search_steps);
 
 // For the game that set the parameter; another machine cannot fill the log with its patterns.
 void warn_of_refused_pattern(const search_parameter& parameter);
