@@ -174,7 +174,6 @@ TEST_CASE("manager_session: two instances handshake, exchange presence, and trac
     REQUIRE_FALSE(bob_id.empty());
     REQUIRE(alice_id != bob_id);
 
-    // (1) Each adopts the other under a stable key-derived id, over the authenticated channel.
     const bool adopted = pump_until(alice, bob, [&]() {
         session_member a;
         session_member b;
@@ -182,7 +181,6 @@ TEST_CASE("manager_session: two instances handshake, exchange presence, and trac
     });
     REQUIRE_MESSAGE(adopted, "the two managers never adopted each other as peers");
 
-    // (2) session_hello carried the display name and app id both ways.
     const bool hello = pump_until(alice, bob, [&]() {
         session_member a;
         session_member b;
@@ -202,7 +200,6 @@ TEST_CASE("manager_session: two instances handshake, exchange presence, and trac
     CHECK(alice_seen_by_bob.display_name == "Alice");
     CHECK(alice_seen_by_bob.app_id == "eosr-session-under-test");
 
-    // (3) After Alice goes to running, Bob observes the transition via a state_update.
     alice.set_local_state(launch_state::running);
     const bool observed = pump_until(alice, bob, [&]() {
         session_member a;
@@ -270,7 +267,7 @@ TEST_CASE("zip_writer: STORE archive is valid and round-trips") {
     REQUIRE(build_zip(entries, zip));
     REQUIRE_FALSE(zip.empty());
 
-    // (a) Our own parse recovers both entries with matching CRCs and identical bytes.
+    // Our own parse recovers both entries with matching CRCs and identical bytes.
     std::vector<zip_entry> parsed;
     REQUIRE_MESSAGE(self_parse_zip(zip, parsed), "the archive did not parse as a store+CRC zip");
     REQUIRE(parsed.size() == entries.size());
