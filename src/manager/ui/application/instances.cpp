@@ -361,17 +361,12 @@ void manager_window::select_instance() {
         set_status("ERROR · instance switch transaction unavailable: " + random_error, true);
         return;
     }
-    if (worker_.joinable()) worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::instance_switch_transaction;
-        worker_running_ = true;
-        pending_target_id_ = target->id;
-        pending_switch_previous_ = previous;
-        pending_switch_candidate_ = candidate;
-        pending_switch_rollback_ = rollback;
-        pending_switch_descriptor_changed_ = false;
-    }
+    begin_worker(worker_job::instance_switch_transaction);
+    pending_target_id_ = target->id;
+    pending_switch_previous_ = previous;
+    pending_switch_candidate_ = candidate;
+    pending_switch_rollback_ = rollback;
+    pending_switch_descriptor_changed_ = false;
     set_status("SWITCHING INSTANCE · target hashes and descriptor update run on a worker");
     worker_ = std::thread([this, probe, update, have_artifact]() {
         const installation_health health = inspect_installation(probe, transaction_files_);
@@ -390,14 +385,11 @@ void manager_window::select_instance() {
             result.detail = health.detail.empty() ?
                 "installation health must be repaired before switching instances" : health.detail;
         }
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_installation_health_ = health;
             pending_install_result_ = result;
             pending_switch_descriptor_changed_ = descriptor_changed;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
 }
 
@@ -514,23 +506,15 @@ void manager_window::delete_instance() {
         owned_tree_remove_request tree;
         tree.parent_directory = parent_path(instance_directory);
         tree.directory = instance_directory;
-        if (run_worker_.joinable()) run_worker_.join();
-        {
-            std::lock_guard<std::mutex> lock(run_worker_mutex_);
-            run_worker_job_ = run_worker_job::remove_instance;
-            run_worker_running_ = true;
-            pending_run_id_ = instance.id;
-            pending_remove_directory_ = instance_directory;
-        }
+        begin_run_worker(run_worker_job::remove_instance);
+        pending_run_id_ = instance.id;
+        pending_remove_directory_ = instance_directory;
         set_status("DELETING INSTANCE · complete bounded preflight before any removal");
         run_worker_ = std::thread([this, tree]() {
             const owned_tree_remove_result deleted = remove_owned_tree(tree, run_files_);
-            {
-                std::lock_guard<std::mutex> lock(run_worker_mutex_);
+            finish_run_worker([&]() {
                 pending_remove_result_ = deleted;
-                run_worker_running_ = false;
-            }
-            Fl::awake(run_worker_awake, this);
+            });
         });
         refresh_instances();
         refresh_health();

@@ -164,13 +164,8 @@ void manager_window::load_release_catalog() {
         catalog_error_ = "release verification deferred while another manager job is running";
         return;
     }
-    if (worker_.joinable()) worker_.join();
     const release_catalog candidate = catalog_;
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::release_verification;
-        worker_running_ = true;
-    }
+    begin_worker(worker_job::release_verification);
     set_status("VERIFYING RELEASE · packaged SDK hashes on a bounded worker");
     worker_ = std::thread([this, candidate]() {
         bool valid = true;
@@ -184,13 +179,10 @@ void manager_window::load_release_catalog() {
                 break;
             }
         }
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_catalog_valid_ = valid;
             pending_catalog_error_ = error;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
 }
 

@@ -1,6 +1,7 @@
 #ifndef EOSR_MANAGER_UI_APPLICATION_H
 #define EOSR_MANAGER_UI_APPLICATION_H
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -113,6 +114,13 @@ private:
     void start_installation_inspection(const std::string& target_id,
                                        const installation_probe& probe);
     void apply_worker_result();
+    // Both join the worker that ran before.
+    void begin_worker(worker_job job);
+    void begin_run_worker(run_worker_job job);
+    // Both run `store` under the lock and wake the window.
+    void finish_worker(const std::function<void()>& store);
+    void finish_run_worker(const std::function<void()>& store);
+    void index_watched_runs();
     static void worker_awake(void* self);
     static void run_worker_awake(void* self);
 

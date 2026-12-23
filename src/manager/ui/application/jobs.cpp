@@ -25,6 +25,38 @@ bool manager_window::run_job_running() {
     return run_worker_running_ || run_worker_job_ != run_worker_job::none;
 }
 
+void manager_window::begin_worker(worker_job job) {
+    if (worker_.joinable()) worker_.join();
+    std::lock_guard<std::mutex> lock(worker_mutex_);
+    worker_job_ = job;
+    worker_running_ = true;
+}
+
+void manager_window::begin_run_worker(run_worker_job job) {
+    if (run_worker_.joinable()) run_worker_.join();
+    std::lock_guard<std::mutex> lock(run_worker_mutex_);
+    run_worker_job_ = job;
+    run_worker_running_ = true;
+}
+
+void manager_window::finish_worker(const std::function<void()>& store) {
+    {
+        std::lock_guard<std::mutex> lock(worker_mutex_);
+        store();
+        worker_running_ = false;
+    }
+    Fl::awake(worker_awake, this);
+}
+
+void manager_window::finish_run_worker(const std::function<void()>& store) {
+    {
+        std::lock_guard<std::mutex> lock(run_worker_mutex_);
+        store();
+        run_worker_running_ = false;
+    }
+    Fl::awake(run_worker_awake, this);
+}
+
 void manager_window::start_steam_discovery() {
     {
         std::lock_guard<std::mutex> lock(worker_mutex_);
@@ -33,23 +65,15 @@ void manager_window::start_steam_discovery() {
             return;
         }
     }
-    if (worker_.joinable()) worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::steam_discovery;
-        worker_running_ = true;
-    }
+    begin_worker(worker_job::steam_discovery);
     set_status("DISCOVERING · native and Flatpak Steam libraries");
     if (wizard_status_ != 0) wizard_status_->copy_label("DISCOVERING · bounded VDF scan");
     worker_ = std::thread([this]() {
         const steam_discovery_result found = discover_steam_games(
             platform::platform_steam_root_candidates(), discovery_files_);
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_discovery_ = found;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
 }
 
@@ -61,22 +85,14 @@ void manager_window::start_target_scan(const std::string& root) {
             return;
         }
     }
-    if (worker_.joinable()) worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::target_scan;
-        worker_running_ = true;
-    }
+    begin_worker(worker_job::target_scan);
     set_status("INSPECTING · bounded EOS target scan");
     if (wizard_status_ != 0) wizard_status_->copy_label("INSPECTING · PE/ELF classification");
     worker_ = std::thread([this, root]() {
         const target_scan_result found = scan_eos_targets(root, discovery_files_);
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_targets_ = found;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
 }
 
@@ -90,22 +106,14 @@ void manager_window::start_installation_inspection(const std::string& target_id,
             return;
         }
     }
-    if (worker_.joinable()) worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::installation_inspection;
-        worker_running_ = true;
-        pending_target_id_ = target_id;
-    }
+    begin_worker(worker_job::installation_inspection);
+    pending_target_id_ = target_id;
     set_status("INSPECTING · target ownership and hashes on a bounded worker");
     worker_ = std::thread([this, probe]() {
         const installation_health health = inspect_installation(probe, transaction_files_);
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_installation_health_ = health;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
 }
 
@@ -257,22 +265,15 @@ void manager_window::apply_worker_result() {
                     set_status("INSTANCE SWITCH NOT SAVED · previous state retained", true);
                     refresh_all();
                 } else {
-                    {
-                        std::lock_guard<std::mutex> lock(worker_mutex_);
-                        worker_job_ = worker_job::instance_switch_rollback;
-                        worker_running_ = true;
-                        pending_target_id_ = target_id;
-                    }
+                    begin_worker(worker_job::instance_switch_rollback);
+                    pending_target_id_ = target_id;
                     set_status("ROLLING BACK INSTANCE · restoring previous bootstrap descriptor");
                     worker_ = std::thread([this, switch_rollback]() {
                         const install_result rolled_back =
                             update_installation(switch_rollback, transaction_files_);
-                        {
-                            std::lock_guard<std::mutex> lock(worker_mutex_);
+                        finish_worker([&]() {
                             pending_install_result_ = rolled_back;
-                            worker_running_ = false;
-                        }
-                        Fl::awake(worker_awake, this);
+                        });
                     });
                 }
             }

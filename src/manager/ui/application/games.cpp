@@ -183,17 +183,12 @@ bool manager_window::install_or_update(bool launch_after) {
         return false;
     }
 
-    if (worker_.joinable()) worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::installation_transaction;
-        worker_running_ = true;
-        pending_target_id_ = target->id;
-        pending_launch_after_install_ = launch_after;
-        pending_launch_game_id_ = game->state.id;
-        pending_launch_target_id_ = target->id;
-        pending_launch_instance_id_ = instance->id;
-    }
+    begin_worker(worker_job::installation_transaction);
+    pending_target_id_ = target->id;
+    pending_launch_after_install_ = launch_after;
+    pending_launch_game_id_ = game->state.id;
+    pending_launch_target_id_ = target->id;
+    pending_launch_instance_id_ = instance->id;
     installation_health_cache_.erase(target->id);
     install_button_->deactivate(); restore_button_->deactivate(); launch_button_->deactivate();
     set_status("TRANSACTION RUNNING · inspection, hashes, journal, and replacement are bounded");
@@ -212,14 +207,11 @@ bool manager_window::install_or_update(bool launch_after) {
             result.target_is_reimagined =
                 health.state == installation_state::original_unknown;
         }
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_installation_health_ = health;
             pending_install_result_ = result;
             pending_operation_action_ = action;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
     return true;
 }
@@ -239,26 +231,18 @@ void manager_window::restore_target() {
                   "be left untouched.", "Cancel", "Restore", 0) != 1) return;
     const std::string record_path = target_record_path(game->state, *target);
     const std::string target_id = target->id;
-    if (worker_.joinable()) worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(worker_mutex_);
-        worker_job_ = worker_job::restore_transaction;
-        worker_running_ = true;
-        pending_target_id_ = target_id;
-        pending_operation_action_ = "restore";
-        pending_launch_after_install_ = false;
-    }
+    begin_worker(worker_job::restore_transaction);
+    pending_target_id_ = target_id;
+    pending_operation_action_ = "restore";
+    pending_launch_after_install_ = false;
     installation_health_cache_.erase(target_id);
     install_button_->deactivate(); restore_button_->deactivate(); launch_button_->deactivate();
     set_status("RESTORING · live, backup, journal, and descriptor hashes are being verified");
     worker_ = std::thread([this, record_path]() {
         const install_result restored = restore_installation(record_path, transaction_files_);
-        {
-            std::lock_guard<std::mutex> lock(worker_mutex_);
+        finish_worker([&]() {
             pending_install_result_ = restored;
-            worker_running_ = false;
-        }
-        Fl::awake(worker_awake, this);
+        });
     });
 }
 

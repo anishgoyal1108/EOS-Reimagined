@@ -13,30 +13,26 @@ namespace eosr {
 namespace manager {
 namespace ui {
 
-bool manager_window::begin_launch_watch(const managed_instance& instance) {
-    if (run_job_running()) return false;
-    if (session_.is_running()) session_.set_local_state(launch_state::launching);
-    if (run_worker_.joinable()) run_worker_.join();
-    watched_trace_root_ = instance_trace_root(instance, run_files_);
+void manager_window::index_watched_runs() {
     const std::string trace_root = watched_trace_root_;
-    {
-        std::lock_guard<std::mutex> lock(run_worker_mutex_);
-        run_worker_job_ = run_worker_job::prelaunch_snapshot;
-        run_worker_running_ = true;
-    }
-    set_status("PREPARING LAUNCH · snapshotting existing diagnostic runs on a worker");
     run_worker_ = std::thread([this, trace_root]() {
         run_summary_cache cache;
         const run_index_result indexed =
             index_diagnostic_runs(trace_root, run_files_, cache);
-        {
-            std::lock_guard<std::mutex> lock(run_worker_mutex_);
+        finish_run_worker([&]() {
             pending_runs_ = indexed.runs;
             pending_run_cache_ = cache;
-            run_worker_running_ = false;
-        }
-        Fl::awake(run_worker_awake, this);
+        });
     });
+}
+
+bool manager_window::begin_launch_watch(const managed_instance& instance) {
+    if (run_job_running()) return false;
+    if (session_.is_running()) session_.set_local_state(launch_state::launching);
+    watched_trace_root_ = instance_trace_root(instance, run_files_);
+    begin_run_worker(run_worker_job::prelaunch_snapshot);
+    set_status("PREPARING LAUNCH · snapshotting existing diagnostic runs on a worker");
+    index_watched_runs();
     return true;
 }
 
@@ -46,25 +42,8 @@ void manager_window::poll_launch_watch() {
         Fl::repeat_timeout(1.0, launch_watch_cb, this);
         return;
     }
-    if (run_worker_.joinable()) run_worker_.join();
-    const std::string trace_root = watched_trace_root_;
-    {
-        std::lock_guard<std::mutex> lock(run_worker_mutex_);
-        run_worker_job_ = run_worker_job::launch_watch;
-        run_worker_running_ = true;
-    }
-    run_worker_ = std::thread([this, trace_root]() {
-        run_summary_cache cache;
-        const run_index_result indexed =
-            index_diagnostic_runs(trace_root, run_files_, cache);
-        {
-            std::lock_guard<std::mutex> lock(run_worker_mutex_);
-            pending_runs_ = indexed.runs;
-            pending_run_cache_ = cache;
-            run_worker_running_ = false;
-        }
-        Fl::awake(run_worker_awake, this);
-    });
+    begin_run_worker(run_worker_job::launch_watch);
+    index_watched_runs();
 }
 
 void manager_window::launch_watch_cb(void* self) {

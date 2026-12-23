@@ -72,7 +72,6 @@ void manager_window::refresh_runs() {
             return;
         }
     }
-    if (run_worker_.joinable()) run_worker_.join();
     std::vector<std::pair<std::string, std::string> > sources;
     for (std::size_t g = 0; g < games_.size(); g++) {
         for (std::size_t i = 0; i < games_[g].state.instances.size(); i++) {
@@ -94,12 +93,8 @@ void manager_window::refresh_runs() {
         return;
     }
     run_summary_cache cache = run_cache_;
-    {
-        std::lock_guard<std::mutex> lock(run_worker_mutex_);
-        run_worker_job_ = run_worker_job::index;
-        run_worker_running_ = true;
-        run_refresh_requested_ = false;
-    }
+    begin_run_worker(run_worker_job::index);
+    run_refresh_requested_ = false;
     set_status("INDEXING RUNS · bounded streaming and hashes on a worker");
     run_worker_ = std::thread([this, sources, cache]() mutable {
         std::vector<run_summary> collected;
@@ -112,13 +107,10 @@ void manager_window::refresh_runs() {
                 collected.push_back(summary);
             }
         }
-        {
-            std::lock_guard<std::mutex> lock(run_worker_mutex_);
+        finish_run_worker([&]() {
             pending_runs_ = collected;
             pending_run_cache_ = cache;
-            run_worker_running_ = false;
-        }
-        Fl::awake(run_worker_awake, this);
+        });
     });
 }
 
@@ -408,22 +400,14 @@ void manager_window::build_support_bundle() {
     request.run_directory = run.directory;
     request.bundle_directory = run.directory + "-support-" + id.substr(0, 8);
     request.generated_utc = platform::manager_utc_now();
-    if (run_worker_.joinable()) run_worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(run_worker_mutex_);
-        run_worker_job_ = run_worker_job::support_bundle;
-        run_worker_running_ = true;
-        pending_run_id_ = run.run_id;
-    }
+    begin_run_worker(run_worker_job::support_bundle);
+    pending_run_id_ = run.run_id;
     set_status("BUILDING SUPPORT BUNDLE · bounded sanitize/hash/write worker");
     run_worker_ = std::thread([this, request]() {
         const support_bundle_result bundle = create_support_bundle(request, run_files_);
-        {
-            std::lock_guard<std::mutex> lock(run_worker_mutex_);
+        finish_run_worker([&]() {
             pending_bundle_result_ = bundle;
-            run_worker_running_ = false;
-        }
-        Fl::awake(run_worker_awake, this);
+        });
     });
 }
 
@@ -443,22 +427,14 @@ void manager_window::delete_run() {
     owned_tree_remove_request request;
     request.parent_directory = parent_path(run.directory);
     request.directory = run.directory;
-    if (run_worker_.joinable()) run_worker_.join();
-    {
-        std::lock_guard<std::mutex> lock(run_worker_mutex_);
-        run_worker_job_ = run_worker_job::remove_run;
-        run_worker_running_ = true;
-        pending_run_id_ = run.run_id;
-    }
+    begin_run_worker(run_worker_job::remove_run);
+    pending_run_id_ = run.run_id;
     set_status("DELETING RUN · complete bounded preflight before any removal");
     run_worker_ = std::thread([this, request]() {
         const owned_tree_remove_result removed = remove_owned_tree(request, run_files_);
-        {
-            std::lock_guard<std::mutex> lock(run_worker_mutex_);
+        finish_run_worker([&]() {
             pending_remove_result_ = removed;
-            run_worker_running_ = false;
-        }
-        Fl::awake(run_worker_awake, this);
+        });
     });
 }
 
