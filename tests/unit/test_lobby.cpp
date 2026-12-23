@@ -5752,6 +5752,36 @@ TEST_CASE("the lobby searches of other machines cannot hold a tick with patterns
     CHECK(answered_rows(fx, pattern_query("mode", "^a")) == 1);
 }
 
+namespace {
+
+// Every comparison here matches and takes about 8,700 steps, so a tick has them for 114.
+void check_steps_of_other_machines(lobby_fixture& fx, EOS_EComparisonOp op, const std::string& mine,
+                                   const std::string& theirs) {
+    CAPTURE(static_cast<i32>(op));
+    host_with(fx, {string_attr("mode", mine.c_str())});
+    lobby_search query = pattern_query("mode", theirs);
+    query.parameters[0].comparison_op = static_cast<i32>(op);
+    fx.callbacks.tick();
+    for (int i = 0; i < 114; ++i) {
+        CHECK(answered_rows(fx, query) == 1);
+    }
+    CHECK(answered_rows(fx, query) == 0);
+    CHECK(answered_rows(fx, pattern_query("mode", "")) == 0);
+    lobby_search same = pattern_query("mode", mine);
+    same.parameters[0].comparison_op = static_cast<i32>(EOS_EComparisonOp::EOS_CO_EQUAL);
+    CHECK(answered_rows(fx, same) == 1);
+    // The game's own search has steps of its own, and the next tick brings new ones for the others.
+    CHECK(find_attribute_count(fx, string_attr("mode", theirs.c_str()), op) == 1);
+    CHECK(answered_rows(fx, query) == 1);
+}
+
+} // namespace
+
+TEST_CASE("the lobby searches of other machines share the steps of a tick for a part of a text") {
+    lobby_fixture fx;
+    check_steps_of_other_machines(fx, EOS_EComparisonOp::EOS_CO_CONTAINS, std::string(8191, 'a') + "!", "a!");
+}
+
 TEST_CASE("a lobby search tests an answer by every construct of its pattern") {
     lobby_fixture fx;
     const std::string peer(32, '8');

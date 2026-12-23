@@ -12,6 +12,7 @@ namespace eosr {
 namespace {
 
 const i32 distance_op = static_cast<i32>(EOS_EComparisonOp::EOS_CO_DISTANCE);
+const u64 bytes_per_step = 16; // read in about the time that a pattern takes for one step
 
 // Unsigned, because the two ends of the range are further apart than an i64 can say.
 u64 distance(i64 a, i64 b) {
@@ -53,6 +54,26 @@ bool list_has(const std::string& list, const std::string& item) {
     }
 }
 
+// By hand, because std::string::find can take the product of both lengths and cannot be stopped.
+bool has_part(const std::string& text, const std::string& part, u64& steps) {
+    if (!spend(steps, 1 + text.size() / bytes_per_step)) {
+        return false;
+    }
+    if (part.empty()) {
+        return true;
+    }
+    for (std::size_t at = text.find(part[0]);
+         at != std::string::npos && text.size() - at >= part.size(); at = text.find(part[0], at + 1)) {
+        if (!spend(steps, 1 + part.size() / bytes_per_step)) {
+            return false;
+        }
+        if (text.compare(at, part.size(), part) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 bool compare_special(bool, bool, i32, u64&) {
@@ -78,7 +99,7 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op,
         case EOS_EComparisonOp::EOS_CO_NOTONEOF:
             return !list_has(mine, theirs);
         case EOS_EComparisonOp::EOS_CO_CONTAINS:
-            return mine.find(theirs) != std::string::npos;
+            return has_part(mine, theirs, search_steps);
         case EOS_EComparisonOp::EOS_CO_REGEXMATCH:
             return regex_match(theirs, mine, search_steps);
         case EOS_EComparisonOp::EOS_CO_SIZE:

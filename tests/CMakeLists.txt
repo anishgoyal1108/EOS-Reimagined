@@ -41,6 +41,7 @@ add_executable(unit_tests
     unit/test_discovery.cpp
     unit/test_sessions.cpp
     unit/test_regex_match.cpp
+    unit/test_attribute_compare.cpp
     unit/test_presence.cpp
     unit/test_lobby.cpp
     unit/test_lobby_versions.cpp

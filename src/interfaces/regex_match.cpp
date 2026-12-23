@@ -387,15 +387,6 @@ const char* regex_program::read(const std::string& pattern) {
     return 0;
 }
 
-bool spend(u64& steps, u64 count) {
-    if (count >= steps) {
-        steps = 0;
-        return false;
-    }
-    steps -= count;
-    return true;
-}
-
 // Follows every way through the pattern at once, so no text makes it start over.
 bool regex_program::matches(const std::string& text, u64& steps) const {
     std::vector<std::size_t> pending(1, 0);
@@ -454,6 +445,15 @@ bool regex_program::matches(const std::string& text, u64& steps) const {
 }
 
 } // namespace
+
+bool spend(u64& steps, u64 count) {
+    if (count >= steps) {
+        steps = 0;
+        return false;
+    }
+    steps -= count;
+    return true;
+}
 
 const char* regex_refusal(const std::string& pattern) {
     return regex_program().read(pattern);
