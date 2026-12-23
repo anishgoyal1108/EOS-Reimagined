@@ -138,7 +138,7 @@ add_library(eosr_core STATIC
     src/interfaces/connect.cpp
     src/interfaces/auth.cpp
     src/interfaces/p2p.cpp
-    src/interfaces/sessions.cpp
+    src/interfaces/sessions/sessions.cpp
     src/interfaces/presence.cpp
     src/interfaces/lobby/lobby.cpp
     src/interfaces/lobby/model.cpp
