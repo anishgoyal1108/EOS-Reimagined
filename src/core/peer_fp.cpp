@@ -13,20 +13,11 @@ const char* const peer_domain = "eosr-trace-peer-v1"; // 18 bytes, the domain se
 const std::size_t product_user_id_len = 32;           // 32 lowercase-hex characters
 const std::size_t fingerprint_bytes = 8;              // first 8 digest bytes -> 16 hex characters
 
-bool is_lower_hex(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-}
-
 } // namespace
 
 std::string peer_fingerprint(const std::string& product_user_id) {
-    if (product_user_id.size() != product_user_id_len) {
+    if (!is_lower_hex(product_user_id, product_user_id_len)) {
         return std::string();
-    }
-    for (std::size_t i = 0; i < product_user_id.size(); i++) {
-        if (!is_lower_hex(product_user_id[i])) {
-            return std::string();
-        }
     }
     // Both parts have a fixed length, so they need no separator.
     std::string input(peer_domain);

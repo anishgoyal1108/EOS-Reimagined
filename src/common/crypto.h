@@ -19,6 +19,7 @@ std::vector<u8> hmac_sha256(const u8* key, std::size_t key_len, const u8* messag
 
 // Two lowercase digits for each byte.
 std::string to_hex(const u8* data, std::size_t len);
+bool is_lower_hex(const std::string& text, std::size_t size);
 
 // base64url without padding (RFC 7515), used for JWT segments.
 std::string base64url_encode(const u8* data, std::size_t len);

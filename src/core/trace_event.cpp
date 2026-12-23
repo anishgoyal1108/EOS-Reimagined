@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "common/crypto.h"
 #include "common/json_writer.h"
 
 namespace eosr {
@@ -18,10 +19,6 @@ const std::size_t max_name_bytes = 128;
 
 // The record bodies, used to restrict which fields each may carry.
 enum record_kind { rk_meta, rk_call, rk_callback, rk_return, rk_notify, rk_net };
-
-bool is_lower_hex(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-}
 
 bool is_ident_start(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -71,15 +68,7 @@ bool valid_label(const std::string& text) {
 }
 
 bool valid_fingerprint(const std::string& text) {
-    if (text.size() != 16) {
-        return false;
-    }
-    for (std::size_t i = 0; i < text.size(); i++) {
-        if (!is_lower_hex(text[i])) {
-            return false;
-        }
-    }
-    return true;
+    return is_lower_hex(text, 16);
 }
 
 // False for `invalid` or a cast id, so a field outside the schema is dropped.

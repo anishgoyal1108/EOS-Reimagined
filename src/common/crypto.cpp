@@ -148,6 +148,18 @@ std::string to_hex(const u8* data, std::size_t len) {
     return out;
 }
 
+bool is_lower_hex(const std::string& text, std::size_t size) {
+    if (text.size() != size) {
+        return false;
+    }
+    for (std::size_t i = 0; i < text.size(); i++) {
+        if (!((text[i] >= '0' && text[i] <= '9') || (text[i] >= 'a' && text[i] <= 'f'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::string base64url_encode(const u8* data, std::size_t len) {
     const char* table = base64url_table();
     const u32 sextet_mask = 0x3f;

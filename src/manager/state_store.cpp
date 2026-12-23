@@ -1,5 +1,6 @@
 #include "manager/state_store.h"
 
+#include "common/crypto.h"
 #include "manager/sha256.h"
 #include "manager/transaction_files.h"
 

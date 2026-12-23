@@ -3,6 +3,7 @@
 #include <set>
 #include <vector>
 
+#include "common/crypto.h"
 #include "manager/json.h"
 #include "manager/manager_state.h"
 #include "manager/sha256.h"

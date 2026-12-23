@@ -4,6 +4,7 @@
 #include <limits>
 #include <set>
 
+#include "common/crypto.h"
 #include "manager/manager_paths.h"
 #include "manager/sha256.h"
 #include "manager/vdf.h"
