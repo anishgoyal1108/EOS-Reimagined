@@ -36,8 +36,7 @@ bool message_router::accept_inbound(const net_envelope& msg) const {
 
 void message_router::receive_from_peers(const std::vector<std::string>& ids,
                                         std::vector<net_envelope>& messages,
-                                        std::vector<std::string>& dead,
-                                        std::vector<std::string>& drop_reasons) {
+                                        std::vector<dead_peer>& dead) {
     for (std::size_t i = 0; i < ids.size(); i++) {
         std::map<std::string, peer>::iterator it = peers_.find(ids[i]);
         if (it == peers_.end()) {
@@ -147,17 +146,15 @@ void message_router::receive_from_peers(const std::vector<std::string>& ids,
             drop_peer(ids[i], true, terminal_reason.c_str());
             pending_peer_drops_[ids[i]].receive_done = true;
         } else {
-            dead.push_back(ids[i]);
-            drop_reasons.push_back(terminal_reason);
+            dead.push_back({ids[i], terminal_reason});
         }
     }
 }
 
-bool message_router::retire_dead_peers(const std::vector<std::string>& dead,
-                                       const std::vector<std::string>& drop_reasons, u64 drain_epoch) {
+bool message_router::retire_dead_peers(const std::vector<dead_peer>& dead, u64 drain_epoch) {
     for (std::size_t i = 0; i < dead.size(); i++) {
         try {
-            retire_peer(dead[i], true, drop_reasons[i].c_str());
+            retire_peer(dead[i].id, true, dead[i].reason.c_str());
         } catch (...) {
             if (run_epoch_ == drain_epoch) {
                 stop();
@@ -258,9 +255,8 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
     // then deferred until that source's count reaches zero. This preserves ordering even when a
     // callback for peer A drops peer B or reenters cb_run_frame while B still has cached messages.
     std::vector<net_envelope> messages;
-    std::vector<std::string> dead;
-    std::vector<std::string> drop_reasons;
-    receive_from_peers(ids, messages, dead, drop_reasons);
+    std::vector<dead_peer> dead;
+    receive_from_peers(ids, messages, dead);
 
     // Publish every source count before any retirement can emit a lifecycle callback. A listener
     // handling an unrelated disconnect can therefore drop another source without overtaking that
@@ -268,7 +264,7 @@ void message_router::drain_peers(const std::vector<std::string>& ids) {
     for (std::size_t i = 0; i < messages.size(); i++) {
         ++cached_peer_messages_[messages[i].source_id];
     }
-    if (!retire_dead_peers(dead, drop_reasons, drain_epoch)) {
+    if (!retire_dead_peers(dead, drain_epoch)) {
         return;
     }
 

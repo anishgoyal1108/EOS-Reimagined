@@ -137,8 +137,7 @@ bool message_router::send(const net_envelope& msg) {
         }
     }
 
-    std::vector<std::string> dead;
-    std::vector<const char*> dead_reasons;
+    std::vector<dead_peer> dead;
     bool accepted_by_all = true;
     std::map<std::string, peer>::iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
@@ -151,22 +150,20 @@ bool message_router::send(const net_envelope& msg) {
         }
         std::vector<u8> framed;
         if (!seal_frame(*it->second.channel, plain, framed)) {
-            dead.push_back(it->first);
-            dead_reasons.push_back("seal_failed");
+            dead.push_back({it->first, "seal_failed"});
             accepted_by_all = false;
             continue;
         }
         const queue_result queued = queue_and_flush(it->second, framed);
         if (queued == queue_socket_failed) {
-            dead.push_back(it->first);
-            dead_reasons.push_back("send_failed");
+            dead.push_back({it->first, "send_failed"});
             accepted_by_all = false;
         } else if (queued == queue_rejected) {
             accepted_by_all = false;
         }
     }
     for (std::size_t i = 0; i < dead.size(); i++) {
-        drop_peer(dead[i], true, dead_reasons[i]);
+        drop_peer(dead[i].id, true, dead[i].reason.c_str());
     }
     return accepted_by_all;
 }
