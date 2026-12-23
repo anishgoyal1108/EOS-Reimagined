@@ -1854,6 +1854,66 @@ TEST_CASE("a host notifies when it accepts a member attribute update") {
     fx.lobby.remove_notify(note);
 }
 
+TEST_CASE("a host notifies of a member attribute update only when a value differs") {
+    lobby_fixture fx;
+    const std::string lobby_id = fx.host("attr-values", 4,
+        EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    const std::string peer_id(32, '7');
+    make_known_peer(fx, peer_id);
+    lobby_join_request join;
+    join.request_id = 91;
+    join.lobby_id = lobby_id;
+    join.incarnation = fx.lobby.lobby_incarnation_for_test(lobby_id);
+    join.member.user_id = peer_id;
+    inject_message(fx, message_type::lobby_join_request, peer_id, join);
+    const EOS_NotificationId note =
+        fx.lobby.add_notify_lobby_member_update_received(0, on_member_update);
+    REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
+
+    lobby_member_update change;
+    change.request_id = 92;
+    change.lobby_id = lobby_id;
+    change.incarnation = join.incarnation;
+    change.expected_lobby_revision = 2;
+    change.member.user_id = peer_id;
+    change.member.revision = 2;
+    change.member.attributes.resize(3);
+    session_attribute& count = change.member.attributes[0];
+    session_attribute& ratio = change.member.attributes[1];
+    session_attribute& name = change.member.attributes[2];
+    count.key = "count";
+    count.value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_INT64);
+    count.as_int64 = 1;
+    ratio.key = "ratio";
+    ratio.value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_DOUBLE);
+    ratio.as_double = 0.5;
+    name.key = "name";
+    name.value_type = static_cast<i32>(EOS_EAttributeType::EOS_AT_STRING);
+    name.as_string = "one";
+
+    const auto sent = [&](bool differs) {
+        g_member_update_count = 0;
+        inject_message(fx, message_type::lobby_member_update, peer_id, change);
+        fx.callbacks.tick();
+        ++change.request_id;
+        if (differs) {
+            ++change.expected_lobby_revision;
+            ++change.member.revision;
+        }
+        return g_member_update_count;
+    };
+    CHECK(sent(true) == 1);
+    CHECK(sent(false) == 0);
+    count.as_int64 = 2;
+    CHECK(sent(true) == 1);
+    ratio.as_double = 0.25;
+    CHECK(sent(true) == 1);
+    name.as_string = "two";
+    CHECK(sent(true) == 1);
+    CHECK(sent(false) == 0);
+    fx.lobby.remove_notify(note);
+}
+
 TEST_CASE("leave retries are idempotent and an old leave cannot remove a rejoin") {
     lobby_fixture fx;
     const std::string lobby_id = fx.host(
