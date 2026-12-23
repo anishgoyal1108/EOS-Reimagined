@@ -43,7 +43,10 @@ const i32 sessionsearch_find_with_local_user = 2;   // v1 is ApiVersion and noth
 const i32 createsessionmod_with_session_id = 3;     // v2 added bPresenceEnabled, v3 added this
 const i32 createsessionmod_with_sanctions = 4;      // and v5 added the allowed-platform pair
 
+bool values_fit(const session_infos& infos);
 bool read_attribute(const EOS_Sessions_AttributeData* data, session_attribute& out);
+bool contains(const std::vector<std::string>& list, const std::string& value);
+u32 open_slots_of(const session_infos& infos);
 
 } // namespace eosr
 
