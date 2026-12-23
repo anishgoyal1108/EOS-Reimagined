@@ -1701,6 +1701,89 @@ TEST_CASE("an awaited lobby search peer cannot return a lobby owned by somebody 
     platform::net_shutdown();
 }
 
+TEST_CASE("an answer reaches only the session search that asked") {
+    REQUIRE(platform::net_init());
+
+    sdk_settings settings;
+    EOS_Platform_Options options = {};
+    options.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;
+    options.ProductId = "session-search-ids";
+    settings.apply_platform_options(&options);
+
+    callback_manager callbacks;
+    message_router router;
+    message_router peer_router;
+    sdk_connect connect(settings, callbacks, router);
+    ui_event_store events;
+    sdk_sessions sessions(settings, callbacks, router, connect, events);
+    connect.emu_init();
+    sessions.emu_init();
+
+    identity peer_profile;
+    test::seed_profile(peer_profile, 0xc4);
+    const std::string peer_id = test::id_in(peer_profile, settings.product_id());
+    REQUIRE(start_router(router, settings.profile(), settings.product_id(), 45840));
+    REQUIRE(start_router(peer_router, peer_profile, settings.product_id(), 45840));
+    pump(router, peer_router, [&]() {
+        return !router.peer_ids().empty() && !peer_router.peer_ids().empty();
+    });
+    REQUIRE(router.peer_ids().size() == 1);
+
+    session_infos found;
+    found.session_id = std::string(32, '4');
+    found.owner_id = peer_id;
+    found.bucket_id = "coop";
+    found.max_players = 4;
+    found.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+
+    EOS_HSessionSearch searches[2] = {0, 0};
+    for (std::size_t i = 0; i < 2; ++i) {
+        EOS_Sessions_CreateSessionSearchOptions create = {};
+        create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+        create.MaxSearchResults = 10;
+        REQUIRE(sessions.create_session_search(&create, &searches[i]) ==
+                EOS_EResult::EOS_Success);
+        EOS_SessionSearch_SetSessionIdOptions by_id = {};
+        by_id.ApiVersion = EOS_SESSIONSEARCH_SETSESSIONID_API_LATEST;
+        by_id.SessionId = found.session_id.c_str();
+        REQUIRE(sessions.search_set_session_id(searches[i], &by_id) == EOS_EResult::EOS_Success);
+        EOS_SessionSearch_FindOptions find = {};
+        find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+        find.LocalUserId = id_registry::instance().get_product_user_id(
+            settings.product_user_id());
+        sessions.search_find(searches[i], &find, 0, on_found);
+    }
+    REQUIRE(sessions.pending_operation_count() == 2);
+
+    for (std::size_t i = 0; i < 2; ++i) {
+        session_search_response answer;
+        answer.search_id = i == 0 ? "2" : "1";
+        if (i == 0) {
+            answer.sessions.push_back(found);
+        }
+        byte_writer writer;
+        serialize(writer, answer);
+        net_envelope envelope;
+        envelope.type_tag = static_cast<u16>(message_type::session_search_response);
+        envelope.source_id = peer_id;
+        envelope.game_id = settings.product_id();
+        envelope.payload = writer.data();
+        sessions.on_network_message(envelope);
+    }
+    callbacks.tick();
+    CHECK(sessions.pending_operation_count() == 0);
+    CHECK(sessions.search_result_count(searches[0]) == 0);
+    CHECK(sessions.search_result_count(searches[1]) == 1);
+
+    sessions.search_release(searches[0]);
+    sessions.search_release(searches[1]);
+    sessions.emu_deinit();
+    connect.emu_deinit();
+    router.stop();
+    peer_router.stop();
+    platform::net_shutdown();
+}
+
 // P2P packets used to ride the reliable mesh regardless of what the game asked for, so
 // EOS_EPacketReliability meant nothing: an unreliable packet was delivered reliably and in order,
 // and -- the part that actually hurts -- one lost segment held up every packet behind it, including

@@ -4,6 +4,9 @@
 #include <string>
 #include <vector>
 
+#include "eos_common.h"
+#include "eos_sessions_types.h"
+
 #include "common/crypto.h"
 #include "common/types.h"
 #define private public
@@ -11,6 +14,12 @@
 #include "core/identity.h"
 #include "net/secure_channel.h"
 #undef private
+#include "common/ids.h"
+#include "core/callback_manager.h"
+#include "core/settings.h"
+#include "interfaces/connect.h"
+#include "interfaces/sessions.h"
+#include "net/message_router.h"
 
 using namespace eosr;
 
@@ -18,6 +27,10 @@ namespace {
 
 #if defined(EOSR_TEST_WRAP_RANDOM_BYTES)
 bool force_random_bytes_failure = false;
+
+void EOS_CALL on_session_update(const EOS_Sessions_UpdateSessionCallbackInfo* info) {
+    *static_cast<EOS_EResult*>(info->ClientData) = info->ResultCode;
+}
 #endif
 
 std::vector<u8> unhex(const std::string& hex) {
@@ -263,6 +276,38 @@ TEST_CASE("an identity without a random source signs nothing") {
     CHECK_FALSE(profile.sign("text", signature));
     CHECK(make_id_token(profile, id_token_claims()).empty());
     force_random_bytes_failure = false;
+}
+
+TEST_CASE("a session is not created without a random source for its id") {
+    sdk_settings settings;
+    callback_manager callbacks;
+    message_router network;
+    sdk_connect connect(settings, callbacks, network);
+    ui_event_store events;
+    sdk_sessions sessions(settings, callbacks, network, connect, events);
+    sessions.emu_init();
+
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = "game";
+    create.BucketId = "bucket";
+    create.MaxPlayers = 4;
+    create.LocalUserId = id_registry::instance().get_product_user_id(settings.product_user_id());
+    EOS_HSessionModification handle = 0;
+    REQUIRE(sessions.create_session_modification(&create, &handle) == EOS_EResult::EOS_Success);
+
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = handle;
+    EOS_EResult code = EOS_EResult::EOS_Success;
+    force_random_bytes_failure = true;
+    sessions.update_session(&update, &code, on_session_update);
+    force_random_bytes_failure = false;
+    callbacks.tick();
+    CHECK(code == EOS_EResult::EOS_UnexpectedError);
+
+    sessions.modification_release(handle);
+    sessions.emu_deinit();
 }
 
 TEST_CASE("Noise handshake fails closed when ephemeral randomness is unavailable") {

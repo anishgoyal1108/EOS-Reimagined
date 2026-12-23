@@ -57,4 +57,8 @@ TEST_CASE("artifact catalog parsing rejects traversal duplicates and malformed h
         "{\"path\":\"README.md\",\"bytes\":1,\"sha256\":"
         "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
         "\"mode\":\"0644\"}" + suffix, "/opt/eosr", catalog, error));
+    CHECK_FALSE(parse_release_catalog(prefix +
+        "{\"path\":\"artifacts/EOSSDK-Win64-Shipping.dll\",\"bytes\":1,"
+        "\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\","
+        "\"mode\":\"0644\"}" + suffix, "/opt/eosr", catalog, error));
 }

@@ -163,6 +163,27 @@ TEST_CASE("the handshake timeout ends a connection that never proves a key") {
     platform::net_shutdown();
 }
 
+TEST_CASE("a connection that declares a frame over the limit is closed at once") {
+    REQUIRE(platform::net_init());
+    platform::socket listener;
+    endpoint local;
+    REQUIRE(open_listener(listener, 4, local));
+    instance dialer(0x11, 29210, 0);
+    dialer.dial(local.port);
+    REQUIRE(dialer.start());
+    run_alone(dialer, 200);
+    REQUIRE(dialer.router.handshaking_peer_count() == 1);
+
+    platform::socket incoming;
+    endpoint from;
+    REQUIRE(listener.accept(incoming, from));
+    const u8 declared[4] = {0xff, 0xff, 0xff, 0xff};
+    REQUIRE(incoming.send(declared, sizeof(declared)) == 4);
+    run_alone(dialer, 200);
+    CHECK(dialer.router.handshaking_peer_count() == 0);
+    platform::net_shutdown();
+}
+
 TEST_CASE("a peer that comes back on a new connection replaces its silent one") {
     for (int which = 0; which < 4; which++) {
         const bool lower = which % 2 == 0;

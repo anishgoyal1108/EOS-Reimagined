@@ -157,6 +157,41 @@ TEST_CASE("the POSIX run adapter indexes and bundles only no-follow owned files"
     CHECK(summary.find("symlink_not_followed") != std::string::npos);
 }
 
+TEST_CASE("the POSIX run adapter caps a read and never takes over an existing file") {
+    const std::string root = std::string(EOSR_MANAGER_TEST_DIR) + "/run-files-" +
+                             std::to_string(static_cast<unsigned long long>(getpid()));
+    REQUIRE(platform::make_directories(root + "/run-one"));
+    platform_write(root + "/five", "12345");
+
+    platform::manager_run_filesystem filesystem;
+    std::string bytes;
+    CHECK(filesystem.read_file(root + "/five", 5, bytes) == manager::run_io_result::ok);
+    CHECK(bytes == "12345");
+    CHECK(filesystem.read_file(root + "/five", 4, bytes) == manager::run_io_result::too_large);
+    CHECK(bytes.empty());
+    CHECK(filesystem.read_file(root + "/none", 5, bytes) == manager::run_io_result::missing);
+    manager::run_handle handle = 0;
+    CHECK(filesystem.create_new(root + "/five", handle) == manager::run_io_result::exists);
+}
+
+TEST_CASE("a trace root that ends in a separator gets no second one") {
+    const std::string root = std::string(EOSR_MANAGER_TEST_DIR) + "/run-slash-" +
+                             std::to_string(static_cast<unsigned long long>(getpid()));
+    REQUIRE(platform::make_directories(root + "/run-one"));
+    platform_write(root + "/run-one/runtime.json",
+        "{\"schema_version\":1,\"emulator_build\":\"native-build\","
+        "\"created_utc\":\"2026-07-15T00:00:00Z\",\"run_id\":\"run-one\","
+        "\"instance_label\":null,\"os\":{\"name\":\"linux\",\"version\":null,"
+        "\"wine\":null},\"config\":{\"trace_level\":\"lifecycle\"}}");
+
+    platform::manager_run_filesystem filesystem;
+    manager::run_summary_cache cache;
+    const manager::run_index_result index =
+        manager::index_diagnostic_runs(root + "/", filesystem, cache);
+    REQUIRE(index.runs.size() == 1);
+    CHECK(index.runs[0].directory == root + "/run-one");
+}
+
 TEST_CASE("the POSIX application adapter provides private state identity and argv launch") {
     const std::string root = std::string(EOSR_MANAGER_TEST_DIR) + "/app-" +
                              std::to_string(static_cast<unsigned long long>(getpid()));

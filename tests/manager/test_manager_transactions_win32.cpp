@@ -198,6 +198,25 @@ TEST_CASE("the Win32 UTF-16 run adapter creates a sanitized sibling bundle") {
     CHECK(summary.find("identity_credential") != std::string::npos);
 }
 
+TEST_CASE("the Win32 run adapter caps a read and refuses names it cannot convert") {
+    windows_fixture fixture;
+    const std::string five = fixture.root + "\\five";
+    write_file(five, "12345");
+    platform::manager_run_filesystem filesystem;
+    std::string bytes;
+    CHECK(filesystem.read_file(five, 5, bytes) == manager::run_io_result::ok);
+    CHECK(bytes == "12345");
+    CHECK(filesystem.read_file(five, 4, bytes) == manager::run_io_result::too_large);
+    CHECK(bytes.empty());
+    manager::run_handle handle = 0;
+    CHECK(filesystem.create_new(five, handle) == manager::run_io_result::exists);
+
+    std::vector<manager::run_entry> entries;
+    CHECK(filesystem.list_directory(std::string(), entries) == manager::run_io_result::io_error);
+    CHECK(filesystem.create_private_directory(fixture.root + "\\\xff") ==
+          manager::run_io_result::io_error);
+}
+
 TEST_CASE("the Win32 application adapter provides Unicode state paths and random manager ids") {
     windows_fixture fixture;
     std::string error;
