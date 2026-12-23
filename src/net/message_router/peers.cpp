@@ -237,14 +237,7 @@ void message_router::retire_peer(const std::string& id, bool notify, const char*
     if (cached == cached_peer_messages_.end() || cached->second == 0) {
         // Kept through every disconnect listener, or a nested tick could announce the peer again too early.
         const u64 notification_epoch = run_epoch_;
-        try {
-            dispatch_peer_event(message_type::peer_disconnected, id);
-        } catch (...) {
-            if (run_epoch_ == notification_epoch) {
-                pending_peer_drops_.erase(id);
-            }
-            throw;
-        }
+        dispatch_peer_event(message_type::peer_disconnected, id);
         if (run_epoch_ == notification_epoch) {
             pending_peer_drops_.erase(id);
         }
@@ -269,14 +262,7 @@ void message_router::finish_cached_peer_message(const std::string& id) {
         return;
     }
     const u64 notification_epoch = run_epoch_;
-    try {
-        dispatch_peer_event(message_type::peer_disconnected, id);
-    } catch (...) {
-        if (run_epoch_ == notification_epoch) {
-            pending_peer_drops_.erase(id);
-        }
-        throw;
-    }
+    dispatch_peer_event(message_type::peer_disconnected, id);
     if (run_epoch_ == notification_epoch) {
         pending_peer_drops_.erase(id);
     }
