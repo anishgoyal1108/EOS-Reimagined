@@ -41,25 +41,29 @@ bool hash_file(const std::string& path, transaction_filesystem& filesystem, std:
     return ok;
 }
 
-bool write_new_file(const std::string& path, const std::string& bytes,
-                    transaction_filesystem& filesystem) {
-    transaction_handle handle = 0;
-    if (filesystem.create_new(path, handle) != transaction_io_result::ok) {
-        return false;
-    }
+bool write_all(transaction_handle handle, const std::string& bytes,
+               transaction_filesystem& filesystem) {
     std::size_t offset = 0;
-    bool ok = true;
     while (offset < bytes.size()) {
         std::size_t written = 0;
         if (filesystem.write(handle,
                 reinterpret_cast<const unsigned char*>(bytes.data()) + offset,
                 bytes.size() - offset, written) != transaction_io_result::ok || written == 0 ||
             written > bytes.size() - offset) {
-            ok = false;
-            break;
+            return false;
         }
         offset += written;
     }
+    return true;
+}
+
+bool write_new_file(const std::string& path, const std::string& bytes,
+                    transaction_filesystem& filesystem) {
+    transaction_handle handle = 0;
+    if (filesystem.create_new(path, handle) != transaction_io_result::ok) {
+        return false;
+    }
+    bool ok = write_all(handle, bytes, filesystem);
     if (ok && filesystem.flush(handle) != transaction_io_result::ok) {
         ok = false;
     }

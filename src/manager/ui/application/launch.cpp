@@ -6,6 +6,7 @@
 #include "manager/launch_service.h"
 #include "manager/manager_paths.h"
 #include "manager/sha256.h"
+#include "manager/transaction_files.h"
 #include "manager/ui/application/shared.h"
 #include "platform/manager_application.h"
 
@@ -182,24 +183,10 @@ void manager_window::dispatch_steam_launch() {
         attempt.members["release_id"] = json_string(catalog_.release_id);
         const std::string path = join_path(join_path(root_, "logs"),
                                            "launch-attempt-" + attempt_id + ".json");
-        const std::string bytes = serialize_json(attempt);
-        transaction_handle handle = 0;
-        bool recorded = transaction_files_.create_new(path, handle) == transaction_io_result::ok;
-        std::size_t offset = 0;
-        while (recorded && offset < bytes.size()) {
-            std::size_t written = 0;
-            recorded = transaction_files_.write(
-                handle, reinterpret_cast<const unsigned char*>(bytes.data()) + offset,
-                bytes.size() - offset, written) == transaction_io_result::ok && written != 0;
-            offset += recorded ? written : 0;
-        }
-        if (recorded) recorded = transaction_files_.flush(handle) == transaction_io_result::ok;
-        if (handle != 0 && transaction_files_.close(handle) != transaction_io_result::ok)
-            recorded = false;
-        if (recorded) recorded = transaction_files_.set_mode(path, 0600) ==
-                                 transaction_io_result::ok;
-        if (recorded) recorded = transaction_files_.flush_parent(path) ==
-                                 transaction_io_result::ok;
+        const bool recorded =
+            write_new_file(path, serialize_json(attempt), transaction_files_) &&
+            transaction_files_.set_mode(path, 0600) == transaction_io_result::ok &&
+            transaction_files_.flush_parent(path) == transaction_io_result::ok;
         if (!recorded) health_diagnostics_.push_back("launch succeeded but attempt log failed");
     }
     if (!launch_submission_.begin_watch()) {

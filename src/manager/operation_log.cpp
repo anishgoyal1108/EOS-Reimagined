@@ -2,6 +2,7 @@
 
 #include "manager/json.h"
 #include "manager/manager_state.h"
+#include "manager/transaction_files.h"
 
 namespace eosr {
 namespace manager {
@@ -15,20 +16,6 @@ bool token(const std::string& value, std::size_t cap) {
         if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
               (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '@' || c == '+' ||
               c == '-')) return false;
-    }
-    return true;
-}
-
-bool write_all(transaction_handle handle, const std::string& bytes,
-               transaction_filesystem& filesystem) {
-    std::size_t offset = 0;
-    while (offset < bytes.size()) {
-        std::size_t written = 0;
-        if (filesystem.write(handle,
-                reinterpret_cast<const unsigned char*>(bytes.data()) + offset,
-                bytes.size() - offset, written) != transaction_io_result::ok || written == 0 ||
-            written > bytes.size() - offset) return false;
-        offset += written;
     }
     return true;
 }
