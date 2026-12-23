@@ -275,6 +275,54 @@ void sdk_lobby::bound_mutation_cache_for_peer(const std::string& peer) {
     }
 }
 
+bool sdk_lobby::repeat_mutation_answer(const net_envelope& message, message_type request_type,
+                                       message_type response_type, u64 request_id,
+                                       const std::string& lobby_id) {
+    std::map<join_cache_key, mutation_cache_entry>::const_iterator cached =
+        mutation_response_cache_.find(join_cache_key(message.source_id, request_id));
+    if (cached == mutation_response_cache_.end()) {
+        return false;
+    }
+    net_envelope reply;
+    reply.type_tag = static_cast<u16>(response_type);
+    reply.source_id = settings_.product_user_id();
+    reply.dest_id = message.source_id;
+    reply.game_id = settings_.product_id();
+    if (cached->second.request_type == request_type &&
+        cached->second.request_payload == message.payload) {
+        reply.type_tag = static_cast<u16>(cached->second.response_type);
+        reply.payload = cached->second.response_payload;
+    } else {
+        lobby_mutation_response conflict;
+        conflict.request_id = request_id;
+        conflict.lobby_id = lobby_id;
+        conflict.player_id = message.source_id;
+        conflict.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
+        byte_writer conflict_writer;
+        serialize(conflict_writer, conflict);
+        reply.payload = conflict_writer.data();
+    }
+    network_.send(reply);
+    return true;
+}
+
+void sdk_lobby::remember_and_send_answer(const net_envelope& message, message_type request_type,
+                                         message_type response_type,
+                                         const lobby_mutation_response& answer) {
+    byte_writer answer_writer;
+    serialize(answer_writer, answer);
+    bound_mutation_cache_for_peer(message.source_id);
+    mutation_cache_entry cache_entry;
+    cache_entry.request_type = request_type;
+    cache_entry.request_payload = message.payload;
+    cache_entry.response_type = response_type;
+    cache_entry.response_payload = answer_writer.data();
+    const join_cache_key cache_key(message.source_id, answer.request_id);
+    mutation_response_cache_[cache_key] = cache_entry;
+    mutation_response_order_.push_back(cache_key);
+    send_to(message.source_id, response_type, answer_writer);
+}
+
 bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
     byte_reader reader(message.payload.data(), message.payload.size());
     lobby_leave_request request;
@@ -285,30 +333,9 @@ bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
         !bounded_nonempty_string(request.lobby_id, max_wire_lobby_id_length)) {
         return true;
     }
-    const join_cache_key cache_key(message.source_id, request.request_id);
-    std::map<join_cache_key, mutation_cache_entry>::const_iterator cached =
-        mutation_response_cache_.find(cache_key);
-    if (cached != mutation_response_cache_.end()) {
-        net_envelope reply;
-        reply.type_tag = static_cast<u16>(message_type::lobby_leave_response);
-        reply.source_id = settings_.product_user_id();
-        reply.dest_id = message.source_id;
-        reply.game_id = settings_.product_id();
-        if (cached->second.request_type == message_type::lobby_leave &&
-            cached->second.request_payload == message.payload) {
-            reply.type_tag = static_cast<u16>(cached->second.response_type);
-            reply.payload = cached->second.response_payload;
-        } else {
-            lobby_mutation_response conflict;
-            conflict.request_id = request.request_id;
-            conflict.lobby_id = request.lobby_id;
-            conflict.player_id = message.source_id;
-            conflict.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
-            byte_writer conflict_writer;
-            serialize(conflict_writer, conflict);
-            reply.payload = conflict_writer.data();
-        }
-        network_.send(reply);
+    if (repeat_mutation_answer(message, message_type::lobby_leave,
+                               message_type::lobby_leave_response, request.request_id,
+                               request.lobby_id)) {
         return true;
     }
 
@@ -365,17 +392,8 @@ bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
         }
     }
 
-    byte_writer answer_writer;
-    serialize(answer_writer, answer);
-    bound_mutation_cache_for_peer(message.source_id);
-    mutation_cache_entry cache_entry;
-    cache_entry.request_type = message_type::lobby_leave;
-    cache_entry.request_payload = message.payload;
-    cache_entry.response_type = message_type::lobby_leave_response;
-    cache_entry.response_payload = answer_writer.data();
-    mutation_response_cache_[cache_key] = cache_entry;
-    mutation_response_order_.push_back(cache_key);
-    send_to(message.source_id, message_type::lobby_leave_response, answer_writer);
+    remember_and_send_answer(message, message_type::lobby_leave,
+                             message_type::lobby_leave_response, answer);
     if (removed) {
         broadcast_lobby(*entry);
         fire_member_status(callbacks_, this, entry->infos.lobby_id, message.source_id,
@@ -396,30 +414,9 @@ bool sdk_lobby::on_lobby_member_update(const net_envelope& message) {
         !valid_wire_member(request.member, true, true)) {
         return true;
     }
-    const join_cache_key cache_key(message.source_id, request.request_id);
-    std::map<join_cache_key, mutation_cache_entry>::const_iterator cached =
-        mutation_response_cache_.find(cache_key);
-    if (cached != mutation_response_cache_.end()) {
-        net_envelope reply;
-        reply.type_tag = static_cast<u16>(message_type::lobby_member_update_response);
-        reply.source_id = settings_.product_user_id();
-        reply.dest_id = message.source_id;
-        reply.game_id = settings_.product_id();
-        if (cached->second.request_type == message_type::lobby_member_update &&
-            cached->second.request_payload == message.payload) {
-            reply.type_tag = static_cast<u16>(cached->second.response_type);
-            reply.payload = cached->second.response_payload;
-        } else {
-            lobby_mutation_response conflict;
-            conflict.request_id = request.request_id;
-            conflict.lobby_id = request.lobby_id;
-            conflict.player_id = message.source_id;
-            conflict.reason = static_cast<i32>(EOS_EResult::EOS_InvalidParameters);
-            byte_writer conflict_writer;
-            serialize(conflict_writer, conflict);
-            reply.payload = conflict_writer.data();
-        }
-        network_.send(reply);
+    if (repeat_mutation_answer(message, message_type::lobby_member_update,
+                               message_type::lobby_member_update_response, request.request_id,
+                               request.lobby_id)) {
         return true;
     }
 
@@ -463,17 +460,8 @@ bool sdk_lobby::on_lobby_member_update(const net_envelope& message) {
         }
     }
 
-    byte_writer answer_writer;
-    serialize(answer_writer, answer);
-    bound_mutation_cache_for_peer(message.source_id);
-    mutation_cache_entry cache_entry;
-    cache_entry.request_type = message_type::lobby_member_update;
-    cache_entry.request_payload = message.payload;
-    cache_entry.response_type = message_type::lobby_member_update_response;
-    cache_entry.response_payload = answer_writer.data();
-    mutation_response_cache_[cache_key] = cache_entry;
-    mutation_response_order_.push_back(cache_key);
-    send_to(message.source_id, message_type::lobby_member_update_response, answer_writer);
+    remember_and_send_answer(message, message_type::lobby_member_update,
+                             message_type::lobby_member_update_response, answer);
     if (changed) {
         broadcast_lobby(*entry);
         fire_member_update(callbacks_, this, entry->infos.lobby_id, message.source_id);

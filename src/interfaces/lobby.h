@@ -432,6 +432,12 @@ private:
                                       const frame_result* completing) const;
     void prune_private_member_watermarks();
     void bound_mutation_cache_for_peer(const std::string& peer);
+    bool repeat_mutation_answer(const net_envelope& message, message_type request_type,
+                                message_type response_type, u64 request_id,
+                                const std::string& lobby_id);
+    void remember_and_send_answer(const net_envelope& message, message_type request_type,
+                                  message_type response_type,
+                                  const lobby_mutation_response& answer);
     bool valid_authoritative_snapshot_transition(const lobby& entry,
                                                  const lobby_infos& infos,
                                                  const std::string& authority,
