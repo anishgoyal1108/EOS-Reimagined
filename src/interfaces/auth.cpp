@@ -120,11 +120,11 @@ bool login_options_are_valid(const EOS_Auth_LoginOptions* options) {
     if (options == 0 || options->Credentials == 0) {
         return false;
     }
-    if (options->ApiVersion <= 0 || options->ApiVersion > EOS_AUTH_LOGIN_API_LATEST) {
+    if (!version_ok(options->ApiVersion, EOS_AUTH_LOGIN_API_LATEST)) {
         return false;
     }
     const EOS_Auth_Credentials* credentials = options->Credentials;
-    if (credentials->ApiVersion <= 0 || credentials->ApiVersion > EOS_AUTH_CREDENTIALS_API_LATEST) {
+    if (!version_ok(credentials->ApiVersion, EOS_AUTH_CREDENTIALS_API_LATEST)) {
         return false;
     }
     return credentials_are_valid(*credentials);
@@ -228,7 +228,7 @@ void sdk_auth::logout(const EOS_Auth_LogoutOptions* options, void* client_data,
         return;
     }
     const bool valid_options =
-        options != 0 && options->ApiVersion > 0 && options->ApiVersion <= EOS_AUTH_LOGOUT_API_LATEST;
+        options != 0 && version_ok(options->ApiVersion, EOS_AUTH_LOGOUT_API_LATEST);
     EOS_EpicAccountId user = (options != 0) ? options->LocalUserId : 0;
     const bool matches_self = valid_options && is_logged_in() && user == local_account();
 

@@ -34,15 +34,7 @@ std::string peer_fingerprint(const std::string& product_user_id) {
     input += product_user_id;
 
     const std::vector<u8> digest = sha256(reinterpret_cast<const u8*>(input.data()), input.size());
-    static const char* const hex = "0123456789abcdef";
-    std::string out;
-    out.reserve(fingerprint_bytes * 2);
-    for (std::size_t i = 0; i < fingerprint_bytes; i++) {
-        const u8 byte = digest[i];
-        out += hex[byte >> 4];
-        out += hex[byte & 0x0f];
-    }
-    return out;
+    return to_hex(digest.data(), fingerprint_bytes);
 }
 
 } // namespace eosr

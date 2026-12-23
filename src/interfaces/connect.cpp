@@ -84,11 +84,11 @@ bool login_options_are_valid(const EOS_Connect_LoginOptions* options) {
     if (options == 0 || options->Credentials == 0) {
         return false;
     }
-    if (options->ApiVersion <= 0 || options->ApiVersion > EOS_CONNECT_LOGIN_API_LATEST) {
+    if (!version_ok(options->ApiVersion, EOS_CONNECT_LOGIN_API_LATEST)) {
         return false;
     }
     const EOS_Connect_Credentials* credentials = options->Credentials;
-    if (credentials->ApiVersion <= 0 || credentials->ApiVersion > EOS_CONNECT_CREDENTIALS_API_LATEST) {
+    if (!version_ok(credentials->ApiVersion, EOS_CONNECT_CREDENTIALS_API_LATEST)) {
         return false;
     }
     if (credentials->Token == 0 || credentials->Token[0] == '\0') {

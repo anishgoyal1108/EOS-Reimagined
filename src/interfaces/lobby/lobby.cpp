@@ -93,8 +93,7 @@ const message_type handled_messages[] = {
 
 bool lobby_local_rtc_options_version_ok(const EOS_Lobby_LocalRTCOptions* options) {
     return options == 0 ||
-           (options->ApiVersion > 0 &&
-            options->ApiVersion <= EOS_LOBBY_LOCALRTCOPTIONS_API_LATEST);
+           version_ok(options->ApiVersion, EOS_LOBBY_LOCALRTCOPTIONS_API_LATEST);
 }
 
 sdk_lobby::sdk_lobby(sdk_settings& settings, callback_manager& callbacks, message_router& network,

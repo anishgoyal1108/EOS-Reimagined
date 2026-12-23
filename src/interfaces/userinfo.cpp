@@ -101,6 +101,15 @@ EOS_UserInfo_BestDisplayName* build_best_name(const std::string& epic,
     return name;
 }
 
+EOS_EResult no_external_user_info(EOS_UserInfo_ExternalUserInfo** out) {
+    // A null out-pointer is a malformed call, not an empty-cache miss.
+    if (out == 0) {
+        return EOS_EResult::EOS_InvalidParameters;
+    }
+    *out = 0;
+    return EOS_EResult::EOS_NotFound;
+}
+
 } // namespace
 
 void release_user_info(EOS_UserInfo* info) {
@@ -359,36 +368,21 @@ EOS_EResult sdk_userinfo::copy_external_user_info_by_index(
     const EOS_UserInfo_CopyExternalUserInfoByIndexOptions* options,
     EOS_UserInfo_ExternalUserInfo** out) const {
     (void)options;
-    // A null out-pointer is a malformed call, not an empty-cache miss.
-    if (out == 0) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    *out = 0;
-    return EOS_EResult::EOS_NotFound;
+    return no_external_user_info(out);
 }
 
 EOS_EResult sdk_userinfo::copy_external_user_info_by_account_type(
     const EOS_UserInfo_CopyExternalUserInfoByAccountTypeOptions* options,
     EOS_UserInfo_ExternalUserInfo** out) const {
     (void)options;
-    // A null out-pointer is a malformed call, not an empty-cache miss.
-    if (out == 0) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    *out = 0;
-    return EOS_EResult::EOS_NotFound;
+    return no_external_user_info(out);
 }
 
 EOS_EResult sdk_userinfo::copy_external_user_info_by_account_id(
     const EOS_UserInfo_CopyExternalUserInfoByAccountIdOptions* options,
     EOS_UserInfo_ExternalUserInfo** out) const {
     (void)options;
-    // A null out-pointer is a malformed call, not an empty-cache miss.
-    if (out == 0) {
-        return EOS_EResult::EOS_InvalidParameters;
-    }
-    *out = 0;
-    return EOS_EResult::EOS_NotFound;
+    return no_external_user_info(out);
 }
 
 EOS_EResult sdk_userinfo::copy_best_display_name(
