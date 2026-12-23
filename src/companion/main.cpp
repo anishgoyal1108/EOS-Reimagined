@@ -153,13 +153,16 @@ bool do_hello(socket& sock, instance_info& info) {
     return true;
 }
 
-bool do_list(socket& sock, u64 nonce, std::vector<candidate_info>& out) {
+bool do_list(socket& sock, u64 nonce, std::vector<candidate_info>& out, std::string& message) {
     control::frame response;
-    if (!exchange(sock, control::cmd_list, nonce, std::vector<u8>(), response) ||
-        response.command != control::cmd_list) {
+    if (!exchange(sock, control::cmd_list, nonce, std::vector<u8>(), response)) {
         return false;
     }
     byte_reader reader(response.body.data(), response.body.size());
+    if (response.command != control::cmd_list) {
+        reader.get_string(message);
+        return false;
+    }
     u64 count = 0;
     if (!reader.get_var(count)) {
         return false;
@@ -297,8 +300,10 @@ int cmd_list(const std::string& target) {
         return 1;
     }
     std::vector<candidate_info> candidates;
-    if (!do_list(sock, info.nonce, candidates)) {
-        std::fprintf(stderr, "list failed on port %u\n", static_cast<unsigned>(port));
+    std::string message;
+    if (!do_list(sock, info.nonce, candidates, message)) {
+        std::fprintf(stderr, "list failed on port %u: %s\n", static_cast<unsigned>(port),
+                     printable(message).c_str());
         return 1;
     }
     if (candidates.empty()) {

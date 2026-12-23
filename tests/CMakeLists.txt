@@ -366,6 +366,13 @@ if(NOT APPLE AND Python3_Interpreter_FOUND)
     )
 endif()
 
+if(Python3_Interpreter_FOUND AND UNIX AND NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME companion_cli
+             COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/unit/test_companion_cli.py
+                     --companion $<TARGET_FILE:eosr_companion>)
+    set_tests_properties(companion_cli PROPERTIES RUN_SERIAL TRUE TIMEOUT 30)
+endif()
+
 if(UNIX AND CMAKE_NM)
     add_test(
         NAME export_surface
