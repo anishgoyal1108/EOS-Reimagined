@@ -66,6 +66,18 @@ TEST_CASE("batch ProductUserId interning preflights capacity and preserves dupli
     CHECK(after == before + 2);
 }
 
+TEST_CASE("a batch with one overlong ProductUserId interns none of them") {
+    id_registry& ids = id_registry::instance();
+    const std::size_t before = ids.product_user_id_count();
+    std::vector<std::string> requested;
+    requested.push_back("batch-beside-an-overlong-one");
+    requested.push_back(std::string(max_interned_id_string_length + 1, 'x'));
+    std::vector<EOS_ProductUserId> handles;
+    CHECK_FALSE(ids.get_product_user_ids(requested, handles));
+    CHECK(handles.empty());
+    CHECK(ids.product_user_id_count() == before);
+}
+
 TEST_CASE("id validity rules") {
     CHECK(id_string_is_valid("0123456789abcdef0123456789abcdef") == true);
     CHECK(id_string_is_valid("0123456789ABCDEF0123456789ABCDEF") == true);

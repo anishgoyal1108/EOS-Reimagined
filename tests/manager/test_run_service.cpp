@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "manager/run_service.h"
+#include "manager/sha256.h"
 
 using namespace eosr::manager;
 
@@ -352,6 +353,8 @@ TEST_CASE("support bundles sanitize owned metadata copy only valid trace records
     CHECK(sanitized_trace.find("\n\n") == std::string::npos);
     REQUIRE(!sanitized_trace.empty());
     CHECK(sanitized_trace[sanitized_trace.size() - 1] == '\n');
+    REQUIRE(result.included_trace_files.size() == 1);
+    CHECK(result.included_trace_files[0].sha256 == sha256_hex(sanitized_trace));
     const std::string summary = fs.entries["/runs/run-c-support/summary.json"].bytes;
     CHECK(summary.find("secret") == std::string::npos);
     CHECK(summary.find("\"instance_label\":\"alice\"") == std::string::npos);

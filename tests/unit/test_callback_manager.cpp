@@ -1522,3 +1522,22 @@ TEST_CASE("a throwing completion leaves the one behind it for the next tick") {
     CHECK(g_fire_order.size() == 3);
     mgr.unregister_callbacks(&rec);
 }
+
+TEST_CASE("a throwing notification leaves the one behind it for the next tick") {
+    g_fire_order.clear();
+    callback_manager mgr;
+    recorder rec;
+    mgr.register_callbacks(&rec);
+    g_callback_manager = &mgr;
+    g_callback_owner = &rec;
+    const EOS_NotificationId id = mgr.add_notification(&rec, make_result(on_b, false));
+    REQUIRE(id != EOS_INVALID_NOTIFICATIONID);
+    REQUIRE(mgr.queue_notification(&rec, id, make_result(on_queue_callback_then_throw, true)));
+    REQUIRE(mgr.queue_notification(&rec, id, make_result(on_b, true)));
+    CHECK_THROWS_AS(mgr.tick(), callback_probe_exception);
+    CHECK(g_fire_order.size() == 1);
+    CHECK(rec.freed == 1);
+    mgr.tick();
+    CHECK(g_fire_order.size() == 3);
+    mgr.unregister_callbacks(&rec);
+}

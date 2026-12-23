@@ -1240,6 +1240,49 @@ TEST_CASE("a listener that throws on a disconnect stops the router and leaves no
     platform::net_shutdown();
 }
 
+TEST_CASE("a listener that throws on the router's own message stops the router") {
+    REQUIRE(platform::net_init());
+    message_router router;
+    throwing_listener throws;
+    router.register_listener(message_type::emu_infos_response, &throws);
+    REQUIRE(start_router(router, 46140, 0xa9));
+    REQUIRE(router.send_to_self(make_envelope(message_type::emu_infos_response, "own")));
+
+    CHECK_THROWS_AS(pump_until(router, [&]() { return false; }), std::runtime_error);
+    CHECK(throws.count == 1);
+    CHECK_FALSE(router.is_running());
+
+    router.stop();
+    platform::net_shutdown();
+}
+
+TEST_CASE("a listener that throws on a datagram stops the router") {
+    REQUIRE(platform::net_init());
+    message_router receiver;
+    message_router sender;
+    throwing_listener throws;
+    receiver.register_listener(message_type::p2p_data, &throws);
+    REQUIRE(start_router(receiver, 46150, 0xab));
+    REQUIRE(start_router(sender, 46150, 0xad));
+    pump_pair(receiver, sender, [&]() {
+        return receiver.peer_count() == 1 && sender.peer_count() == 1;
+    });
+    REQUIRE(receiver.peer_count() == 1);
+    const std::string receiver_id = receiver.product_user_id();
+    pump_pair(receiver, sender, [&]() {
+        return sender.send_datagram(receiver_id, std::vector<u8>(16, 0x5a));
+    });
+
+    CHECK_THROWS_AS(pump_until(receiver, [&]() { return false; }), std::runtime_error);
+    CHECK(throws.count == 1);
+    CHECK_FALSE(receiver.is_running());
+    CHECK(receiver.peer_count() == 0);
+
+    receiver.stop();
+    sender.stop();
+    platform::net_shutdown();
+}
+
 TEST_CASE("a datagram callback lease defers reentrant disconnect until callback return") {
     REQUIRE(platform::net_init());
     message_router receiver;
