@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
+#include <exception>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -219,6 +220,22 @@ private:
     void free_rejected_result(i_run_callback* owner,
                               std::unique_ptr<frame_result> result);
     void release_retention(managed_result& result);
+    std::exception_ptr run_frame_owners(const std::vector<frame_registration>& frames);
+    void deliver_queued(std::chrono::milliseconds budget, bool& prefer_notification,
+                        std::size_t priority_promotions_remaining,
+                        std::exception_ptr& callback_exception);
+    void promote_priority_notifications_locked(std::size_t& notifications_remaining,
+                                               std::size_t& priority_promotions_remaining,
+                                               bool& defer_for_priority);
+    // False when the chosen queue is empty and its count was set to zero.
+    bool take_next_locked(std::size_t& callbacks_remaining, std::size_t& notifications_remaining,
+                          bool& prefer_notification, bool& process_notification,
+                          managed_result& item, bool& live);
+    void deliver_notification(managed_result& item, const owner_state_ptr& call_owner, bool live,
+                              std::exception_ptr& callback_exception);
+    void deliver_callback(managed_result& item, const owner_state_ptr& call_owner, bool live,
+                          std::exception_ptr& callback_exception);
+    void requeue_undelivered_locked(std::vector<managed_result>& discarded);
 
     std::map<i_run_callback*, owner_state_ptr> owners_;
     std::vector<frame_registration> frames_to_run_;
