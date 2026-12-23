@@ -1942,3 +1942,65 @@ TEST_CASE("another player is no local user of a session call") {
     CHECK(g_find_result == EOS_EResult::EOS_InvalidParameters);
     fx.sessions.search_release(search);
 }
+
+TEST_CASE("a host's update cannot give its session to another player") {
+    sessions_fixture fx;
+    const std::string peer = "0002aaaabbbbccccddddeeeeffff0096";
+    const std::string other = "0002aaaabbbbccccddddeeeeffff0095";
+    EOS_UI_EventId event = 0;
+    EOS_Sessions_AddNotifyJoinSessionAcceptedOptions listen = {};
+    listen.ApiVersion = EOS_SESSIONS_ADDNOTIFYJOINSESSIONACCEPTED_API_LATEST;
+    fx.sessions.add_notify_join_session_accepted(
+        &listen, &event, [](const EOS_Sessions_JoinSessionAcceptedCallbackInfo* info) {
+            *static_cast<EOS_UI_EventId*>(info->ClientData) = info->UiEventId;
+        });
+    session_infos row;
+    row.session_id = "offered";
+    row.owner_id = peer;
+    row.max_players = 4;
+    row.state = static_cast<i32>(EOS_EOnlineSessionState::EOS_OSS_Pending);
+    const auto send = [&](const std::string& from, message_type type, const byte_writer& payload) {
+        net_envelope envelope;
+        envelope.type_tag = static_cast<u16>(type);
+        envelope.source_id = from;
+        envelope.payload = payload.data();
+        fx.sessions.on_network_message(envelope);
+    };
+    const u64 accept = fx.sessions.begin_join_accept(
+        id_registry::instance().get_product_user_id(peer), fx.me());
+    session_search_response answer;
+    answer.search_id = fx.sessions.requests().find(accept)->search_id;
+    answer.sessions.push_back(row);
+    byte_writer offer;
+    serialize(offer, answer);
+    send(peer, message_type::session_search_response, offer);
+    fx.callbacks.tick();
+    REQUIRE(event != 0);
+    EOS_Sessions_CopySessionHandleByUiEventIdOptions copy = {};
+    copy.ApiVersion = EOS_SESSIONS_COPYSESSIONHANDLEBYUIEVENTID_API_LATEST;
+    copy.UiEventId = event;
+    EOS_HSessionDetails details = 0;
+    REQUIRE(fx.sessions.copy_session_details_by_ui_event(&copy, &details) ==
+            EOS_EResult::EOS_Success);
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionName = "joined";
+    join.SessionHandle = details;
+    join.LocalUserId = fx.me();
+    fx.sessions.join_session(&join, 0, [](const EOS_Sessions_JoinSessionCallbackInfo*) {});
+    const EOS_HActiveSession active = copy_active(fx, "joined");
+
+    const auto update = [&](const std::string& from, const std::string& owner, u32 max_players) {
+        row.owner_id = owner;
+        row.max_players = max_players;
+        byte_writer writer;
+        serialize(writer, row);
+        send(from, message_type::session_infos, writer);
+        return active_max_players(fx, active);
+    };
+    CHECK(update(peer, other, 5) == 4);
+    CHECK(update(other, other, 6) == 4);
+    CHECK(update(peer, peer, 7) == 7);
+    fx.sessions.active_release(active);
+    fx.sessions.details_release(details);
+}

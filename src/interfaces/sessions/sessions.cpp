@@ -742,7 +742,7 @@ bool sdk_sessions::on_session_infos(const net_envelope& message) {
     session* entry = find_by_id(infos.session_id);
     // Only the host it belongs to may rewrite a session, and never one we host ourselves.
     if (entry != 0 && entry->local_state != session::hosting &&
-        entry->infos.owner_id == message.source_id) {
+        entry->infos.owner_id == message.source_id && infos.owner_id == message.source_id) {
         entry->infos = infos;
     }
     return true;
