@@ -448,11 +448,10 @@ const char* resolve_flag(const config_source& source, const char* env_name, cons
     return 0;
 }
 
-// A number of whole seconds, environment then file then the default already in `out`.
-void resolve_seconds(const config_source& source, const char* env_name, const char* file_key,
-                     i64 lowest, i64 highest, u32& out, config_origin& origin,
-                     std::vector<config_diagnostic>& diagnostics) {
-    origin = config_origin::default_value;
+// An integer in a range, environment then file. Returns the layer that gave it, or null for neither.
+const char* resolve_integer(const config_source& source, const char* env_name,
+                            const char* file_key, i64 lowest, i64 highest, i64& out,
+                            std::vector<config_diagnostic>& diagnostics) {
     i64 value = 0;
     std::string raw;
     if (env_value(source, env_name, raw)) {
@@ -461,9 +460,8 @@ void resolve_seconds(const config_source& source, const char* env_name, const ch
         } else if (value < lowest || value > highest) {
             add_diag(diagnostics, file_key, "environment", "out of range", "ignored");
         } else {
-            out = static_cast<u32>(value);
-            origin = config_origin::environment;
-            return;
+            out = value;
+            return "environment";
         }
     }
     const lookup found = source.file_int(file_key, value);
@@ -472,9 +470,64 @@ void resolve_seconds(const config_source& source, const char* env_name, const ch
     } else if (found == lookup::ok && (value < lowest || value > highest)) {
         add_diag(diagnostics, file_key, "file", "out of range", "ignored");
     } else if (found == lookup::ok) {
-        out = static_cast<u32>(value);
-        origin = config_origin::file;
+        out = value;
+        return "file";
     }
+    return 0;
+}
+
+void resolve_seconds(const config_source& source, const char* env_name, const char* file_key,
+                     i64 lowest, i64 highest, u32& out, config_origin& origin,
+                     std::vector<config_diagnostic>& diagnostics) {
+    i64 value = 0;
+    const char* used =
+        resolve_integer(source, env_name, file_key, lowest, highest, value, diagnostics);
+    if (used != 0) {
+        out = static_cast<u32>(value);
+    }
+    origin = origin_from_name(used);
+}
+
+// Null for a usable text, else why it is refused.
+typedef const char* (*text_check)(const std::string& text);
+
+// A text, environment then file; `alias` is a second file key or null. Returns the layer or null.
+const char* resolve_text(const config_source& source, const char* env_name, const char* file_key,
+                         const char* alias, text_check check, std::string& out,
+                         std::vector<config_diagnostic>& diagnostics) {
+    std::string raw;
+    if (env_value(source, env_name, raw)) {
+        const char* bad = check(raw);
+        if (bad == 0) {
+            out = raw;
+            return "environment";
+        }
+        add_diag(diagnostics, file_key, "environment", bad, "ignored");
+    }
+    lookup found = source.file_string(file_key, raw);
+    if (found == lookup::missing && alias != 0) {
+        found = source.file_string(alias, raw);
+    }
+    if (found == lookup::ok && !raw.empty()) {
+        const char* bad = check(raw);
+        if (bad == 0) {
+            out = raw;
+            return "file";
+        }
+        add_diag(diagnostics, file_key, "file", bad, "ignored");
+    } else if (found == lookup::wrong_type) {
+        add_diag(diagnostics, file_key, "file", "wrong type", "ignored");
+    }
+    return 0;
+}
+
+const char* locale_reject_reason(const std::string& text) {
+    return valid_locale(text) ? 0 : "not a language tag";
+}
+
+const char* log_level_reject_reason(const std::string& text) {
+    log_level level = log_level::off;
+    return parse_log_level(text, level) ? 0 : "unrecognized value";
 }
 
 // A key we accept so a config written for another Epic emulator loads cleanly, but which we cannot
@@ -484,6 +537,243 @@ void reject_unsupported(const config_source& source, const char* key, const char
     std::string raw;
     if (source.file_string(key, raw) != lookup::missing) {
         add_diag(diagnostics, key, "file", reason, "ignored");
+    }
+}
+
+// Valid UTF-8 with no embedded NUL, bounded to both EOS caps.
+void resolve_display_name(const config_source& source, resolved_config& config) {
+    std::string candidate;
+    // `username` is the spelling the rest of the Epic-emulator ecosystem uses.
+    const char* used = resolve_text(source, "EOSR_DISPLAY_NAME", "display_name", "username",
+                                    text_reject_reason, candidate, config.diagnostics);
+    if (used == 0) {
+        return;
+    }
+    config.display_name = utf8_truncate(candidate, max_display_chars, max_display_bytes);
+    if (config.display_name.size() != candidate.size()) {
+        add_diag(config.diagnostics, "display_name", used, "exceeds length cap", "truncated");
+    }
+    config.sources.display_name = origin_from_name(used);
+}
+
+void resolve_trace_level(const config_source& source, resolved_config& config) {
+    std::vector<config_diagnostic>& diagnostics = config.diagnostics;
+    std::string raw;
+    trace_level level;
+    const char* used = 0;
+    if (env_value(source, "EOSR_TRACE", raw)) {
+        if (parse_level(raw, level)) {
+            used = "environment";
+        } else {
+            add_diag(diagnostics, "trace_level", "environment", "unrecognized value", "ignored");
+        }
+    }
+    if (used == 0) {
+        const lookup found = source.file_string("trace_level", raw);
+        if (found == lookup::ok) {
+            if (parse_level(raw, level)) {
+                used = "file";
+            } else {
+                add_diag(diagnostics, "trace_level", "file", "unrecognized value", "ignored");
+            }
+        } else if (found == lookup::wrong_type) {
+            add_diag(diagnostics, "trace_level", "file", "wrong type", "ignored");
+        }
+    }
+    if (used != 0) {
+        config.level = level;
+        config.sources.trace_level = origin_from_name(used);
+    }
+}
+
+void resolve_trace_limits(const config_source& source, resolved_config& config) {
+    const i64 lowest = std::numeric_limits<i64>::min();
+    const i64 highest = std::numeric_limits<i64>::max();
+    i64 value = 0;
+    const char* used = resolve_integer(source, "EOSR_TRACE_MAX_BYTES", "trace_max_bytes", lowest,
+                                       highest, value, config.diagnostics);
+    if (used != 0) {
+        config.trace_max_bytes = clamp_bytes(value, config.diagnostics, used);
+        config.sources.trace_max_bytes = origin_from_name(used);
+    }
+    used = resolve_integer(source, "EOSR_TRACE_MAX_ROTATED", "trace_max_rotated_files", lowest,
+                           highest, value, config.diagnostics);
+    if (used != 0) {
+        config.trace_max_rotated_files = clamp_rotated(value, config.diagnostics, used);
+        config.sources.trace_max_rotated_files = origin_from_name(used);
+    }
+}
+
+void resolve_discovery_ports(const config_source& source, resolved_config& config) {
+    std::vector<config_diagnostic>& diagnostics = config.diagnostics;
+    std::string raw;
+    discovery_range range;
+    const char* used = 0;
+    if (env_value(source, "EOSR_DISCOVERY_PORTS", raw)) {
+        i64 first;
+        i64 last;
+        if (parse_port_range(raw, first, last) && valid_ports(first, last, range)) {
+            used = "environment";
+        } else {
+            add_diag(diagnostics, "discovery_ports", "environment", "invalid range", "ignored");
+        }
+    }
+    if (used == 0) {
+        i64 first;
+        i64 last;
+        const lookup found = source.file_int_pair("discovery_ports", first, last);
+        if (found == lookup::ok) {
+            if (valid_ports(first, last, range)) {
+                used = "file";
+            } else {
+                add_diag(diagnostics, "discovery_ports", "file", "invalid range", "ignored");
+            }
+        } else if (found == lookup::wrong_type) {
+            add_diag(diagnostics, "discovery_ports", "file", "wrong type", "ignored");
+        }
+    }
+    if (used != 0) {
+        config.discovery_ports = range;
+        config.sources.discovery_ports = origin_from_name(used);
+    }
+}
+
+void resolve_mesh_port(const config_source& source, resolved_config& config) {
+    i64 port = 0;
+    const char* used = resolve_integer(source, "EOSR_MESH_PORT", "mesh_port", 0, max_port, port,
+                                       config.diagnostics);
+    if (used != 0) {
+        config.mesh_port = static_cast<u16>(port);
+        config.sources.mesh_port = origin_from_name(used);
+    }
+}
+
+// Optional unicast bootstrap addresses. They only replace the broadcast discovery step; every
+// connection still has to complete the same authenticated handshake before it becomes a peer.
+void resolve_peer_seeds(const config_source& source, resolved_config& config) {
+    std::vector<config_diagnostic>& diagnostics = config.diagnostics;
+    std::string raw;
+    const char* used = 0;
+    if (env_value(source, "EOSR_PEER_SEEDS", raw)) {
+        std::vector<std::string> values;
+        const char* reason = "invalid list";
+        if (split_peer_seeds(raw, values) &&
+            parse_peer_seeds(values, config.peer_seeds, reason)) {
+            used = "environment";
+        } else {
+            add_diag(diagnostics, "peer_seeds", "environment", reason, "ignored");
+        }
+    }
+    if (used == 0) {
+        std::vector<std::string> values;
+        const lookup found = source.file_string_array("peer_seeds", values);
+        if (found == lookup::ok) {
+            const char* reason = 0;
+            if (parse_peer_seeds(values, config.peer_seeds, reason)) {
+                used = "file";
+            } else {
+                add_diag(diagnostics, "peer_seeds", "file", reason, "ignored");
+            }
+        } else if (found == lookup::wrong_type) {
+            add_diag(diagnostics, "peer_seeds", "file", "wrong type", "ignored");
+        }
+    }
+    if (used == 0) {
+        config.peer_seeds.clear();
+    } else {
+        config.sources.peer_seeds = origin_from_name(used);
+    }
+}
+
+// instance_label: a path-safe slug or unset. `instance_name` is the Phase-6/RoR2 spelling and
+// remains a fallback alias; the canonical key wins when both are present.
+void resolve_instance_label(const config_source& source, resolved_config& config) {
+    std::vector<config_diagnostic>& diagnostics = config.diagnostics;
+    std::string raw;
+    bool have = false;
+    if (env_value(source, "EOSR_INSTANCE_LABEL", raw)) {
+        if (valid_label(raw)) {
+            config.instance_label = raw;
+            have = true;
+            config.sources.instance_label = config_origin::environment;
+        } else {
+            add_diag(diagnostics, "instance_label", "environment", "not a path-safe slug",
+                     "ignored");
+        }
+    }
+    if (!have) {
+        const char* file_key = "instance_label";
+        lookup found = source.file_string(file_key, raw);
+        if (found == lookup::missing) {
+            file_key = "instance_name";
+            found = source.file_string(file_key, raw);
+        }
+        if (found == lookup::ok && !raw.empty()) {
+            if (valid_label(raw)) {
+                config.instance_label = raw;
+                config.sources.instance_label = config_origin::file;
+            } else {
+                add_diag(diagnostics, file_key, "file", "not a path-safe slug", "ignored");
+            }
+        } else if (found == lookup::wrong_type) {
+            add_diag(diagnostics, file_key, "file", "wrong type", "ignored");
+        }
+    }
+}
+
+// This is the only discovery mode implemented: advertisements go to every interface broadcast
+// and explicitly to loopback. Recognize the Phase-6 spelling so a same-PC config cannot appear
+// to work while a typo or unsupported mode was silently ignored.
+void check_discovery_mode(const config_source& source,
+                          std::vector<config_diagnostic>& diagnostics) {
+    std::string raw;
+    const lookup found = source.file_string("discovery_mode", raw);
+    if (found == lookup::ok) {
+        if (raw != "broadcast_and_loopback") {
+            add_diag(diagnostics, "discovery_mode", "file", "unrecognized value", "ignored");
+        }
+    } else if (found == lookup::wrong_type) {
+        add_diag(diagnostics, "discovery_mode", "file", "wrong type", "ignored");
+    }
+}
+
+// A relative trace_dir stands under data_dir. EOSR_RUN_DIR replaces the automatic run directory.
+void resolve_trace_dirs(const config_source& source, resolved_config& config) {
+    std::string dir = "traces";
+    const char* used = resolve_text(source, "EOSR_TRACE_DIR", "trace_dir", 0, path_reject_reason,
+                                    dir, config.diagnostics);
+    if (used != 0) {
+        config.sources.trace_dir = origin_from_name(used);
+    }
+    config.trace_dir = platform::path_is_absolute(dir) ? dir : (config.data_dir + "/" + dir);
+
+    std::string raw;
+    if (env_value(source, "EOSR_RUN_DIR", raw)) {
+        const char* bad = path_reject_reason(raw);
+        if (bad == 0) {
+            config.run_dir = raw;
+        } else {
+            add_diag(config.diagnostics, "run_dir", "environment", bad, "ignored");
+        }
+    }
+}
+
+// The language the game reports back through EOS_UserInfo; `language` is the ecosystem's spelling.
+void resolve_locale(const config_source& source, resolved_config& config) {
+    const char* used = resolve_text(source, "EOSR_LOCALE", "locale", "language",
+                                    locale_reject_reason, config.locale, config.diagnostics);
+    if (used != 0) {
+        config.sources.locale = origin_from_name(used);
+    }
+}
+
+void resolve_log_level(const config_source& source, resolved_config& config) {
+    std::string text;
+    const char* used = resolve_text(source, "EOSR_LOG_LEVEL", "log_level", 0,
+                                    log_level_reject_reason, text, config.diagnostics);
+    if (used != 0) {
+        parse_log_level(text, config.logging);
+        config.sources.log_level = origin_from_name(used);
     }
 }
 
@@ -540,192 +830,11 @@ resolved_config resolve_config(const config_source& source, const config_default
     config.sources.unlock_dlcs = config_origin::default_value;
 
     std::vector<config_diagnostic>& diagnostics = config.diagnostics;
-    std::string raw;
-
-    // display_name: valid UTF-8 with no embedded NUL, bounded to both EOS caps.
-    {
-        std::string candidate;
-        const char* used = 0;
-        if (env_value(source, "EOSR_DISPLAY_NAME", raw)) {
-            const char* bad = text_reject_reason(raw);
-            if (bad == 0) {
-                candidate = raw;
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "display_name", "environment", bad, "ignored");
-            }
-        }
-        if (used == 0) {
-            // `username` is the spelling the rest of the Epic-emulator ecosystem uses; we accept it as
-            // an alias so a config written for one of those works here, with `display_name` preferred.
-            lookup found = source.file_string("display_name", raw);
-            if (found == lookup::missing) {
-                found = source.file_string("username", raw);
-            }
-            if (found == lookup::ok && !raw.empty()) {
-                const char* bad = text_reject_reason(raw);
-                if (bad == 0) {
-                    candidate = raw;
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "display_name", "file", bad, "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "display_name", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            const std::string bounded = utf8_truncate(candidate, max_display_chars, max_display_bytes);
-            if (bounded.size() != candidate.size()) {
-                add_diag(diagnostics, "display_name", used, "exceeds length cap", "truncated");
-            }
-            config.display_name = bounded;
-            config.sources.display_name = origin_from_name(used);
-        }
-    }
-
-    // trace_level.
-    {
-        trace_level level;
-        const char* used = 0;
-        if (env_value(source, "EOSR_TRACE", raw)) {
-            if (parse_level(raw, level)) {
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "trace_level", "environment", "unrecognized value", "ignored");
-            }
-        }
-        if (used == 0) {
-            const lookup found = source.file_string("trace_level", raw);
-            if (found == lookup::ok) {
-                if (parse_level(raw, level)) {
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "trace_level", "file", "unrecognized value", "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "trace_level", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            config.level = level;
-            config.sources.trace_level = origin_from_name(used);
-        }
-    }
-
-    // trace_max_bytes.
-    {
-        i64 value;
-        const char* used = 0;
-        if (env_value(source, "EOSR_TRACE_MAX_BYTES", raw)) {
-            if (parse_int(raw, value)) {
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "trace_max_bytes", "environment", "not an integer", "ignored");
-            }
-        }
-        if (used == 0) {
-            const lookup found = source.file_int("trace_max_bytes", value);
-            if (found == lookup::ok) {
-                used = "file";
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "trace_max_bytes", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            config.trace_max_bytes = clamp_bytes(value, diagnostics, used);
-            config.sources.trace_max_bytes = origin_from_name(used);
-        }
-    }
-
-    // trace_max_rotated_files.
-    {
-        i64 value;
-        const char* used = 0;
-        if (env_value(source, "EOSR_TRACE_MAX_ROTATED", raw)) {
-            if (parse_int(raw, value)) {
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "trace_max_rotated_files", "environment", "not an integer",
-                         "ignored");
-            }
-        }
-        if (used == 0) {
-            const lookup found = source.file_int("trace_max_rotated_files", value);
-            if (found == lookup::ok) {
-                used = "file";
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "trace_max_rotated_files", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            config.trace_max_rotated_files = clamp_rotated(value, diagnostics, used);
-            config.sources.trace_max_rotated_files = origin_from_name(used);
-        }
-    }
-
-    // discovery_ports.
-    {
-        discovery_range range;
-        const char* used = 0;
-        if (env_value(source, "EOSR_DISCOVERY_PORTS", raw)) {
-            i64 first;
-            i64 last;
-            if (parse_port_range(raw, first, last) && valid_ports(first, last, range)) {
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "discovery_ports", "environment", "invalid range", "ignored");
-            }
-        }
-        if (used == 0) {
-            i64 first;
-            i64 last;
-            const lookup found = source.file_int_pair("discovery_ports", first, last);
-            if (found == lookup::ok) {
-                if (valid_ports(first, last, range)) {
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "discovery_ports", "file", "invalid range", "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "discovery_ports", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            config.discovery_ports = range;
-            config.sources.discovery_ports = origin_from_name(used);
-        }
-    }
-
-    // mesh_port.
-    {
-        i64 port = 0;
-        const char* used = 0;
-        if (env_value(source, "EOSR_MESH_PORT", raw)) {
-            if (!parse_int(raw, port)) {
-                add_diag(diagnostics, "mesh_port", "environment", "not an integer", "ignored");
-            } else if (port < 0 || port > max_port) {
-                add_diag(diagnostics, "mesh_port", "environment", "out of range", "ignored");
-            } else {
-                used = "environment";
-            }
-        }
-        if (used == 0) {
-            const lookup found = source.file_int("mesh_port", port);
-            if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "mesh_port", "file", "wrong type", "ignored");
-            } else if (found == lookup::ok && (port < 0 || port > max_port)) {
-                add_diag(diagnostics, "mesh_port", "file", "out of range", "ignored");
-            } else if (found == lookup::ok) {
-                used = "file";
-            }
-        }
-        if (used != 0) {
-            config.mesh_port = static_cast<u16>(port);
-            config.sources.mesh_port = origin_from_name(used);
-        }
-    }
-
+    resolve_display_name(source, config);
+    resolve_trace_level(source, config);
+    resolve_trace_limits(source, config);
+    resolve_discovery_ports(source, config);
+    resolve_mesh_port(source, config);
     resolve_seconds(source, "EOSR_PEER_TIMEOUT_SECONDS", "peer_timeout_seconds", min_peer_timeout,
                     max_peer_timeout, config.peer_timeout_seconds,
                     config.sources.peer_timeout_seconds, diagnostics);
@@ -736,204 +845,12 @@ resolved_config resolve_config(const config_source& source, const config_default
                     max_connect_timeout, config.handshake_timeout_seconds,
                     config.sources.handshake_timeout_seconds, diagnostics);
 
-    // Optional unicast bootstrap addresses. They only replace the broadcast discovery step; every
-    // connection still has to complete the same authenticated handshake before it becomes a peer.
-    {
-        const char* used = 0;
-        if (env_value(source, "EOSR_PEER_SEEDS", raw)) {
-            std::vector<std::string> values;
-            const char* reason = "invalid list";
-            if (split_peer_seeds(raw, values) &&
-                parse_peer_seeds(values, config.peer_seeds, reason)) {
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "peer_seeds", "environment", reason, "ignored");
-            }
-        }
-        if (used == 0) {
-            std::vector<std::string> values;
-            const lookup found = source.file_string_array("peer_seeds", values);
-            if (found == lookup::ok) {
-                const char* reason = 0;
-                if (parse_peer_seeds(values, config.peer_seeds, reason)) {
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "peer_seeds", "file", reason, "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "peer_seeds", "file", "wrong type", "ignored");
-            }
-        }
-        if (used == 0) {
-            config.peer_seeds.clear();
-        } else {
-            config.sources.peer_seeds = origin_from_name(used);
-        }
-    }
-
-    // instance_label: a path-safe slug or unset. `instance_name` is the Phase-6/RoR2 spelling and
-    // remains a fallback alias; the canonical key wins when both are present.
-    {
-        bool have = false;
-        if (env_value(source, "EOSR_INSTANCE_LABEL", raw)) {
-            if (valid_label(raw)) {
-                config.instance_label = raw;
-                have = true;
-                config.sources.instance_label = config_origin::environment;
-            } else {
-                add_diag(diagnostics, "instance_label", "environment", "not a path-safe slug",
-                         "ignored");
-            }
-        }
-        if (!have) {
-            const char* file_key = "instance_label";
-            lookup found = source.file_string(file_key, raw);
-            if (found == lookup::missing) {
-                file_key = "instance_name";
-                found = source.file_string(file_key, raw);
-            }
-            if (found == lookup::ok && !raw.empty()) {
-                if (valid_label(raw)) {
-                    config.instance_label = raw;
-                    config.sources.instance_label = config_origin::file;
-                } else {
-                    add_diag(diagnostics, file_key, "file", "not a path-safe slug", "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, file_key, "file", "wrong type", "ignored");
-            }
-        }
-    }
-
-    // This is the only discovery mode implemented: advertisements go to every interface broadcast
-    // and explicitly to loopback. Recognize the Phase-6 spelling so a same-PC config cannot appear
-    // to work while a typo or unsupported mode was silently ignored.
-    {
-        const lookup found = source.file_string("discovery_mode", raw);
-        if (found == lookup::ok) {
-            if (raw != "broadcast_and_loopback") {
-                add_diag(diagnostics, "discovery_mode", "file", "unrecognized value", "ignored");
-            }
-        } else if (found == lookup::wrong_type) {
-            add_diag(diagnostics, "discovery_mode", "file", "wrong type", "ignored");
-        }
-    }
-
-    // trace_dir: relative resolves against data_dir; absolute is used as-is.
-    {
-        std::string dir = "traces";
-        const char* used = 0;
-        std::string candidate;
-        if (env_value(source, "EOSR_TRACE_DIR", raw)) {
-            const char* bad = path_reject_reason(raw);
-            if (bad == 0) {
-                candidate = raw;
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "trace_dir", "environment", bad, "ignored");
-            }
-        }
-        if (used == 0) {
-            const lookup found = source.file_string("trace_dir", raw);
-            if (found == lookup::ok && !raw.empty()) {
-                const char* bad = path_reject_reason(raw);
-                if (bad == 0) {
-                    candidate = raw;
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "trace_dir", "file", bad, "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "trace_dir", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            dir = candidate;
-            config.sources.trace_dir = origin_from_name(used);
-        }
-        config.trace_dir =
-            platform::path_is_absolute(dir) ? dir : (config.data_dir + "/" + dir);
-    }
-
-    // run_dir: the runner override, or empty for the auto <trace_dir>/<run_id>.
-    if (env_value(source, "EOSR_RUN_DIR", raw)) {
-        const char* bad = path_reject_reason(raw);
-        if (bad == 0) {
-            config.run_dir = raw;
-        } else {
-            add_diag(diagnostics, "run_dir", "environment", bad, "ignored");
-        }
-    }
-
-    // locale: the language the game reports back through EOS_UserInfo. `language` is the ecosystem's
-    // spelling; `locale` is ours, and is preferred when both are present.
-    {
-        const char* used = 0;
-        std::string candidate;
-        if (env_value(source, "EOSR_LOCALE", raw)) {
-            if (valid_locale(raw)) {
-                candidate = raw;
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "locale", "environment", "not a language tag", "ignored");
-            }
-        }
-        if (used == 0) {
-            lookup found = source.file_string("locale", raw);
-            if (found == lookup::missing) {
-                found = source.file_string("language", raw);
-            }
-            if (found == lookup::ok && !raw.empty()) {
-                if (valid_locale(raw)) {
-                    candidate = raw;
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "locale", "file", "not a language tag", "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "locale", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            config.locale = candidate;
-            config.sources.locale = origin_from_name(used);
-        }
-    }
-
-    // log_level: how much the ordinary EOS logger emits.
-    {
-        const char* used = 0;
-        std::string candidate;
-        if (env_value(source, "EOSR_LOG_LEVEL", raw)) {
-            log_level level = log_level::off;
-            if (parse_log_level(raw, level)) {
-                candidate = raw;
-                used = "environment";
-            } else {
-                add_diag(diagnostics, "log_level", "environment", "unrecognized value", "ignored");
-            }
-        }
-        if (used == 0) {
-            const lookup found = source.file_string("log_level", raw);
-            if (found == lookup::ok && !raw.empty()) {
-                log_level level = log_level::off;
-                if (parse_log_level(raw, level)) {
-                    candidate = raw;
-                    used = "file";
-                } else {
-                    add_diag(diagnostics, "log_level", "file", "unrecognized value", "ignored");
-                }
-            } else if (found == lookup::wrong_type) {
-                add_diag(diagnostics, "log_level", "file", "wrong type", "ignored");
-            }
-        }
-        if (used != 0) {
-            log_level level = log_level::off;
-            parse_log_level(candidate, level);
-            config.logging = level;
-            config.sources.log_level = origin_from_name(used);
-        }
-    }
+    resolve_peer_seeds(source, config);
+    resolve_instance_label(source, config);
+    check_discovery_mode(source, diagnostics);
+    resolve_trace_dirs(source, config);
+    resolve_locale(source, config);
+    resolve_log_level(source, config);
 
     const char* lan_source =
         resolve_flag(source, "EOSR_ENABLE_LAN", "enable_lan", diagnostics, config.enable_lan);
