@@ -45,7 +45,6 @@ EOS_NotificationId stub_notify(EOS_HSessions handle, void* client_data, delegate
 // --- Sessions ---
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionModification(EOS_HSessions Handle, const EOS_Sessions_CreateSessionModificationOptions* Options, EOS_HSessionModification* OutSessionModificationHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_Sessions_CreateSessionModification", Options);
     locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionModificationHandle != 0) {
@@ -54,14 +53,11 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionModification(EOS_HSessio
     const EOS_EResult result =
         (sessions != 0) ? sessions->create_session_modification(Options, OutSessionModificationHandle)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionModificationHandle != 0
-                                       ? *OutSessionModificationHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionModificationHandle,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_UpdateSessionModification(EOS_HSessions Handle, const EOS_Sessions_UpdateSessionModificationOptions* Options, EOS_HSessionModification* OutSessionModificationHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_Sessions_UpdateSessionModification", Options);
     locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionModificationHandle != 0) {
@@ -70,14 +66,11 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_UpdateSessionModification(EOS_HSessio
     const EOS_EResult result =
         (sessions != 0) ? sessions->update_session_modification(Options, OutSessionModificationHandle)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionModificationHandle != 0
-                                       ? *OutSessionModificationHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionModificationHandle,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionSearch(EOS_HSessions Handle, const EOS_Sessions_CreateSessionSearchOptions* Options, EOS_HSessionSearch* OutSessionSearchHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_Sessions_CreateSessionSearch", Options);
     locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionSearchHandle != 0) {
@@ -86,13 +79,11 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CreateSessionSearch(EOS_HSessions Han
     const EOS_EResult result =
         (sessions != 0) ? sessions->create_session_search(Options, OutSessionSearchHandle)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionSearchHandle != 0 ? *OutSessionSearchHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionSearchHandle,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopyActiveSessionHandle(EOS_HSessions Handle, const EOS_Sessions_CopyActiveSessionHandleOptions* Options, EOS_HActiveSession* OutSessionHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_Sessions_CopyActiveSessionHandle", Options);
     locked_sessions sessions = checked_sessions(Handle);
     if (OutSessionHandle != 0) {
@@ -101,8 +92,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopyActiveSessionHandle(EOS_HSessions
     const EOS_EResult result =
         (sessions != 0) ? sessions->copy_active_session_handle(Options, OutSessionHandle)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionHandle != 0 ? *OutSessionHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionHandle,
                                    eosr::field_id::session, eosr::label_kind::session);
 }
 
@@ -341,7 +331,6 @@ EOS_DECLARE_FUNC(uint32_t) EOS_SessionSearch_GetSearchResultCount(EOS_HSessionSe
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_CopySearchResultByIndex(EOS_HSessionSearch Handle,
                                                                         const EOS_SessionSearch_CopySearchResultByIndexOptions* Options,
                                                                         EOS_HSessionDetails* OutSessionHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_SessionSearch_CopySearchResultByIndex", Options);
     locked_sessions sessions = live_sessions();
     if (OutSessionHandle != 0) {
@@ -350,8 +339,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_CopySearchResultByIndex(EOS_HSes
     const EOS_EResult result =
         (sessions != 0) ? sessions->search_copy_result(Handle, Options, OutSessionHandle)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionHandle != 0 ? *OutSessionHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionHandle,
                                    eosr::field_id::session, eosr::label_kind::session);
 }
 
@@ -360,7 +348,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionSearch_CopySearchResultByIndex(EOS_HSes
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopyInfo(EOS_HSessionDetails Handle,
                                                           const EOS_SessionDetails_CopyInfoOptions* Options,
                                                           EOS_SessionDetails_Info** OutSessionInfo) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_SessionDetails_CopyInfo", Options);
     locked_sessions sessions = live_sessions();
     if (OutSessionInfo != 0) {
@@ -369,8 +356,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopyInfo(EOS_HSessionDetails Ha
     const EOS_EResult result =
         (sessions != 0) ? sessions->details_copy_info(Handle, OutSessionInfo)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionInfo != 0 ? *OutSessionInfo : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionInfo,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
@@ -385,7 +371,6 @@ EOS_DECLARE_FUNC(uint32_t) EOS_SessionDetails_GetSessionAttributeCount(EOS_HSess
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByIndex(EOS_HSessionDetails Handle,
                                                                              const EOS_SessionDetails_CopySessionAttributeByIndexOptions* Options,
                                                                              EOS_SessionDetails_Attribute** OutSessionAttribute) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_SessionDetails_CopySessionAttributeByIndex", Options);
     locked_sessions sessions = live_sessions();
     if (OutSessionAttribute != 0) {
@@ -395,15 +380,13 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByIndex(EOS
         (sessions != 0)
             ? sessions->details_copy_attribute_by_index(Handle, Options, OutSessionAttribute)
             : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionAttribute != 0 ? *OutSessionAttribute : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionAttribute,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByKey(EOS_HSessionDetails Handle,
                                                                            const EOS_SessionDetails_CopySessionAttributeByKeyOptions* Options,
                                                                            EOS_SessionDetails_Attribute** OutSessionAttribute) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_SessionDetails_CopySessionAttributeByKey", Options);
     locked_sessions sessions = live_sessions();
     if (OutSessionAttribute != 0) {
@@ -413,8 +396,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByKey(EOS_H
         (sessions != 0)
             ? sessions->details_copy_attribute_by_key(Handle, Options, OutSessionAttribute)
             : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionAttribute != 0 ? *OutSessionAttribute : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionAttribute,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
@@ -423,7 +405,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_SessionDetails_CopySessionAttributeByKey(EOS_H
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ActiveSession_CopyInfo(EOS_HActiveSession Handle,
                                                          const EOS_ActiveSession_CopyInfoOptions* Options,
                                                          EOS_ActiveSession_Info** OutActiveSessionInfo) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_ActiveSession_CopyInfo", Options);
     locked_sessions sessions = live_sessions();
     if (OutActiveSessionInfo != 0) {
@@ -432,8 +413,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_ActiveSession_CopyInfo(EOS_HActiveSession Hand
     const EOS_EResult result =
         (sessions != 0) ? sessions->active_copy_info(Handle, OutActiveSessionInfo)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutActiveSessionInfo != 0 ? *OutActiveSessionInfo : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutActiveSessionInfo,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
@@ -556,7 +536,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopySessionHandleByInviteId(EOS_HSess
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopySessionHandleByUiEventId(EOS_HSessions Handle, const EOS_Sessions_CopySessionHandleByUiEventIdOptions* Options,
                                                                         EOS_HSessionDetails* OutSessionHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace("EOS_Sessions_CopySessionHandleByUiEventId", Options);
     if (OutSessionHandle != 0) {
         *OutSessionHandle = 0;
@@ -565,8 +544,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Sessions_CopySessionHandleByUiEventId(EOS_HSes
     const EOS_EResult result =
         (sessions != 0) ? sessions->copy_session_details_by_ui_event(Options, OutSessionHandle)
                         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutSessionHandle != 0 ? *OutSessionHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutSessionHandle,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 

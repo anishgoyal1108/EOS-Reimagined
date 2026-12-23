@@ -73,80 +73,68 @@ bool owned_product_user_id(EOS_ProductUserId user) {
 } // namespace
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyAttributeByIndex(EOS_HLobbyDetails Handle, const EOS_LobbyDetails_CopyAttributeByIndexOptions* Options, EOS_Lobby_Attribute ** OutAttribute) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutAttribute != 0) { *OutAttribute = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_attribute_by_index(Handle, Options, OutAttribute)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutAttribute != 0 ? *OutAttribute : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutAttribute,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyAttributeByKey(EOS_HLobbyDetails Handle, const EOS_LobbyDetails_CopyAttributeByKeyOptions* Options, EOS_Lobby_Attribute ** OutAttribute) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutAttribute != 0) { *OutAttribute = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_attribute_by_key(Handle, Options, OutAttribute)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutAttribute != 0 ? *OutAttribute : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutAttribute,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyInfo(EOS_HLobbyDetails Handle, const EOS_LobbyDetails_CopyInfoOptions* Options, EOS_LobbyDetails_Info ** OutLobbyDetailsInfo) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutLobbyDetailsInfo != 0) { *OutLobbyDetailsInfo = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_info(Handle, Options, OutLobbyDetailsInfo)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbyDetailsInfo != 0 ? *OutLobbyDetailsInfo : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbyDetailsInfo,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyMemberAttributeByIndex(EOS_HLobbyDetails Handle, const EOS_LobbyDetails_CopyMemberAttributeByIndexOptions* Options, EOS_Lobby_Attribute ** OutAttribute) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutAttribute != 0) { *OutAttribute = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_member_attribute_by_index(Handle, Options, OutAttribute)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutAttribute != 0 ? *OutAttribute : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutAttribute,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyMemberAttributeByKey(EOS_HLobbyDetails Handle, const EOS_LobbyDetails_CopyMemberAttributeByKeyOptions* Options, EOS_Lobby_Attribute ** OutAttribute) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutAttribute != 0) { *OutAttribute = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_member_attribute_by_key(Handle, Options, OutAttribute)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutAttribute != 0 ? *OutAttribute : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutAttribute,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyDetails_CopyMemberInfo(EOS_HLobbyDetails Handle, const EOS_LobbyDetails_CopyMemberInfoOptions* Options, EOS_LobbyDetails_MemberInfo ** OutLobbyDetailsMemberInfo) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutLobbyDetailsMemberInfo != 0) { *OutLobbyDetailsMemberInfo = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->details_copy_member_info(Handle, Options, OutLobbyDetailsMemberInfo)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbyDetailsMemberInfo != 0 ? *OutLobbyDetailsMemberInfo : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbyDetailsMemberInfo,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
@@ -289,15 +277,13 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbyModification_SetPermissionLevel(EOS_HLobb
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_LobbySearch_CopySearchResultByIndex(EOS_HLobbySearch Handle, const EOS_LobbySearch_CopySearchResultByIndexOptions* Options, EOS_HLobbyDetails* OutLobbyDetailsHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = live_lobby();
     if (OutLobbyDetailsHandle != 0) { *OutLobbyDetailsHandle = 0; }
     const EOS_EResult result = (lobby != 0)
         ? lobby->search_copy_result(Handle, Options, OutLobbyDetailsHandle)
         : EOS_EResult::EOS_InvalidParameters;
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbyDetailsHandle != 0 ? *OutLobbyDetailsHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbyDetailsHandle,
                                    eosr::field_id::lobby, eosr::label_kind::lobby);
 }
 
@@ -458,7 +444,6 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_Attribute_Release(EOS_Lobby_Attribute* LobbyAtt
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandle(EOS_HLobby Handle, const EOS_Lobby_CopyLobbyDetailsHandleOptions* Options, EOS_HLobbyDetails* OutLobbyDetailsHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = checked_lobby(Handle);
     if (OutLobbyDetailsHandle != 0) { *OutLobbyDetailsHandle = 0; }
@@ -466,8 +451,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandle(EOS_HLobby Handle
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
     const EOS_EResult result = lobby->copy_lobby_details_handle(Options, OutLobbyDetailsHandle);
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbyDetailsHandle != 0 ? *OutLobbyDetailsHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbyDetailsHandle,
                                    eosr::field_id::lobby, eosr::label_kind::lobby);
 }
 
@@ -487,7 +471,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandleByInviteId(EOS_HLo
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandleByUiEventId(EOS_HLobby Handle, const EOS_Lobby_CopyLobbyDetailsHandleByUiEventIdOptions* Options, EOS_HLobbyDetails* OutLobbyDetailsHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = checked_lobby(Handle);
     if (OutLobbyDetailsHandle != 0) { *OutLobbyDetailsHandle = 0; }
@@ -495,8 +478,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CopyLobbyDetailsHandleByUiEventId(EOS_HL
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
     const EOS_EResult result = lobby->copy_lobby_details_by_ui_event(Options, OutLobbyDetailsHandle);
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbyDetailsHandle != 0 ? *OutLobbyDetailsHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbyDetailsHandle,
                                    eosr::field_id::lobby, eosr::label_kind::lobby);
 }
 
@@ -507,7 +489,6 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_CreateLobby(EOS_HLobby Handle, const EOS_Lobby_
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CreateLobbySearch(EOS_HLobby Handle, const EOS_Lobby_CreateLobbySearchOptions* Options, EOS_HLobbySearch* OutLobbySearchHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = checked_lobby(Handle);
     if (OutLobbySearchHandle != 0) { *OutLobbySearchHandle = 0; }
@@ -515,8 +496,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_CreateLobbySearch(EOS_HLobby Handle, con
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
     const EOS_EResult result = lobby->create_lobby_search(Options, OutLobbySearchHandle);
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbySearchHandle != 0 ? *OutLobbySearchHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbySearchHandle,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }
 
@@ -776,7 +756,6 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_UpdateLobby(EOS_HLobby Handle, const EOS_Lobby_
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_UpdateLobbyModification(EOS_HLobby Handle, const EOS_Lobby_UpdateLobbyModificationOptions* Options, EOS_HLobbyModification* OutLobbyModificationHandle) {
-    eosr::tracer& trace = eosr::global_tracer();
     eosr::sync_call eosr_trace(__func__, Options);
     locked_lobby lobby = checked_lobby(Handle);
     if (OutLobbyModificationHandle != 0) { *OutLobbyModificationHandle = 0; }
@@ -785,8 +764,6 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_UpdateLobbyModification(EOS_HLobby Handl
     }
     const EOS_EResult result =
         lobby->update_lobby_modification(Options, OutLobbyModificationHandle);
-    return eosr::traced_out_result(eosr_trace, trace, result,
-                                   OutLobbyModificationHandle != 0
-                                       ? *OutLobbyModificationHandle : 0,
+    return eosr::traced_out_result(eosr_trace, result, OutLobbyModificationHandle,
                                    eosr::field_id::handle, eosr::label_kind::handle);
 }

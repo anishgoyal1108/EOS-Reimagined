@@ -788,7 +788,7 @@ TEST_CASE("a handed-out handle is labelled only when the call gave one") {
     for (std::size_t i = 0; i < 3; i++) {
         trace_scope scope(t, "EOS_Lobby_CopyLobbyDetailsHandle", 1, std::vector<trace_field>(),
                           call_mode::sync);
-        CHECK(traced_out_result(scope, t, results[i], handles[i], field_id::handle,
+        CHECK(traced_out_result(scope, results[i], &handles[i], field_id::handle,
                                 label_kind::handle) == results[i]);
     }
     t.stop();

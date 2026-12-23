@@ -39,14 +39,14 @@ public:
         : trace_scope(global_tracer(), name, api_version(options), call_mode::async) {}
 };
 
-inline EOS_EResult traced_out_result(trace_scope& scope, tracer& trace,
-                                     EOS_EResult result, const void* out, field_id field,
-                                     label_kind kind) {
+template <class handle_type>
+EOS_EResult traced_out_result(trace_scope& scope, EOS_EResult result, handle_type* out,
+                              field_id field, label_kind kind) {
     trace_return value =
         return_result(static_cast<i32>(result), result_name(result));
-    if (result == EOS_EResult::EOS_Success && out != 0) {
+    if (result == EOS_EResult::EOS_Success && out != 0 && *out != 0) {
         value.out.push_back(make_field(
-            field, tv_label(trace.label_pointer(kind, out))));
+            field, tv_label(global_tracer().label_pointer(kind, *out))));
     }
     scope.returns(value);
     return result;
