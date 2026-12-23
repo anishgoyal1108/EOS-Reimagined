@@ -148,6 +148,29 @@ EOS_Sessions_AttributeData int_attribute(const char* key, i64 value) {
     return data;
 }
 
+u32 find_attribute_count(sessions_fixture& fx, const EOS_Sessions_AttributeData& wanted,
+                         EOS_EComparisonOp comparison) {
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 10;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_SetParameterOptions parameter = {};
+    parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+    parameter.Parameter = &wanted;
+    parameter.ComparisonOp = comparison;
+    REQUIRE(fx.sessions.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
+    EOS_SessionSearch_FindOptions find = {};
+    find.ApiVersion = EOS_SESSIONSEARCH_FIND_API_LATEST;
+    find.LocalUserId = fx.me();
+    fx.sessions.search_find(search, &find, 0, on_find);
+    fx.callbacks.tick();
+    REQUIRE(g_find_result == EOS_EResult::EOS_Success);
+    const u32 count = fx.sessions.search_result_count(search);
+    fx.sessions.search_release(search);
+    return count;
+}
+
 EOS_HActiveSession copy_active(sessions_fixture& fx, const char* name) {
     EOS_Sessions_CopyActiveSessionHandleOptions copy = {};
     copy.ApiVersion = EOS_SESSIONS_COPYACTIVESESSIONHANDLE_API_LATEST;
@@ -520,6 +543,43 @@ TEST_CASE("a search only returns the sessions that answer it") {
     fx.callbacks.tick();
     CHECK(fx.sessions.search_result_count(search) == 1);
     fx.sessions.search_release(search);
+}
+
+TEST_CASE("a session search with an operator nobody implements lets the session match") {
+    sessions_fixture fx;
+    EOS_Sessions_CreateSessionModificationOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONMODIFICATION_API_LATEST;
+    create.SessionName = "unknown-operator";
+    create.BucketId = "Coop";
+    create.MaxPlayers = 4;
+    create.LocalUserId = fx.me();
+    EOS_HSessionModification handle = 0;
+    REQUIRE(fx.sessions.create_session_modification(&create, &handle) == EOS_EResult::EOS_Success);
+    EOS_Sessions_AttributeData level = int_attribute("difficulty", 1);
+    EOS_SessionModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_SESSIONMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.SessionAttribute = &level;
+    add.AdvertisementType = EOS_ESessionAttributeAdvertisementType::EOS_SAAT_Advertise;
+    REQUIRE(fx.sessions.modification_add_attribute(handle, &add) == EOS_EResult::EOS_Success);
+    EOS_Sessions_UpdateSessionOptions update = {};
+    update.ApiVersion = EOS_SESSIONS_UPDATESESSION_API_LATEST;
+    update.SessionModificationHandle = handle;
+    fx.sessions.update_session(&update, 0, on_update);
+    fx.callbacks.tick();
+    fx.sessions.modification_release(handle);
+
+    EOS_Sessions_AttributeData others[] = {
+        int_attribute("difficulty", 5), string_attribute(EOS_SESSIONS_SEARCH_BUCKET_ID, "Versus"),
+        int_attribute(EOS_SESSIONS_SEARCH_MINSLOTSAVAILABLE, 99)};
+    const EOS_EComparisonOp unknown[] = {EOS_EComparisonOp::EOS_CO_DISTANCE,
+                                         EOS_EComparisonOp::EOS_CO_ANYOF,
+                                         EOS_EComparisonOp::EOS_CO_CONTAINS};
+    for (EOS_Sessions_AttributeData& attribute : others) {
+        CHECK(find_attribute_count(fx, attribute, EOS_EComparisonOp::EOS_CO_EQUAL) == 0);
+        for (EOS_EComparisonOp op : unknown) {
+            CHECK(find_attribute_count(fx, attribute, op) == 1);
+        }
+    }
 }
 
 TEST_CASE("a search must ask something, and cannot ask two things at once") {

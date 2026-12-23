@@ -4146,17 +4146,17 @@ void commit_host_modification(lobby_fixture& fx, EOS_HLobbyModification modifica
     }
 }
 
-u32 find_score(lobby_fixture& fx, i64 wanted, EOS_EComparisonOp comparison) {
+u32 find_attribute_count(lobby_fixture& fx, const EOS_Lobby_AttributeData& wanted,
+                         EOS_EComparisonOp comparison) {
     EOS_Lobby_CreateLobbySearchOptions create = {};
     create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
     create.MaxResults = 10;
     EOS_HLobbySearch search = 0;
     REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
 
-    EOS_Lobby_AttributeData score = int64_attr("score", wanted);
     EOS_LobbySearch_SetParameterOptions parameter = {};
     parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
-    parameter.Parameter = &score;
+    parameter.Parameter = &wanted;
     parameter.ComparisonOp = comparison;
     REQUIRE(fx.lobby.search_set_parameter(search, &parameter) == EOS_EResult::EOS_Success);
 
@@ -4173,6 +4173,10 @@ u32 find_score(lobby_fixture& fx, i64 wanted, EOS_EComparisonOp comparison) {
     const u32 count = fx.lobby.search_result_count(search);
     fx.lobby.search_release(search);
     return count;
+}
+
+u32 find_score(lobby_fixture& fx, i64 wanted, EOS_EComparisonOp comparison) {
+    return find_attribute_count(fx, int64_attr("score", wanted), comparison);
 }
 
 lobby_infos public_score_summary(const std::string& lobby_id, const std::string& owner_id,
@@ -5105,6 +5109,33 @@ TEST_CASE("numeric Lobby search comparisons implement the ordered operator matri
     CHECK(find_score(fx, 11, EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL) == 1);
     CHECK(find_score(fx, 10, EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL) == 1);
     CHECK(find_score(fx, 9, EOS_EComparisonOp::EOS_CO_LESSTHANOREQUAL) == 0);
+}
+
+TEST_CASE("a lobby search with an operator nobody implements finds nothing") {
+    lobby_fixture fx;
+    const std::string lobby_id = fx.host(
+        "unknown-operator", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
+    EOS_HLobbyModification modification = open_host_modification(fx, lobby_id);
+    EOS_Lobby_AttributeData score = int64_attr("score", 10);
+    EOS_LobbyModification_AddAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDATTRIBUTE_API_LATEST;
+    add.Attribute = &score;
+    add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+    REQUIRE(fx.lobby.modification_add_attribute(modification, &add) == EOS_EResult::EOS_Success);
+    commit_host_modification(fx, modification);
+
+    EOS_Lobby_AttributeData wanted[] = {
+        score, string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "unknown-operator"),
+        int64_attr(EOS_LOBBY_SEARCH_MINSLOTSAVAILABLE, 1)};
+    const EOS_EComparisonOp unknown[] = {EOS_EComparisonOp::EOS_CO_DISTANCE,
+                                         EOS_EComparisonOp::EOS_CO_ANYOF,
+                                         EOS_EComparisonOp::EOS_CO_CONTAINS};
+    for (EOS_Lobby_AttributeData& attribute : wanted) {
+        CHECK(find_attribute_count(fx, attribute, EOS_EComparisonOp::EOS_CO_EQUAL) == 1);
+        for (EOS_EComparisonOp op : unknown) {
+            CHECK(find_attribute_count(fx, attribute, op) == 0);
+        }
+    }
 }
 
 TEST_CASE("multiple search filters reject partial matches and cap deduplicated results") {
