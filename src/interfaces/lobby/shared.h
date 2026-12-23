@@ -10,12 +10,33 @@
 
 namespace eosr {
 
+const callback_type_id cb_create = 1;
+const callback_type_id cb_destroy = 2;
+const callback_type_id cb_join = 3;
+const callback_type_id cb_leave = 4;
+const callback_type_id cb_update = 5;
+const callback_type_id cb_promote = 6;
+const callback_type_id cb_kick = 7;
+const callback_type_id cb_find = 8;
+const callback_type_id cb_stub = 9;
+const callback_type_id cb_notification = 10;
+const callback_type_id cb_notify_update = 11;
+const callback_type_id cb_notify_member_update = 12;
+const callback_type_id cb_notify_member_status = 13;
+const callback_type_id cb_notify_join_accepted = 14;
+
+const std::chrono::milliseconds retry_interval(250);
 const std::size_t max_wire_user_id_length = EOS_PRODUCTUSERID_MAX_LENGTH;
 const std::size_t max_wire_lobby_id_length = EOS_LOBBY_MAX_LOBBYIDOVERRIDE_LENGTH;
 const std::size_t max_wire_bucket_length = EOS_LOBBYMODIFICATION_MAX_ATTRIBUTE_LENGTH;
 // String values of one attribute set together, so that a lobby of 64 full members fits one frame.
 const std::size_t max_lobby_value_bytes = 128 * 1024;
 const std::size_t max_member_value_bytes = 32 * 1024;
+
+struct common_completion_prefix {
+    EOS_EResult result_code;
+    void* client_data;
+};
 
 const char* duplicate(const std::string& text);
 bool version_ok(i32 version, i32 latest);
@@ -26,6 +47,7 @@ bool is_public_attribute(const session_attribute& attribute);
 bool valid_wire_member(const lobby_member& member, bool require_revision,
                        bool require_public);
 bool open_without_invite(const lobby_infos& infos, bool by_accept);
+bool valid_wire_search(const lobby_search& query);
 bool read_attribute(const EOS_Lobby_AttributeData* data, session_attribute& out);
 const session_attribute* find_attribute(const std::vector<session_attribute>& attrs,
                                         const std::string& key);

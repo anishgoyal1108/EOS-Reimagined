@@ -142,6 +142,7 @@ add_library(eosr_core STATIC
     src/interfaces/presence.cpp
     src/interfaces/lobby/lobby.cpp
     src/interfaces/lobby/model.cpp
+    src/interfaces/lobby/search.cpp
     src/interfaces/ui.cpp
     src/interfaces/integratedplatform.cpp
     src/interfaces/friends.cpp
