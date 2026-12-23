@@ -4,6 +4,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "common/log.h"
@@ -24,6 +25,7 @@ namespace {
 
 const u16 first_port = 29100;
 const u16 second_port = 29120;
+const u16 third_port = 29140;
 
 std::size_t count_of(const std::string& text, const std::string& part) {
     std::size_t count = 0;
@@ -426,6 +428,63 @@ TEST_CASE("removing an address ends its unanswered handshake") {
     CHECK(dialer.idle());
     pump(dialer, dialer, [&]() { return !dialer.idle(); }, 2300);
     CHECK(dialer.idle());
+    platform::net_shutdown();
+}
+
+TEST_CASE("removing an address ends a dial that has not connected") {
+    REQUIRE(platform::net_init());
+    platform::socket listener;
+    endpoint local;
+    REQUIRE(open_listener(listener, 1, local));
+    // A listener that never accepts stops answering once its backlog is full.
+    std::vector<platform::socket> clients;
+    platform::connect_state last = platform::connect_state::connected;
+    while (clients.size() < 8 && last == platform::connect_state::connected) {
+        platform::socket client;
+        REQUIRE(client.open_tcp());
+        REQUIRE(client.set_nonblocking(true));
+        REQUIRE(client.connect(local));
+        std::this_thread::sleep_for(ms(50));
+        last = client.poll_connect();
+        clients.push_back(std::move(client));
+    }
+    REQUIRE(last == platform::connect_state::pending);
+
+    instance dialer(0x11, 29000, 0);
+    REQUIRE(dialer.start());
+    const endpoint address(ip_loopback, local.port);
+    REQUIRE(dialer.router.add_direct_peer(address) == peer_change::done);
+    REQUIRE(pump(dialer, dialer, [&]() { return dialer.router.dialing_peer_count() == 1; }, 200));
+    CHECK(dialer.router.remove_direct_peer(address) == peer_change::done);
+    CHECK(dialer.router.dialing_peer_count() == 0);
+    platform::net_shutdown();
+}
+
+TEST_CASE("a configured address does not let a removed peer in") {
+    REQUIRE(platform::net_init());
+    instance home(0x11, 29000, first_port);
+    home.dial(second_port);
+    REQUIRE(home.start());
+    std::string id;
+    {
+        instance other(0x71, 29010, third_port);
+        other.dial(first_port);
+        REQUIRE(other.start());
+        id = other.router.product_user_id();
+        REQUIRE(pump(home, other, [&]() { return meshed(home, other); }, 2000));
+        CHECK(home.router.remove_peer(id) == peer_change::done);
+        REQUIRE(pump(home, other, [&]() { return home.router.peer_count() == 0; }, 500));
+    }
+
+    instance back(0x71, 29010, second_port);
+    REQUIRE(back.start());
+    REQUIRE(back.router.mesh_port() == second_port);
+    pump(home, back, []() { return false; }, 4500);
+    CHECK(home.events.connected.size() == 1);
+    CHECK(home.router.peer_count() == 0);
+
+    CHECK(home.router.readmit_peer(id) == peer_change::done);
+    CHECK(pump(home, back, [&]() { return meshed(home, back); }, 4500));
     platform::net_shutdown();
 }
 
