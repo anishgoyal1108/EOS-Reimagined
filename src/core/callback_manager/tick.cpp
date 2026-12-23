@@ -278,15 +278,8 @@ void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& pr
 
         if (process_notification) {
             deliver_notification(item, call_owner, live, callback_exception);
-            if (callback_exception) {
-                break;
-            }
-            continue;
-        }
-
-        deliver_callback(item, call_owner, live, callback_exception);
-        if (callback_exception) {
-            break;
+        } else {
+            deliver_callback(item, call_owner, live, callback_exception);
         }
     }
 }

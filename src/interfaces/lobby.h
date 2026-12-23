@@ -663,6 +663,12 @@ private:
         std::chrono::steady_clock::time_point next_retry;
 
         pending_publication() : type(message_type::none), revision(0) {}
+
+        bool outranks(message_type new_type, u64 new_revision) const {
+            return new_revision < revision ||
+                   (new_revision == revision && (type == message_type::lobby_destroy ||
+                                                 new_type != message_type::lobby_destroy));
+        }
     };
     std::map<publication_key, pending_publication> pending_publications_;
     std::map<std::string, std::size_t> publication_bytes_by_peer_;

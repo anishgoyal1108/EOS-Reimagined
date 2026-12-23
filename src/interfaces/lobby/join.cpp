@@ -508,7 +508,6 @@ bool sdk_lobby::reserve_request_id(const std::string& peer, u64 request_id) {
     state.accepted_request_ids.insert(request_id);
     std::set<u64>::iterator accepted = state.accepted_request_ids.begin();
     while (accepted != state.accepted_request_ids.end() &&
-           *accepted <= state.high_watermark &&
            state.high_watermark - *accepted >= max_request_replay_window) {
         state.accepted_request_ids.erase(accepted++);
     }
@@ -605,13 +604,7 @@ void sdk_lobby::reap_provisional_joins(std::chrono::steady_clock::time_point now
         if (member == 0 || member->revision != admission.member_revision) {
             continue;
         }
-        for (std::size_t member_index = 0; member_index < entry->infos.members.size();
-             ++member_index) {
-            if (entry->infos.members[member_index].user_id == peer) {
-                entry->infos.members.erase(entry->infos.members.begin() + member_index);
-                break;
-            }
-        }
+        remove_member(entry->infos, peer);
         entry->infos.available_slots = open_slots_of(entry->infos);
         ++entry->infos.revision;
         refresh_cached_join_verdicts(*entry, false);

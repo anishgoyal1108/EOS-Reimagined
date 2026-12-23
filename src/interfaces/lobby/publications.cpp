@@ -82,18 +82,8 @@ bool sdk_lobby::retain_publication(const std::string& peer, message_type type,
     const publication_key key(peer, lobby_id, incarnation);
     std::map<publication_key, pending_publication>::iterator existing =
         pending_publications_.find(key);
-    if (existing != pending_publications_.end()) {
-        if (revision < existing->second.revision) {
-            return true;
-        }
-        if (revision == existing->second.revision) {
-            const bool old_terminal = existing->second.type == message_type::lobby_destroy;
-            const bool new_terminal = type == message_type::lobby_destroy;
-            if (old_terminal || !new_terminal ||
-                (existing->second.type == type && existing->second.payload == payload)) {
-                return true;
-            }
-        }
+    if (existing != pending_publications_.end() && existing->second.outranks(type, revision)) {
+        return true;
     }
 
     const std::size_t old_bytes =
@@ -133,19 +123,8 @@ bool sdk_lobby::publish_to(const std::string& peer, message_type type,
     const publication_key key(peer, lobby_id, incarnation);
     std::map<publication_key, pending_publication>::const_iterator existing =
         pending_publications_.find(key);
-    if (existing != pending_publications_.end()) {
-        if (revision < existing->second.revision) {
-            return true;
-        }
-        if (revision == existing->second.revision) {
-            const bool old_terminal = existing->second.type == message_type::lobby_destroy;
-            const bool new_terminal = type == message_type::lobby_destroy;
-            if (old_terminal || !new_terminal ||
-                (existing->second.type == type &&
-                 existing->second.payload == payload.data())) {
-                return true;
-            }
-        }
+    if (existing != pending_publications_.end() && existing->second.outranks(type, revision)) {
+        return true;
     }
 
     ++outbound_messages_;
