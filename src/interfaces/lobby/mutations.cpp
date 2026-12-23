@@ -356,12 +356,7 @@ bool sdk_lobby::on_lobby_leave(const net_envelope& message) {
         } else {
             erase_provisional_join(message.source_id, request.lobby_id,
                                    request.incarnation);
-            for (std::size_t i = 0; i < entry->infos.members.size(); ++i) {
-                if (entry->infos.members[i].user_id == message.source_id) {
-                    entry->infos.members.erase(entry->infos.members.begin() + i);
-                    break;
-                }
-            }
+            remove_member(entry->infos, message.source_id);
             entry->infos.available_slots = open_slots_of(entry->infos);
             ++entry->infos.revision;
             answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);

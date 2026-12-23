@@ -244,12 +244,7 @@ void sdk_lobby::close_hosted_lobby(lobby& entry, bool permit_migration) {
             : std::string();
     if (!heir.empty()) {
         candidate.owner_id = heir;
-        for (std::size_t i = 0; i < candidate.members.size(); i++) {
-            if (candidate.members[i].user_id == settings_.product_user_id()) {
-                candidate.members.erase(candidate.members.begin() + i);
-                break;
-            }
-        }
+        remove_member(candidate, settings_.product_user_id());
         candidate.available_slots = open_slots_of(candidate);
         // Internal cleanup paths have no caller to retry a rejected handoff. If the bounded
         // publication outbox cannot retain every failed recipient, close the lobby instead of
@@ -506,12 +501,7 @@ void sdk_lobby::leave_lobby(const EOS_Lobby_LeaveLobbyOptions* options, void* cl
             lobby_infos handoff = entry->infos;
             ++handoff.revision;
             handoff.owner_id = heir;
-            for (std::size_t i = 0; i < handoff.members.size(); ++i) {
-                if (handoff.members[i].user_id == settings_.product_user_id()) {
-                    handoff.members.erase(handoff.members.begin() + i);
-                    break;
-                }
-            }
+            remove_member(handoff, settings_.product_user_id());
             handoff.available_slots = open_slots_of(handoff);
             if (!can_retain_snapshot_for_members(handoff, std::string())) {
                 complete(EOS_EResult::EOS_TooManyRequests, lobby_id);
@@ -877,12 +867,7 @@ void sdk_lobby::kick_member(const EOS_Lobby_KickMemberOptions* options, void* cl
     if (!complete(EOS_EResult::EOS_Success, lobby_id)) {
         return;
     }
-    for (std::size_t i = 0; i < entry->infos.members.size(); i++) {
-        if (entry->infos.members[i].user_id == target) {
-            entry->infos.members.erase(entry->infos.members.begin() + i);
-            break;
-        }
-    }
+    remove_member(entry->infos, target);
     entry->infos.available_slots = open_slots_of(entry->infos);
     ++entry->infos.revision;
     erase_provisional_join(target, lobby_id, entry->infos.incarnation);
@@ -1183,12 +1168,7 @@ bool sdk_lobby::on_peer_disconnected(const net_envelope& message) {
                                EOS_ELobbyMemberStatus::EOS_LMS_CLOSED);
         } else if (entry->local_state == lobby::hosting &&
                    find_member(entry->infos, message.source_id) != 0) {
-            for (std::size_t i = 0; i < entry->infos.members.size(); i++) {
-                if (entry->infos.members[i].user_id == message.source_id) {
-                    entry->infos.members.erase(entry->infos.members.begin() + i);
-                    break;
-                }
-            }
+            remove_member(entry->infos, message.source_id);
             entry->infos.available_slots = open_slots_of(entry->infos);
             ++entry->infos.revision;
             broadcast_lobby(*entry);

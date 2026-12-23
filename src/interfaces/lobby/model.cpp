@@ -237,6 +237,15 @@ bool sdk_lobby::authority_available(const lobby& entry) const {
             connected_peers_.count(entry.infos.owner_id) != 0);
 }
 
+void remove_member(lobby_infos& infos, const std::string& user_id) {
+    for (std::size_t i = 0; i < infos.members.size(); ++i) {
+        if (infos.members[i].user_id == user_id) {
+            infos.members.erase(infos.members.begin() + i);
+            break;
+        }
+    }
+}
+
 lobby_member* sdk_lobby::find_member(lobby_infos& infos, const std::string& user_id) {
     for (std::size_t i = 0; i < infos.members.size(); i++) {
         if (infos.members[i].user_id == user_id) {

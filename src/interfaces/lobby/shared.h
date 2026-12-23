@@ -67,6 +67,7 @@ bool same_member_attributes(const lobby_member& a, const lobby_member& b);
 bool same_wire_lobby_snapshot(const lobby_infos& a, const lobby_infos& b);
 const lobby_member* find_member_const(const std::vector<lobby_member>& members,
                                       const std::string& user_id);
+void remove_member(lobby_infos& infos, const std::string& user_id);
 void fire_lobby_update(callback_manager& callbacks, i_run_callback* owner,
                        const std::string& lobby_id);
 void fire_member_update(callback_manager& callbacks, i_run_callback* owner,
