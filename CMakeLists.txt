@@ -143,6 +143,7 @@ add_library(eosr_core STATIC
     src/interfaces/sessions/search.cpp
     src/interfaces/sessions/details.cpp
     src/interfaces/sessions/join.cpp
+    src/interfaces/sessions/join_accept.cpp
     src/interfaces/presence.cpp
     src/interfaces/lobby/lobby.cpp
     src/interfaces/lobby/model.cpp
