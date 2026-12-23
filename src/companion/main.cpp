@@ -241,7 +241,7 @@ bool do_rooms(socket& sock, u64 nonce, u64& silent, u64& total, std::vector<room
 
 std::vector<instance_info> scan_instances() {
     std::vector<instance_info> found;
-    for (u32 port = 55830; port <= 55839; port++) {
+    for (u32 port = control::control_port_first; port <= control::control_port_last; port++) {
         socket sock;
         if (!connect_port(static_cast<u16>(port), sock)) {
             continue;
@@ -263,7 +263,7 @@ bool resolve_port(const std::string& token, u16& port_out) {
     if (end == token.c_str() || *end != '\0' || value < 0) {
         return false;
     }
-    if (value >= 55830 && value <= 55839) {
+    if (value >= control::control_port_first && value <= control::control_port_last) {
         port_out = static_cast<u16>(value);
         return true;
     }
@@ -278,7 +278,9 @@ bool resolve_port(const std::string& token, u16& port_out) {
 int cmd_instances() {
     const std::vector<instance_info> instances = scan_instances();
     if (instances.empty()) {
-        std::printf("no running instances found on 127.0.0.1:55830-55839\n");
+        std::printf("no running instances found on 127.0.0.1:%u-%u\n",
+                    static_cast<unsigned>(control::control_port_first),
+                    static_cast<unsigned>(control::control_port_last));
         return 0;
     }
     for (std::size_t i = 0; i < instances.size(); i++) {

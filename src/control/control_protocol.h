@@ -25,6 +25,10 @@ const u8 magic_3 = 'C';
 
 const u16 protocol_version = 1;
 
+// Loopback only: each local instance listens on the first of these that is free.
+const u16 control_port_first = 55830;
+const u16 control_port_last = 55839;
+
 // magic(4) + version(2) + command(2) + nonce(8) + body-length(4).
 const std::size_t frame_header_size = 20;
 

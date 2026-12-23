@@ -18,12 +18,6 @@ using namespace platform;
 
 namespace {
 
-// The control port range for this MVP. Hardcoded on purpose: a configurable field can come later,
-// but the range is small and loopback-only, so the first free slot is all an instance needs. Several
-// local game instances each take their own slot, exactly as mesh discovery does.
-const u16 control_port_first = 55830;
-const u16 control_port_last = 55839;
-
 // A read chunk and an upper bound on how much we will buffer for one connection before giving up on
 // it: a companion that floods us is a bug, not a frame we owe an answer to.
 const std::size_t read_chunk = 4096;
@@ -72,7 +66,7 @@ bool control_broker::start() {
         return true;
     }
     // Bind loopback only -- never 0.0.0.0 -- so nothing off this machine can drive local UI events.
-    for (u32 port = control_port_first; port <= control_port_last; port++) {
+    for (u32 port = control::control_port_first; port <= control::control_port_last; port++) {
         if (!listener_.open_tcp() || !listener_.set_listener_options()) {
             break;
         }
