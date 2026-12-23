@@ -6,6 +6,8 @@
 #include <limits>
 #include <utility>
 
+#include "common/ids.h"
+#include "common/log.h"
 #include "core/client.h"
 #include "core/platform.h"
 #include "core/tracer.h"
@@ -55,6 +57,19 @@ const std::size_t platform_quarantine_limit = 64;
 std::deque<std::shared_ptr<platform_generation> >& quarantined_platforms() {
     static std::deque<std::shared_ptr<platform_generation> > platforms;
     return platforms;
+}
+
+struct exit_release {
+    ~exit_release() { current_generation.reset(); }
+};
+
+// Statics end in the reverse order, so a platform that was never released goes before what it uses.
+void release_before_exit() {
+    logger::instance();
+    id_registry::instance();
+    global_tracer();
+    static exit_release guard;
+    static_cast<void>(guard);
 }
 
 platform_lease acquire_generation(const void* handle, int interface_index,
@@ -264,6 +279,7 @@ sdk_platform* platform_create() {
     if (next_generation == 0 || next_generation > max_generation) {
         return 0;
     }
+    release_before_exit();
     current_generation.reset(new platform_generation(next_generation++));
     return current_generation->platform.get();
 }
