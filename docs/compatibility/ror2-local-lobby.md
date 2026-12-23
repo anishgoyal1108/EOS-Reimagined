@@ -554,10 +554,7 @@ non-primary monitor, retains and revalidates each child handle/image, and labels
 `Risk of Rain 2 [HOST]` and `Risk of Rain 2 [CLIENT]`. Maintenance is non-activating and positioning
 is synchronous. Before recording a successful launch it fails closed unless both current HWNDs have
 an exact 1280x720 client, both client corners inside the selected work area, and the selected
-`HMONITOR`. The controller accepts only structurally validated 1280x720 PNG evidence within bounded
-file/count/aggregate limits and hashes the validated bytes, while explicitly making no claim about
-the depicted UI state. These remain readiness results until a fresh game-runtime capture closes the
-M6 lifecycle.
+`HMONITOR`. These remain readiness results until a fresh game-runtime capture closes the M6 lifecycle.
 
 ## Remaining external validation
 

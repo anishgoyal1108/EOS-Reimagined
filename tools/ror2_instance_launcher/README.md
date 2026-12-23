@@ -148,5 +148,5 @@ claims still require the paired proxy/emulator traces, semantic UI checkpoints, 
 resource samples. The evidence validator must independently re-read and bind all launcher artifacts;
 their mere presence is insufficient.
 
-MSVC Release links use `/Brepro` because the M6 controller pins this executable by SHA-256; clean
-builds from the same source and toolchain are therefore byte-for-byte stable.
+MSVC Release links use `/Brepro`, so clean builds from the same source and toolchain are
+byte-for-byte stable.

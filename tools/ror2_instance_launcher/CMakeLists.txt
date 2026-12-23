@@ -14,8 +14,7 @@ target_link_libraries(ror2_instance_launcher PRIVATE bcrypt ror2_instance_launch
 if(MSVC)
     target_compile_options(ror2_instance_launcher_contract PRIVATE /W4 /permissive- /EHsc)
     target_compile_options(ror2_instance_launcher PRIVATE /W4 /permissive- /EHsc)
-    # The controller pins the staged launcher by SHA-256. Keep clean Release rebuilds
-    # byte-for-byte reproducible so the checked-in pin describes the source build.
+    # Clean Release rebuilds stay byte-for-byte reproducible.
     target_link_options(ror2_instance_launcher PRIVATE $<$<CONFIG:Release>:/Brepro>)
 endif()
 
