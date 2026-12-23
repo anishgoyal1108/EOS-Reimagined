@@ -116,6 +116,56 @@ void sdk_lobby::prune_private_member_watermarks() {
     }
 }
 
+void sdk_lobby::commit_private_member_update(lobby& entry, const pending_mutation& update,
+                                             const frame_result& completing) {
+    // Private effects become visible only after a valid response from the authority that
+    // received this exact request. A later successful request for the same key dominates
+    // an older response that happens to arrive afterward.
+    for (std::size_t i = 0;
+         i < update.private_member_deleted.size(); ++i) {
+        const std::string& key = update.private_member_deleted[i];
+        std::map<std::string, u64>::iterator committed =
+            entry.private_member_committed_request_ids.find(key);
+        if (committed == entry.private_member_committed_request_ids.end() ||
+            committed->second <= update.request_id) {
+            remove_attribute(entry.private_member_attributes, key);
+            entry.private_member_committed_request_ids[key] =
+                update.request_id;
+        }
+    }
+    for (std::size_t i = 0; i < update.private_member_set.size(); ++i) {
+        const session_attribute& attribute = update.private_member_set[i];
+        std::map<std::string, u64>::iterator committed =
+            entry.private_member_committed_request_ids.find(attribute.key);
+        if (committed == entry.private_member_committed_request_ids.end() ||
+            committed->second <= update.request_id) {
+            upsert_attribute(entry.private_member_attributes, attribute);
+            entry.private_member_committed_request_ids[attribute.key] =
+                update.request_id;
+        }
+    }
+    // A watermark is needed only while an older response for the same key can still arrive.
+    // Retire it as soon as those bounded pending operations are gone; cycling unique PRIVATE
+    // keys must not leave a permanent tombstone per historical key.
+    std::set<std::string> touched_keys;
+    touched_keys.insert(update.private_member_deleted.begin(),
+                        update.private_member_deleted.end());
+    for (std::size_t i = 0; i < update.private_member_set.size(); ++i) {
+        touched_keys.insert(update.private_member_set[i].key);
+    }
+    for (std::set<std::string>::const_iterator key = touched_keys.begin();
+         key != touched_keys.end(); ++key) {
+        std::map<std::string, u64>::iterator committed =
+            entry.private_member_committed_request_ids.find(*key);
+        if (committed == entry.private_member_committed_request_ids.end()) {
+            continue;
+        }
+        if (!older_private_update_pending(entry, *key, committed->second, &completing)) {
+            entry.private_member_committed_request_ids.erase(committed);
+        }
+    }
+}
+
 void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code,
                                           const lobby_infos* authoritative,
                                           const std::string& authority) {
@@ -158,52 +208,7 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
                 // It may complete its exact request, but it cannot outrank that authority chain.
                 return;
             }
-            // Private effects become visible only after a valid response from the authority that
-            // received this exact request. A later successful request for the same key dominates
-            // an older response that happens to arrive afterward.
-            for (std::size_t i = 0;
-                 i < pending->second.private_member_deleted.size(); ++i) {
-                const std::string& key = pending->second.private_member_deleted[i];
-                std::map<std::string, u64>::iterator committed =
-                    entry->private_member_committed_request_ids.find(key);
-                if (committed == entry->private_member_committed_request_ids.end() ||
-                    committed->second <= pending->second.request_id) {
-                    remove_attribute(entry->private_member_attributes, key);
-                    entry->private_member_committed_request_ids[key] =
-                        pending->second.request_id;
-                }
-            }
-            for (std::size_t i = 0; i < pending->second.private_member_set.size(); ++i) {
-                const session_attribute& attribute = pending->second.private_member_set[i];
-                std::map<std::string, u64>::iterator committed =
-                    entry->private_member_committed_request_ids.find(attribute.key);
-                if (committed == entry->private_member_committed_request_ids.end() ||
-                    committed->second <= pending->second.request_id) {
-                    upsert_attribute(entry->private_member_attributes, attribute);
-                    entry->private_member_committed_request_ids[attribute.key] =
-                        pending->second.request_id;
-                }
-            }
-            // A watermark is needed only while an older response for the same key can still arrive.
-            // Retire it as soon as those bounded pending operations are gone; cycling unique PRIVATE
-            // keys must not leave a permanent tombstone per historical key.
-            std::set<std::string> touched_keys;
-            touched_keys.insert(pending->second.private_member_deleted.begin(),
-                                pending->second.private_member_deleted.end());
-            for (std::size_t i = 0; i < pending->second.private_member_set.size(); ++i) {
-                touched_keys.insert(pending->second.private_member_set[i].key);
-            }
-            for (std::set<std::string>::const_iterator key = touched_keys.begin();
-                 key != touched_keys.end(); ++key) {
-                std::map<std::string, u64>::iterator committed =
-                    entry->private_member_committed_request_ids.find(*key);
-                if (committed == entry->private_member_committed_request_ids.end()) {
-                    continue;
-                }
-                if (!older_private_update_pending(*entry, *key, committed->second, &result)) {
-                    entry->private_member_committed_request_ids.erase(committed);
-                }
-            }
+            commit_private_member_update(*entry, pending->second, result);
         } else if (authoritative != 0) {
             install_authoritative_snapshot(*entry, *authoritative, authority, true);
         }
@@ -470,6 +475,166 @@ bool sdk_lobby::on_lobby_member_update(const net_envelope& message) {
     return true;
 }
 
+bool sdk_lobby::answer_join_cleanup(const lobby_mutation_response& answer,
+                                    const std::string& authority) {
+    for (std::map<frame_result*, pending_join>::iterator join =
+             pending_joins_.begin();
+         join != pending_joins_.end(); ++join) {
+        pending_join& pending = join->second;
+        if (!pending.cleaning_after_ack_timeout || join->first->done() ||
+            pending.cleanup_leave.request_id != answer.request_id ||
+            pending.cleanup_leave.lobby_id != answer.lobby_id ||
+            pending.cleanup_target_authority != authority) {
+            continue;
+        }
+        lobby* entry = find_lobby(answer.lobby_id);
+        const bool same_membership =
+            entry != 0 &&
+            entry->local_membership_epoch == pending.local_membership_epoch &&
+            entry->infos.incarnation == pending.cleanup_leave.incarnation;
+        const bool predecessor_handoff =
+            same_membership && answer.has_infos &&
+            answer.infos.lobby_id == pending.cleanup_leave.lobby_id &&
+            answer.infos.incarnation == pending.cleanup_leave.incarnation &&
+            entry->infos.owner_id == authority &&
+            answer.infos.revision > entry->infos.revision &&
+            answer.infos.owner_id != authority &&
+            find_member_const(answer.infos.members,
+                              settings_.product_user_id()) != 0 &&
+            install_authoritative_snapshot(*entry, answer.infos,
+                                           authority, true);
+        if (predecessor_handoff) {
+            // Graceful migration is blocked until the predecessor has committed this exact
+            // seat. Its authenticated handoff therefore proves the lost ACK echo even when
+            // cleanup already began; an earlier Leave cannot succeed after authority moved.
+            lobby_destroy terminal;
+            if (drain_deferred_authority_records(*entry, terminal)) {
+                const u64 incarnation = entry->infos.incarnation;
+                complete_hidden_join_terminal(answer.lobby_id,
+                                              entry->local_membership_epoch,
+                                              incarnation);
+                refresh_cached_join_verdicts(*entry, true);
+                erase_pending_join_ack(answer.lobby_id,
+                                       entry->local_membership_epoch,
+                                       incarnation);
+                quarantined_join_cleanups_.erase(answer.lobby_id);
+                lobbies_.erase(answer.lobby_id);
+                return true;
+            }
+            reconsider_hidden_join_after_authority_available(*entry);
+            if (!join->first->done() && prepare_join_cleanup(pending)) {
+                send_pending_join_cleanup(pending);
+            }
+            return true;
+        }
+        if (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
+            // This exact authenticated cleanup request removed the seat. Only now may the
+            // timed-out join forget its local copy.
+            complete_join_cleanup(*join->first, true);
+            return true;
+        }
+        const bool authoritative_absence =
+            same_membership && answer.has_infos &&
+            answer.reason == static_cast<i32>(EOS_EResult::EOS_NotFound) &&
+            answer.infos.lobby_id == pending.cleanup_leave.lobby_id &&
+            answer.infos.incarnation == pending.cleanup_leave.incarnation &&
+            answer.infos.owner_id == authority &&
+            entry->infos.owner_id == authority &&
+            accept_authoritative_absence_snapshot(*entry, answer.infos,
+                                                  authority);
+        if (authoritative_absence) {
+            complete_join_cleanup(*join->first, true);
+            return true;
+        }
+        if (same_membership && answer.has_infos &&
+            answer.infos.owner_id == authority &&
+            find_member_const(answer.infos.members,
+                              settings_.product_user_id()) != 0 &&
+            install_authoritative_snapshot(*entry, answer.infos,
+                                           authority, true)) {
+            reconsider_hidden_join_after_authority_available(*entry);
+            if (!join->first->done() && prepare_join_cleanup(pending)) {
+                // A changed member revision makes the old cached leave permanently stale.
+                // Start a new idempotent leave from the corrected authoritative snapshot.
+                send_pending_join_cleanup(pending);
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+bool sdk_lobby::answer_quarantined_cleanup(const lobby_mutation_response& answer,
+                                           const std::string& authority) {
+    std::map<std::string, pending_join>::iterator quarantine =
+        quarantined_join_cleanups_.find(answer.lobby_id);
+    if (quarantine != quarantined_join_cleanups_.end()) {
+        pending_join& pending = quarantine->second;
+        if (pending.cleanup_leave.request_id == answer.request_id &&
+            pending.cleanup_target_authority == authority) {
+            lobby* entry = find_lobby(answer.lobby_id);
+            const bool same_membership =
+                entry != 0 && entry->local_state == lobby::quarantined &&
+                entry->local_membership_epoch == pending.local_membership_epoch &&
+                entry->infos.incarnation == pending.request.incarnation;
+            if (same_membership &&
+                answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
+                lobbies_.erase(answer.lobby_id);
+                quarantined_join_cleanups_.erase(quarantine);
+                return true;
+            }
+            const bool authoritative_absence =
+                same_membership && answer.has_infos &&
+                answer.reason == static_cast<i32>(EOS_EResult::EOS_NotFound) &&
+                answer.infos.lobby_id == pending.request.lobby_id &&
+                answer.infos.incarnation == pending.request.incarnation &&
+                entry->infos.owner_id == authority &&
+                answer.infos.owner_id == authority &&
+                accept_authoritative_absence_snapshot(*entry, answer.infos,
+                                                      authority);
+            if (authoritative_absence) {
+                lobbies_.erase(answer.lobby_id);
+                quarantined_join_cleanups_.erase(quarantine);
+                return true;
+            }
+            if (same_membership && answer.has_infos &&
+                entry->infos.owner_id == authority &&
+                find_member_const(answer.infos.members,
+                                  settings_.product_user_id()) != 0 &&
+                install_authoritative_snapshot(*entry, answer.infos,
+                                               authority, true)) {
+                lobby_destroy terminal;
+                if (drain_deferred_authority_records(*entry, terminal)) {
+                    const u64 incarnation = entry->infos.incarnation;
+                    refresh_cached_join_verdicts(*entry, true);
+                    erase_pending_join_ack(answer.lobby_id,
+                                           entry->local_membership_epoch,
+                                           incarnation);
+                    lobbies_.erase(answer.lobby_id);
+                    quarantined_join_cleanups_.erase(quarantine);
+                    return true;
+                }
+                if (entry->infos.owner_id == settings_.product_user_id()) {
+                    // A late self-promotion cannot be surfaced after TimedOut. Execute the
+                    // equivalent owner Leave internally so peers receive a signed
+                    // migration/closure and the quarantined seat converges.
+                    close_hosted_lobby(*entry, true);
+                    lobbies_.erase(answer.lobby_id);
+                    quarantined_join_cleanups_.erase(quarantine);
+                    return true;
+                }
+                if (prepare_join_cleanup(pending)) {
+                    pending.deadline =
+                        std::chrono::steady_clock::now() + join_cleanup_timeout;
+                    send_pending_join_cleanup(pending);
+                }
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 bool sdk_lobby::on_lobby_mutation_response(const net_envelope& message) {
     byte_reader reader(message.payload.data(), message.payload.size());
     lobby_mutation_response answer;
@@ -481,155 +646,9 @@ bool sdk_lobby::on_lobby_mutation_response(const net_envelope& message) {
         return true;
     }
     if (message.type_tag == static_cast<u16>(message_type::lobby_leave_response)) {
-        for (std::map<frame_result*, pending_join>::iterator join =
-                 pending_joins_.begin();
-             join != pending_joins_.end(); ++join) {
-            pending_join& pending = join->second;
-            if (!pending.cleaning_after_ack_timeout || join->first->done() ||
-                pending.cleanup_leave.request_id != answer.request_id ||
-                pending.cleanup_leave.lobby_id != answer.lobby_id ||
-                pending.cleanup_target_authority != message.source_id) {
-                continue;
-            }
-            lobby* entry = find_lobby(answer.lobby_id);
-            const bool same_membership =
-                entry != 0 &&
-                entry->local_membership_epoch == pending.local_membership_epoch &&
-                entry->infos.incarnation == pending.cleanup_leave.incarnation;
-            const bool predecessor_handoff =
-                same_membership && answer.has_infos &&
-                answer.infos.lobby_id == pending.cleanup_leave.lobby_id &&
-                answer.infos.incarnation == pending.cleanup_leave.incarnation &&
-                entry->infos.owner_id == message.source_id &&
-                answer.infos.revision > entry->infos.revision &&
-                answer.infos.owner_id != message.source_id &&
-                find_member_const(answer.infos.members,
-                                  settings_.product_user_id()) != 0 &&
-                install_authoritative_snapshot(*entry, answer.infos,
-                                               message.source_id, true);
-            if (predecessor_handoff) {
-                // Graceful migration is blocked until the predecessor has committed this exact
-                // seat. Its authenticated handoff therefore proves the lost ACK echo even when
-                // cleanup already began; an earlier Leave cannot succeed after authority moved.
-                lobby_destroy terminal;
-                if (drain_deferred_authority_records(*entry, terminal)) {
-                    const u64 incarnation = entry->infos.incarnation;
-                    complete_hidden_join_terminal(answer.lobby_id,
-                                                  entry->local_membership_epoch,
-                                                  incarnation);
-                    refresh_cached_join_verdicts(*entry, true);
-                    erase_pending_join_ack(answer.lobby_id,
-                                           entry->local_membership_epoch,
-                                           incarnation);
-                    quarantined_join_cleanups_.erase(answer.lobby_id);
-                    lobbies_.erase(answer.lobby_id);
-                    return true;
-                }
-                reconsider_hidden_join_after_authority_available(*entry);
-                if (!join->first->done() && prepare_join_cleanup(pending)) {
-                    send_pending_join_cleanup(pending);
-                }
-                return true;
-            }
-            if (answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
-                // This exact authenticated cleanup request removed the seat. Only now may the
-                // timed-out join forget its local copy.
-                complete_join_cleanup(*join->first, true);
-                return true;
-            }
-            const bool authoritative_absence =
-                same_membership && answer.has_infos &&
-                answer.reason == static_cast<i32>(EOS_EResult::EOS_NotFound) &&
-                answer.infos.lobby_id == pending.cleanup_leave.lobby_id &&
-                answer.infos.incarnation == pending.cleanup_leave.incarnation &&
-                answer.infos.owner_id == message.source_id &&
-                entry->infos.owner_id == message.source_id &&
-                accept_authoritative_absence_snapshot(*entry, answer.infos,
-                                                      message.source_id);
-            if (authoritative_absence) {
-                complete_join_cleanup(*join->first, true);
-                return true;
-            }
-            if (same_membership && answer.has_infos &&
-                answer.infos.owner_id == message.source_id &&
-                find_member_const(answer.infos.members,
-                                  settings_.product_user_id()) != 0 &&
-                install_authoritative_snapshot(*entry, answer.infos,
-                                               message.source_id, true)) {
-                reconsider_hidden_join_after_authority_available(*entry);
-                if (!join->first->done() && prepare_join_cleanup(pending)) {
-                    // A changed member revision makes the old cached leave permanently stale.
-                    // Start a new idempotent leave from the corrected authoritative snapshot.
-                    send_pending_join_cleanup(pending);
-                }
-            }
+        if (answer_join_cleanup(answer, message.source_id) ||
+            answer_quarantined_cleanup(answer, message.source_id)) {
             return true;
-        }
-        std::map<std::string, pending_join>::iterator quarantine =
-            quarantined_join_cleanups_.find(answer.lobby_id);
-        if (quarantine != quarantined_join_cleanups_.end()) {
-            pending_join& pending = quarantine->second;
-            if (pending.cleanup_leave.request_id == answer.request_id &&
-                pending.cleanup_target_authority == message.source_id) {
-                lobby* entry = find_lobby(answer.lobby_id);
-                const bool same_membership =
-                    entry != 0 && entry->local_state == lobby::quarantined &&
-                    entry->local_membership_epoch == pending.local_membership_epoch &&
-                    entry->infos.incarnation == pending.request.incarnation;
-                if (same_membership &&
-                    answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
-                    lobbies_.erase(answer.lobby_id);
-                    quarantined_join_cleanups_.erase(quarantine);
-                    return true;
-                }
-                const bool authoritative_absence =
-                    same_membership && answer.has_infos &&
-                    answer.reason == static_cast<i32>(EOS_EResult::EOS_NotFound) &&
-                    answer.infos.lobby_id == pending.request.lobby_id &&
-                    answer.infos.incarnation == pending.request.incarnation &&
-                    entry->infos.owner_id == message.source_id &&
-                    answer.infos.owner_id == message.source_id &&
-                    accept_authoritative_absence_snapshot(*entry, answer.infos,
-                                                          message.source_id);
-                if (authoritative_absence) {
-                    lobbies_.erase(answer.lobby_id);
-                    quarantined_join_cleanups_.erase(quarantine);
-                    return true;
-                }
-                if (same_membership && answer.has_infos &&
-                    entry->infos.owner_id == message.source_id &&
-                    find_member_const(answer.infos.members,
-                                      settings_.product_user_id()) != 0 &&
-                    install_authoritative_snapshot(*entry, answer.infos,
-                                                   message.source_id, true)) {
-                    lobby_destroy terminal;
-                    if (drain_deferred_authority_records(*entry, terminal)) {
-                        const u64 incarnation = entry->infos.incarnation;
-                        refresh_cached_join_verdicts(*entry, true);
-                        erase_pending_join_ack(answer.lobby_id,
-                                               entry->local_membership_epoch,
-                                               incarnation);
-                        lobbies_.erase(answer.lobby_id);
-                        quarantined_join_cleanups_.erase(quarantine);
-                        return true;
-                    }
-                    if (entry->infos.owner_id == settings_.product_user_id()) {
-                        // A late self-promotion cannot be surfaced after TimedOut. Execute the
-                        // equivalent owner Leave internally so peers receive a signed
-                        // migration/closure and the quarantined seat converges.
-                        close_hosted_lobby(*entry, true);
-                        lobbies_.erase(answer.lobby_id);
-                        quarantined_join_cleanups_.erase(quarantine);
-                        return true;
-                    }
-                    if (prepare_join_cleanup(pending)) {
-                        pending.deadline =
-                            std::chrono::steady_clock::now() + join_cleanup_timeout;
-                        send_pending_join_cleanup(pending);
-                    }
-                }
-                return true;
-            }
         }
     }
     const pending_mutation::kind_type kind =

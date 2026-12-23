@@ -356,6 +356,9 @@ private:
     bool on_lobby_leave(const net_envelope& message);
     bool on_lobby_member_update(const net_envelope& message);
     bool on_lobby_mutation_response(const net_envelope& message);
+    bool answer_join_cleanup(const lobby_mutation_response& answer, const std::string& authority);
+    bool answer_quarantined_cleanup(const lobby_mutation_response& answer,
+                                    const std::string& authority);
     bool on_lobby_destroy(const net_envelope& message);
 
     lobby* find_lobby(const std::string& lobby_id);
@@ -424,6 +427,8 @@ private:
     void send_pending_mutation(pending_mutation& pending);
     void begin_remote_leave(lobby& entry, callback_type_id type, std::size_t info_size,
                             completion_delegate delegate, void* client_data);
+    void commit_private_member_update(lobby& entry, const pending_mutation& update,
+                                      const frame_result& completing);
     void complete_pending_mutation(frame_result& result, EOS_EResult code,
                                    const lobby_infos* authoritative,
                                    const std::string& authority);
