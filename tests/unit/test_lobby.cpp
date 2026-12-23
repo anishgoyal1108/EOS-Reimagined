@@ -1624,6 +1624,34 @@ TEST_CASE("a joined member waits for the owner's attribute echo before changing 
     fx.lobby.remove_notify(note);
 }
 
+TEST_CASE("a member's update waits for the owner's answer and does not time out at once") {
+    lobby_fixture fx;
+    const std::string lobby_id(32, 'a');
+    seed_joined_lobby(fx, lobby_id, std::string(32, 'b'));
+    EOS_Lobby_UpdateLobbyModificationOptions open = {};
+    open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
+    open.LobbyId = lobby_id.c_str();
+    open.LocalUserId = fx.me();
+    EOS_HLobbyModification modification = 0;
+    REQUIRE(fx.lobby.update_lobby_modification(&open, &modification) == EOS_EResult::EOS_Success);
+    EOS_Lobby_AttributeData data = string_attr("ready", "yes");
+    EOS_LobbyModification_AddMemberAttributeOptions add = {};
+    add.ApiVersion = EOS_LOBBYMODIFICATION_ADDMEMBERATTRIBUTE_API_LATEST;
+    add.Attribute = &data;
+    add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
+    REQUIRE(fx.lobby.modification_add_member_attribute(modification, &add) ==
+            EOS_EResult::EOS_Success);
+    EOS_Lobby_UpdateLobbyOptions update = {};
+    update.ApiVersion = EOS_LOBBY_UPDATELOBBY_API_LATEST;
+    update.LobbyModificationHandle = modification;
+    fx.lobby.update_lobby(&update, 0, on_update_lobby);
+    REQUIRE(fx.lobby.pending_operation_count() == 1);
+    fx.callbacks.tick();
+    fx.callbacks.tick();
+    CHECK(fx.lobby.pending_operation_count() == 1);
+    fx.lobby.modification_release(modification);
+}
+
 TEST_CASE("a joined non-owner cannot destroy the lobby") {
     lobby_fixture fx;
     const std::string lobby_id(32, 'd');
