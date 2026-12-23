@@ -383,12 +383,30 @@ if(BUILD_MANAGER)
     if(WIN32)
         add_executable(eosr_manager WIN32
             src/manager/ui/main.cpp
-            src/manager/ui/application.cpp)
+            src/manager/ui/application/application.cpp
+            src/manager/ui/application/jobs.cpp
+            src/manager/ui/application/games.cpp
+            src/manager/ui/application/launch.cpp
+            src/manager/ui/application/instances.cpp
+            src/manager/ui/application/configuration_dialog.cpp
+            src/manager/ui/application/runs.cpp
+            src/manager/ui/application/health.cpp
+            src/manager/ui/application/session.cpp
+            src/manager/ui/application/wizard.cpp)
         set_target_properties(eosr_manager PROPERTIES OUTPUT_NAME "EOSReimaginedManager")
     else()
         add_executable(eosr_manager
             src/manager/ui/main.cpp
-            src/manager/ui/application.cpp)
+            src/manager/ui/application/application.cpp
+            src/manager/ui/application/jobs.cpp
+            src/manager/ui/application/games.cpp
+            src/manager/ui/application/launch.cpp
+            src/manager/ui/application/instances.cpp
+            src/manager/ui/application/configuration_dialog.cpp
+            src/manager/ui/application/runs.cpp
+            src/manager/ui/application/health.cpp
+            src/manager/ui/application/session.cpp
+            src/manager/ui/application/wizard.cpp)
         set_target_properties(eosr_manager PROPERTIES OUTPUT_NAME "eos-reimagined-manager")
     endif()
     target_link_libraries(eosr_manager PRIVATE
