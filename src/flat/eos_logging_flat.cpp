@@ -6,10 +6,10 @@
 #include "core/client.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
+#include "flat/shared.h"
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Logging_SetCallback(EOS_LogMessageFunc Callback) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Logging_SetCallback", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Logging_SetCallback");
     if (!eosr::global_client().is_initialized()) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_NotConfigured);
     }
@@ -18,8 +18,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Logging_SetCallback(EOS_LogMessageFunc Callbac
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Logging_SetLogLevel(EOS_ELogCategory LogCategory, EOS_ELogLevel LogLevel) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Logging_SetLogLevel", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Logging_SetLogLevel");
     if (!eosr::global_client().is_initialized()) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_NotConfigured);
     }

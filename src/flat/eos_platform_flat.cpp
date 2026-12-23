@@ -10,6 +10,7 @@
 #include "core/client.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
+#include "flat/shared.h"
 
 namespace {
 
@@ -57,8 +58,7 @@ EOS_EResult copy_out(const std::string& text, char* out_buffer, int32_t* in_out_
 } // namespace
 
 EOS_DECLARE_FUNC(EOS_HPlatform) EOS_Platform_Create(const EOS_Platform_Options* Options) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_Create",
-                                 Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_Create", Options);
     if (Options == 0 || !eosr::global_client().is_initialized()) {
         return eosr::traced_handle(eosr_trace, static_cast<EOS_HPlatform>(0),
                                    eosr::label_kind::handle);
@@ -87,8 +87,7 @@ EOS_DECLARE_FUNC(EOS_HPlatform) EOS_Platform_Create(const EOS_Platform_Options* 
 }
 
 EOS_DECLARE_FUNC(void) EOS_Platform_Release(EOS_HPlatform Handle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_Release", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_Release");
     if (Handle != 0) {
         // Retirement is published before waiting on the execution gate, so new acquisitions
         // cannot starve Release and a stale token loses authority as soon as Release begins.
@@ -97,8 +96,7 @@ EOS_DECLARE_FUNC(void) EOS_Platform_Release(EOS_HPlatform Handle) {
 }
 
 EOS_DECLARE_FUNC(void) EOS_Platform_Tick(EOS_HPlatform Handle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_Tick", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_Tick");
     locked_platform platform = checked_platform(Handle);
     if (platform != 0) {
         eosr::platform_tick_scope tick_scope(platform.lease());
@@ -110,9 +108,7 @@ EOS_DECLARE_FUNC(void) EOS_Platform_Tick(EOS_HPlatform Handle) {
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_CheckForLauncherAndRestart(EOS_HPlatform Handle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(),
-                                 "EOS_Platform_CheckForLauncherAndRestart", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_CheckForLauncherAndRestart");
     // We are never launched by the Epic launcher, so there is nothing to relaunch. Returning
     // EOS_Success would tell the game to quit and restart; EOS_NoChange tells it to carry on.
     locked_platform platform = checked_platform(Handle);
@@ -127,8 +123,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_CheckForLauncherAndRestart(EOS_HPlatf
 // returns null, which the caller must be prepared for anyway.
 #define EOSR_INTERFACE_GETTER(fn_name, handle_type, iface_id)                         \
     EOS_DECLARE_FUNC(handle_type) fn_name(EOS_HPlatform Handle) {                      \
-        eosr::trace_scope eosr_trace(eosr::global_tracer(), #fn_name, 0,               \
-                                     eosr::call_mode::sync);                           \
+        eosr::sync_call eosr_trace(#fn_name);                                          \
         locked_platform platform = checked_platform(Handle);                           \
         const void* iface = (platform != 0) ? platform.interface_handle(iface_id) : 0; \
         return eosr::traced_handle(                                                     \
@@ -174,8 +169,7 @@ EOSR_INTERFACE_GETTER(EOS_Platform_GetIntegratedPlatformInterface, EOS_HIntegrat
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetApplicationStatus(EOS_HPlatform Handle,
                                                                 const EOS_EApplicationStatus NewStatus) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_SetApplicationStatus", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_SetApplicationStatus");
     locked_platform platform = checked_platform(Handle);
     const EOS_EResult result = (platform != 0) ? platform->set_application_status(NewStatus)
                                                : EOS_EResult::EOS_InvalidParameters;
@@ -183,8 +177,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetApplicationStatus(EOS_HPlatform Ha
 }
 
 EOS_DECLARE_FUNC(EOS_EApplicationStatus) EOS_Platform_GetApplicationStatus(EOS_HPlatform Handle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetApplicationStatus", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetApplicationStatus");
     locked_platform platform = checked_platform(Handle);
     const EOS_EApplicationStatus result = (platform != 0)
                                               ? platform->application_status()
@@ -194,8 +187,7 @@ EOS_DECLARE_FUNC(EOS_EApplicationStatus) EOS_Platform_GetApplicationStatus(EOS_H
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetNetworkStatus(EOS_HPlatform Handle,
                                                             const EOS_ENetworkStatus NewStatus) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_SetNetworkStatus", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_SetNetworkStatus");
     locked_platform platform = checked_platform(Handle);
     const EOS_EResult result = (platform != 0) ? platform->set_network_status(NewStatus)
                                                : EOS_EResult::EOS_InvalidParameters;
@@ -203,8 +195,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetNetworkStatus(EOS_HPlatform Handle
 }
 
 EOS_DECLARE_FUNC(EOS_ENetworkStatus) EOS_Platform_GetNetworkStatus(EOS_HPlatform Handle) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetNetworkStatus", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetNetworkStatus");
     locked_platform platform = checked_platform(Handle);
     const EOS_ENetworkStatus result =
         (platform != 0) ? platform->network_status() : EOS_ENetworkStatus::EOS_NS_Online;
@@ -219,8 +210,7 @@ EOS_DECLARE_FUNC(EOS_ENetworkStatus) EOS_Platform_GetNetworkStatus(EOS_HPlatform
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetOverrideCountryCode(EOS_HPlatform Handle,
                                                                   const char* NewCountryCode) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_SetOverrideCountryCode", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_SetOverrideCountryCode");
     locked_platform platform = checked_platform(Handle);
     if (platform == 0 || NewCountryCode == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -238,8 +228,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetOverrideCountryCode(EOS_HPlatform 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetOverrideCountryCode(EOS_HPlatform Handle,
                                                                   char* OutBuffer,
                                                                   int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetOverrideCountryCode", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetOverrideCountryCode");
     locked_platform platform = checked_platform(Handle);
     if (platform == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -250,8 +239,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetOverrideCountryCode(EOS_HPlatform 
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetOverrideLocaleCode(EOS_HPlatform Handle,
                                                                  const char* NewLocaleCode) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_SetOverrideLocaleCode", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_SetOverrideLocaleCode");
     locked_platform platform = checked_platform(Handle);
     if (platform == 0 || NewLocaleCode == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -266,8 +254,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_SetOverrideLocaleCode(EOS_HPlatform H
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetOverrideLocaleCode(EOS_HPlatform Handle,
                                                                  char* OutBuffer,
                                                                  int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetOverrideLocaleCode", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetOverrideLocaleCode");
     locked_platform platform = checked_platform(Handle);
     if (platform == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -283,8 +270,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetActiveCountryCode(EOS_HPlatform Ha
                                                                 EOS_EpicAccountId /*LocalUserId*/,
                                                                 char* OutBuffer,
                                                                 int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetActiveCountryCode", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetActiveCountryCode");
     locked_platform platform = checked_platform(Handle);
     if (platform == 0 || OutBuffer == 0 || InOutBufferLength == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -300,8 +286,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetActiveLocaleCode(EOS_HPlatform Han
                                                                EOS_EpicAccountId /*LocalUserId*/,
                                                                char* OutBuffer,
                                                                int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetActiveLocaleCode", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetActiveLocaleCode");
     locked_platform platform = checked_platform(Handle);
     if (platform == 0 || OutBuffer == 0 || InOutBufferLength == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
@@ -332,8 +317,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetActiveLocaleCode(EOS_HPlatform Han
 EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetDesktopCrossplayStatus(
     EOS_HPlatform Handle, const EOS_Platform_GetDesktopCrossplayStatusOptions* Options,
     EOS_Platform_DesktopCrossplayStatusInfo* OutDesktopCrossplayStatusInfo) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_Platform_GetDesktopCrossplayStatus",
-                                 Options != 0 ? Options->ApiVersion : 0, eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_Platform_GetDesktopCrossplayStatus", Options);
     locked_platform platform = checked_platform(Handle);
     if (platform == 0 || Options == 0 || OutDesktopCrossplayStatusInfo == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);

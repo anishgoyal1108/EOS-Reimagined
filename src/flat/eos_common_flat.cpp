@@ -13,6 +13,7 @@
 #include "common/ids.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
+#include "flat/shared.h"
 
 namespace {
 
@@ -56,23 +57,20 @@ EOS_EResult id_to_string(const std::string& id_str, bool valid, char* out_buffer
 } // namespace
 
 EOS_DECLARE_FUNC(const char*) EOS_EResult_ToString(EOS_EResult Result) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EResult_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_EResult_ToString");
     // The same mapping the trace records use, so the exported name and the traced name cannot drift.
     return eosr::traced_string(eosr_trace, eosr::result_name(Result));
 }
 
 EOS_DECLARE_FUNC(EOS_Bool) EOS_EpicAccountId_IsValid(EOS_EpicAccountId AccountId) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EpicAccountId_IsValid", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_EpicAccountId_IsValid");
     const bool owned = eosr::id_registry::instance().owns_epic_account_id(AccountId);
     return eosr::traced_bool(eosr_trace, (owned && AccountId->valid) ? EOS_TRUE : EOS_FALSE);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_EpicAccountId_ToString(EOS_EpicAccountId AccountId,
                                                          char* OutBuffer, int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EpicAccountId_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_EpicAccountId_ToString");
     const bool valid = eosr::id_registry::instance().owns_epic_account_id(AccountId) &&
                        AccountId->valid;
     return eosr::traced_result(
@@ -82,8 +80,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_EpicAccountId_ToString(EOS_EpicAccountId Accou
 }
 
 EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_EpicAccountId_FromString(const char* AccountIdString) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EpicAccountId_FromString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_EpicAccountId_FromString");
     EOS_EpicAccountId result = 0;
     std::string value;
     if (bounded_id_string(AccountIdString, value)) {
@@ -93,16 +90,14 @@ EOS_DECLARE_FUNC(EOS_EpicAccountId) EOS_EpicAccountId_FromString(const char* Acc
 }
 
 EOS_DECLARE_FUNC(EOS_Bool) EOS_ProductUserId_IsValid(EOS_ProductUserId AccountId) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ProductUserId_IsValid", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_ProductUserId_IsValid");
     const bool owned = eosr::id_registry::instance().owns_product_user_id(AccountId);
     return eosr::traced_bool(eosr_trace, (owned && AccountId->valid) ? EOS_TRUE : EOS_FALSE);
 }
 
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ProductUserId_ToString(EOS_ProductUserId AccountId,
                                                          char* OutBuffer, int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ProductUserId_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_ProductUserId_ToString");
     const bool valid = eosr::id_registry::instance().owns_product_user_id(AccountId) &&
                        AccountId->valid;
     return eosr::traced_result(
@@ -112,8 +107,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_ProductUserId_ToString(EOS_ProductUserId Accou
 }
 
 EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ProductUserId_FromString(const char* ProductUserIdString) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ProductUserId_FromString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_ProductUserId_FromString");
     EOS_ProductUserId result = 0;
     std::string value;
     if (bounded_id_string(ProductUserIdString, value)) {
@@ -125,8 +119,7 @@ EOS_DECLARE_FUNC(EOS_ProductUserId) EOS_ProductUserId_FromString(const char* Pro
 // A result says the operation is finished unless the callback that carried it is going to be called
 // again -- which is only ever the retry and the two interactive-login continuations.
 EOS_DECLARE_FUNC(EOS_Bool) EOS_EResult_IsOperationComplete(EOS_EResult Result) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EResult_IsOperationComplete", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_EResult_IsOperationComplete");
     switch (Result) {
         case EOS_EResult::EOS_OperationWillRetry:
         case EOS_EResult::EOS_Auth_PinGrantCode:
@@ -142,8 +135,7 @@ EOS_DECLARE_FUNC(EOS_Bool) EOS_EResult_IsOperationComplete(EOS_EResult Result) {
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ByteArray_ToString(const uint8_t* ByteArray, const uint32_t Length,
                                                      char* OutBuffer,
                                                      uint32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ByteArray_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_ByteArray_ToString");
     // A zero length is not an empty success: the header lists InvalidParameters for "a null pointer
     // or invalid length", and the reference SDK refuses a zero length outright. There is nothing to
     // encode, and a caller asking us to encode nothing has made a mistake it would rather hear about.
@@ -180,8 +172,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_ByteArray_ToString(const uint8_t* ByteArray, c
 EOS_DECLARE_FUNC(EOS_EResult) EOS_ContinuanceToken_ToString(EOS_ContinuanceToken ContinuanceToken,
                                                             char* OutBuffer,
                                                             int32_t* InOutBufferLength) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ContinuanceToken_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_ContinuanceToken_ToString");
     if (OutBuffer == 0 || InOutBufferLength == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
@@ -190,14 +181,12 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_ContinuanceToken_ToString(EOS_ContinuanceToken
 }
 
 EOS_DECLARE_FUNC(const char*) EOS_EApplicationStatus_ToString(EOS_EApplicationStatus Status) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_EApplicationStatus_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_EApplicationStatus_ToString");
     return eosr::traced_string(eosr_trace, eosr::application_status_name(Status));
 }
 
 EOS_DECLARE_FUNC(const char*) EOS_ENetworkStatus_ToString(EOS_ENetworkStatus Status) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_ENetworkStatus_ToString", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_ENetworkStatus_ToString");
     return eosr::traced_string(eosr_trace, eosr::network_status_name(Status));
 }
 
@@ -205,7 +194,6 @@ EOS_DECLARE_FUNC(const char*) EOS_ENetworkStatus_ToString(EOS_ENetworkStatus Sta
 // name the headers we are built against -- the version string the real SDK would have produced from
 // the very same header.
 EOS_DECLARE_FUNC(const char*) EOS_GetVersion(void) {
-    eosr::trace_scope eosr_trace(eosr::global_tracer(), "EOS_GetVersion", 0,
-                                 eosr::call_mode::sync);
+    eosr::sync_call eosr_trace("EOS_GetVersion");
     return eosr::traced_string(eosr_trace, EOS_VERSION_STRING);
 }
