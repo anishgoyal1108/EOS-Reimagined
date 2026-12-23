@@ -31,54 +31,51 @@ void import_issue(std::vector<configuration_import_issue>& issues, const char* k
     issues.push_back(issue);
 }
 
-bool get_string(const json_value& root, const char* key, std::string& out, bool& present,
+void get_string(const json_value& root, const char* key, std::string& out, bool& present,
                 std::vector<configuration_import_issue>& issues) {
     const json_value* value = json_member(root, key);
     present = value != 0;
     if (value == 0) {
-        return true;
+        return;
     }
     if (value->kind != json_kind::string) {
         import_issue(issues, key);
-        return true;
+        return;
     }
     out = value->text;
-    return true;
 }
 
-bool get_bool(const json_value& root, const char* key, bool& out,
+void get_bool(const json_value& root, const char* key, bool& out,
               std::vector<configuration_import_issue>& issues) {
     const json_value* value = json_member(root, key);
     if (value == 0) {
-        return true;
+        return;
     }
     if (value->kind != json_kind::boolean) {
         import_issue(issues, key);
-        return true;
+        return;
     }
     out = value->boolean;
-    return true;
 }
 
-bool get_int(const json_value& root, const char* key, i64& out,
+void get_int(const json_value& root, const char* key, i64& out,
              std::vector<configuration_import_issue>& issues) {
     const json_value* value = json_member(root, key);
     if (value == 0) {
-        return true;
+        return;
     }
     if (value->kind != json_kind::integer) {
         import_issue(issues, key);
-        return true;
+        return;
     }
     out = value->integer;
-    return true;
 }
 
-bool get_ports(const json_value& root, u16& first, u16& last,
+void get_ports(const json_value& root, u16& first, u16& last,
                std::vector<configuration_import_issue>& issues) {
     const json_value* value = json_member(root, "discovery_ports");
     if (value == 0) {
-        return true;
+        return;
     }
     if (value->kind != json_kind::array || value->elements.size() != 2 ||
         value->elements[0].kind != json_kind::integer ||
@@ -86,33 +83,31 @@ bool get_ports(const json_value& root, u16& first, u16& last,
         value->elements[0].integer > 65535 || value->elements[1].integer < 0 ||
         value->elements[1].integer > 65535) {
         import_issue(issues, "discovery_ports");
-        return true;
+        return;
     }
     first = static_cast<u16>(value->elements[0].integer);
     last = static_cast<u16>(value->elements[1].integer);
-    return true;
 }
 
-bool get_seeds(const json_value& root, std::vector<std::string>& out,
+void get_seeds(const json_value& root, std::vector<std::string>& out,
                std::vector<configuration_import_issue>& issues) {
     const json_value* value = json_member(root, "peer_seeds");
     if (value == 0) {
-        return true;
+        return;
     }
     if (value->kind != json_kind::array) {
         import_issue(issues, "peer_seeds");
-        return true;
+        return;
     }
     std::vector<std::string> seeds;
     for (std::size_t i = 0; i < value->elements.size(); i++) {
         if (value->elements[i].kind != json_kind::string) {
             import_issue(issues, "peer_seeds");
-            return true;
+            return;
         }
         seeds.push_back(value->elements[i].text);
     }
     out = seeds;
-    return true;
 }
 
 void diagnostic(configuration_validation& out, const char* field_name, const char* reason,
@@ -502,50 +497,34 @@ bool parse_manager_configuration(const std::string& bytes, manager_configuration
     manager_configuration parsed = default_manager_configuration();
     parsed.source_document = root;
     bool display_present = false;
-    if (!get_string(root, "display_name", parsed.display_name, display_present,
-                    parsed.import_issues)) {
-        return false;
-    }
+    get_string(root, "display_name", parsed.display_name, display_present, parsed.import_issues);
     if (!display_present) {
         bool alias_present = false;
-        if (!get_string(root, "username", parsed.display_name, alias_present,
-                        parsed.import_issues)) {
-            return false;
-        }
+        get_string(root, "username", parsed.display_name, alias_present, parsed.import_issues);
     }
     bool locale_present = false;
-    if (!get_string(root, "locale", parsed.locale, locale_present, parsed.import_issues)) {
-        return false;
-    }
+    get_string(root, "locale", parsed.locale, locale_present, parsed.import_issues);
     if (!locale_present) {
         bool alias_present = false;
-        if (!get_string(root, "language", parsed.locale, alias_present, parsed.import_issues)) {
-            return false;
-        }
+        get_string(root, "language", parsed.locale, alias_present, parsed.import_issues);
     }
     bool present = false;
-    if (!get_ports(root, parsed.discovery_first, parsed.discovery_last, parsed.import_issues) ||
-        !get_int(root, "mesh_port", parsed.mesh_port, parsed.import_issues) ||
-        !get_seeds(root, parsed.peer_seeds, parsed.import_issues) ||
-        !get_int(root, "peer_timeout_seconds", parsed.peer_timeout_seconds,
-                 parsed.import_issues) ||
-        !get_int(root, "dial_timeout_seconds", parsed.dial_timeout_seconds,
-                 parsed.import_issues) ||
-        !get_int(root, "handshake_timeout_seconds", parsed.handshake_timeout_seconds,
-                 parsed.import_issues) ||
-        !get_bool(root, "enable_lan", parsed.enable_lan, parsed.import_issues) ||
-        !get_string(root, "log_level", parsed.log_level, present, parsed.import_issues) ||
-        !get_string(root, "trace_level", parsed.trace_level, present, parsed.import_issues) ||
-        !get_string(root, "trace_dir", parsed.trace_dir, present, parsed.import_issues) ||
-        !get_int(root, "trace_max_bytes", parsed.trace_max_bytes, parsed.import_issues) ||
-        !get_int(root, "trace_max_rotated_files", parsed.trace_max_rotated_files,
-                 parsed.import_issues) ||
-        !get_string(root, "instance_label", parsed.instance_label, present,
-                    parsed.import_issues) ||
-        !get_bool(root, "enable_overlay", parsed.enable_overlay, parsed.import_issues) ||
-        !get_bool(root, "unlock_dlcs", parsed.unlock_dlcs, parsed.import_issues)) {
-        return false;
-    }
+    get_ports(root, parsed.discovery_first, parsed.discovery_last, parsed.import_issues);
+    get_int(root, "mesh_port", parsed.mesh_port, parsed.import_issues);
+    get_seeds(root, parsed.peer_seeds, parsed.import_issues);
+    get_int(root, "peer_timeout_seconds", parsed.peer_timeout_seconds, parsed.import_issues);
+    get_int(root, "dial_timeout_seconds", parsed.dial_timeout_seconds, parsed.import_issues);
+    get_int(root, "handshake_timeout_seconds", parsed.handshake_timeout_seconds,
+            parsed.import_issues);
+    get_bool(root, "enable_lan", parsed.enable_lan, parsed.import_issues);
+    get_string(root, "log_level", parsed.log_level, present, parsed.import_issues);
+    get_string(root, "trace_level", parsed.trace_level, present, parsed.import_issues);
+    get_string(root, "trace_dir", parsed.trace_dir, present, parsed.import_issues);
+    get_int(root, "trace_max_bytes", parsed.trace_max_bytes, parsed.import_issues);
+    get_int(root, "trace_max_rotated_files", parsed.trace_max_rotated_files, parsed.import_issues);
+    get_string(root, "instance_label", parsed.instance_label, present, parsed.import_issues);
+    get_bool(root, "enable_overlay", parsed.enable_overlay, parsed.import_issues);
+    get_bool(root, "unlock_dlcs", parsed.unlock_dlcs, parsed.import_issues);
     out = parsed;
     return true;
 }
