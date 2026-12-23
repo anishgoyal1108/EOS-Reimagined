@@ -246,8 +246,7 @@ void EOS_CALL on_puid_find(const EOS_LobbySearch_FindCallbackInfo* info) {
                           info != 0 ? info->ClientData : 0);
 }
 
-// This is an export census. Behavioral checks below intentionally exercise selected stateful,
-// validation, allocation, and lifetime paths; mere presence in this list is not behavior coverage.
+// A list of exports only; what they do is checked below.
 const char* const lobby_symbols[] = {
     "EOS_Lobby_CreateLobby",
     "EOS_Lobby_DestroyLobby",
@@ -977,8 +976,6 @@ TEST_CASE("the shared library exposes the complete Lobby symbol census and drive
     fn_info_release(info);
     fn_details_release(cleaned_details);
 
-    // A search sub-handle crosses the actual DLL boundary, completes on Tick, owns a result
-    // details handle independently, and invalidates safely when released.
     EOS_Lobby_CreateLobbySearchOptions create_search_options = {};
     create_search_options.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
     create_search_options.MaxResults = 10;
@@ -1022,8 +1019,7 @@ TEST_CASE("the shared library exposes the complete Lobby symbol census and drive
           EOS_EResult::EOS_IncompatibleVersion);
     search_id_options.ApiVersion = EOS_LOBBYSEARCH_SETLOBBYID_API_LATEST;
 
-    // ProductUserId is an opaque registry-owned handle. A fabricated non-null address must be
-    // rejected at every Lobby ABI ingress without being dereferenced, including zero-return APIs.
+    // Refused without being read, for every call that takes a user.
     EOS_ProductUserId fabricated_user = reinterpret_cast<EOS_ProductUserId>(
         static_cast<std::uintptr_t>(1));
 
@@ -1327,8 +1323,7 @@ TEST_CASE("the shared library exposes the complete Lobby symbol census and drive
     REQUIRE(fn_search_set_lobby_id(search, &search_id_options) ==
             EOS_EResult::EOS_Success);
 
-    // A successful exact-ID Find proves RemoveParameter changed the query; retaining both modes
-    // would complete with EOS_InvalidParameters instead.
+    // With both criteria kept, Find would answer EOS_InvalidParameters.
     find_fired = false;
     find_count = 0;
     find_result = EOS_EResult::EOS_UnexpectedError;

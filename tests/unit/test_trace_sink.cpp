@@ -60,8 +60,7 @@ bool file_exists(const std::string& path) {
     return platform::read_file_capped(path, 16 * 1024 * 1024, out) == platform::file_read::ok;
 }
 
-// A ~59-byte record line, comfortably above the sink's own rotate record so a tiny cap still holds
-// one, yet large enough that a couple of writes overflow a small cap.
+// About 59 bytes: longer than the sink's own rotation record, short enough for a small limit.
 std::string big_line(int i) {
     return "{\"k\":\"" + std::string(48, 'x') + std::to_string(i % 10) + "\"}";
 }
@@ -286,8 +285,6 @@ TEST_CASE("reopening starts a fresh run and resets state") {
     sink.close();
     CHECK_FALSE(sink.active());
 
-    // Reopening -- a new run directory, as a fresh run_id would give -- clears closed/disabled and the
-    // rotation bookkeeping: the new file is a clean run_start with no leftover from the first run.
     REQUIRE(sink.open(b.dir, trace_level::full, 65536, 8, &b.meta));
     CHECK(sink.active());
     sink.write(trace_level::lifecycle, "{\"fresh\":1}");
@@ -341,9 +338,7 @@ TEST_CASE("a write failure disables the sink once, without crashing") {
 
 TEST_CASE("a rename failure during rotation disables the sink") {
     sink_fixture fx("rename-failure");
-    // Occupy trace.1.jsonl with a non-empty directory so the rotation rename onto it must fail on both
-    // platforms. This exercises the multi-step rename path, which mutates the filesystem before it
-    // updates the sink's bookkeeping.
+    // The rename onto a folder that is not empty fails on both systems.
     REQUIRE(platform::make_directories(fx.file("trace.1.jsonl")));
     REQUIRE(platform::write_private_file(fx.file("trace.1.jsonl/keep"), "x"));
 

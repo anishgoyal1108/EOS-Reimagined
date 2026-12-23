@@ -37,13 +37,9 @@ using namespace eosr;
 
 namespace {
 
-// The game most of these tests mesh under. It is part of the id, because the product user id folds
-// in the title, so an id only means anything alongside the game it was derived for.
+// The title is part of the product user id.
 const char* const test_game = "same-game";
 
-// An id is derived from a profile key now, so a test can no more pick one than a game can. It keeps
-// a profile with a fixed key and asks what id that profile answers to -- which is exactly what the
-// peer on the other end will recompute from the key the handshake proves to it.
 identity& alice_profile() {
     static identity profile;
     static const bool ready = (test::seed_profile(profile, 0xa1), true);
@@ -120,9 +116,6 @@ net_config seeded_config(u16 first) {
     return config;
 }
 
-// Bring a router up under a profile. It derives the id it answers to from that profile's key -- the
-// same derivation the peer on the other end applies to the key the handshake proves to it -- so a
-// caller does not pick an id, it brings a key.
 bool start_router(message_router& router, const identity& profile, const std::string& game,
                   u16 first) {
     router.set_identity(profile, game, "", "");
@@ -144,8 +137,7 @@ net_envelope make_hello(const std::string& source, const std::string& dest,
     return envelope;
 }
 
-// Tick both routers until `done` or we run out of patience. Discovery is timer-driven over real
-// sockets, so the test drives real time rather than faking it.
+// Over real sockets and in real time.
 template <class predicate>
 void pump(message_router& a, message_router& b, predicate done, int max_ms = 4000) {
     for (int elapsed = 0; elapsed < max_ms && !done(); elapsed += 10) {
@@ -229,7 +221,6 @@ TEST_CASE("a meshed peer receives a directly addressed message") {
     pump(alice, bob, [&]() { return !alice.peer_ids().empty(); });
     REQUIRE(alice.peer_ids().size() == 1);
 
-    // The whole point of the milestone: a message crosses the wire to the other instance.
     CHECK(alice.send(make_hello(alice_id(), bob_id(), "InfernusHawk")));
     pump(alice, bob, [&]() { return !bob_events.messages.empty(); });
 
@@ -294,8 +285,6 @@ TEST_CASE("sending to an unknown peer fails rather than going nowhere quietly") 
     platform::net_shutdown();
 }
 
-// A peer that hangs up must be noticed at once, not when its advertisement finally times out ten
-// seconds later.
 TEST_CASE("a peer that hangs up is dropped promptly") {
     REQUIRE(platform::net_init());
     message_router alice;
@@ -324,8 +313,6 @@ TEST_CASE("a peer that hangs up is dropped promptly") {
     platform::net_shutdown();
 }
 
-// Completing the last Noise message and observing EOF in the same read means the peer is already
-// gone. It must never be surfaced as connected for one tick before the established path drops it.
 TEST_CASE("a peer that closes with its final handshake message is never adopted") {
     REQUIRE(platform::net_init());
     message_router alice;
@@ -339,8 +326,7 @@ TEST_CASE("a peer that closes with its final handshake message is never adopted"
     accepter.register_listener(message_type::peer_connected, &events);
     accepter.register_listener(message_type::peer_disconnected, &events);
 
-    // The higher id advertises first. We then stop between the dialer's adoption and the
-    // accepter's processing of message three, so that final proof and EOF arrive together.
+    // Stopped before the third message is read, so the proof and the end of the stream come together.
     accepter.cb_run_frame();
     for (int i = 0; i < 200 && dialer.peer_ids().empty(); i++) {
         dialer.cb_run_frame();
@@ -365,9 +351,6 @@ TEST_CASE("a peer that closes with its final handshake message is never adopted"
     platform::net_shutdown();
 }
 
-// Writing faster than a peer reads fills the kernel buffer. That is backpressure, not a broken
-// peer: the connection must survive it, and not one byte of the stream may be lost, or every frame
-// after the truncated one would be misread.
 TEST_CASE("a burst that fills the send buffer neither drops the peer nor corrupts the stream") {
     REQUIRE(platform::net_init());
     message_router alice;
@@ -381,8 +364,7 @@ TEST_CASE("a burst that fills the send buffer neither drops the peer nor corrupt
     pump(alice, bob, [&]() { return !alice.peer_ids().empty(); });
     REQUIRE(alice.peer_ids().size() == 1);
 
-    // Bob is not reading, so keep writing until the kernel refuses more. Driving it by the backlog
-    // rather than a fixed count means the test still bites on a machine with a bigger buffer.
+    // Until the kernel takes no more, so the size of its buffer does not matter.
     const int max_messages = 4000;
     const std::string big(4000, 'x');
     int sent = 0;
@@ -408,9 +390,6 @@ TEST_CASE("a burst that fills the send buffer neither drops the peer nor corrupt
     platform::net_shutdown();
 }
 
-// The milestone's real payoff, driven the way a game drives it. Two ordinary instances — nobody
-// configured, exactly what two copies of a game start life as — discover each other, negotiate a
-// P2P connection through the notification the game listens on, and exchange a packet.
 namespace {
 
 void EOS_CALL on_connect_login(const EOS_Connect_LoginCallbackInfo*) {}
@@ -441,8 +420,7 @@ TEST_CASE("two ordinary instances negotiate a connection and exchange a packet")
     g_alice_established = 0;
     g_bob_established = 0;
 
-    // Nobody calls set_username: this is what a game gets out of the box. The two must still be
-    // different players, or each would see the other's advertisement as its own.
+    // A flush for every record cost 100 ms a frame, so ordinary ones share one flush a second.
     sdk_settings alice_settings;
     sdk_settings bob_settings;
     EOS_Platform_Options options = {};
@@ -484,8 +462,7 @@ TEST_CASE("two ordinary instances negotiate a connection and exchange a packet")
     REQUIRE(alice_net.peer_ids().size() == 1);
     REQUIRE(bob_net.peer_ids().size() == 1);
 
-    // Alice sends before anyone has agreed to anything. Delayed delivery is what a game uses to
-    // say "hold this until the connection comes up" — without it the packet would be dropped.
+    // Delayed delivery holds the packet until the peer agrees.
     EOS_P2P_SocketId socket = {};
     socket.ApiVersion = EOS_P2P_SOCKETID_API_LATEST;
     std::strncpy(socket.SocketName, "game", EOS_P2P_SOCKETID_SOCKETNAME_SIZE - 1);
@@ -567,8 +544,6 @@ TEST_CASE("two ordinary instances negotiate a connection and exchange a packet")
     platform::net_shutdown();
 }
 
-// The roster is what every other interface keys off, so a peer joining the mesh has to reach it.
-// Before the mesh told Connect about peers, this stayed empty no matter who turned up.
 TEST_CASE("connect learns about a peer that joins the mesh") {
     REQUIRE(platform::net_init());
 
@@ -623,8 +598,6 @@ TEST_CASE("connect learns about a peer that joins the mesh") {
     platform::net_shutdown();
 }
 
-// Matchmaking, for real: one instance hosts a game and the other finds it over the mesh and joins
-// it. This is the loop a co-op player actually walks through, with nothing faked in between.
 namespace {
 
 bool g_host_updated = false;
@@ -821,8 +794,7 @@ TEST_CASE("one instance hosts a game and another finds it and joins") {
 
     guest.active_release(guest_active);
 
-    // The guest quits to the menu. Its seat has to come back, or a few rounds of joining and
-    // leaving would fill the host's game with players who are not there.
+    // The seat has to come back.
     EOS_Sessions_DestroySessionOptions leave = {};
     leave.ApiVersion = EOS_SESSIONS_DESTROYSESSION_API_LATEST;
     leave.SessionName = "joined-game";
@@ -850,11 +822,7 @@ TEST_CASE("one instance hosts a game and another finds it and joins") {
     REQUIRE(g_join_result == EOS_EResult::EOS_Success);
     CHECK(host.active_registered_count(active) == 2);
 
-    // The guest has joined the host's session, so it holds a copy of it. When the guest searches,
-    // it must find exactly the one game -- the host's -- and not a second phantom match from the
-    // copy it merely joined. It asks the host (which answers, hosting) and seeds nothing of its own
-    // (a joined session is not something to find); a result of two would mean a session showing up
-    // once per member.
+    // Two results would mean that the guest also shows the session it only joined.
     EOS_Sessions_CreateSessionSearchOptions again_options = {};
     again_options.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
     again_options.MaxSearchResults = 10;
@@ -909,8 +877,6 @@ TEST_CASE("one instance hosts a game and another finds it and joins") {
     platform::net_shutdown();
 }
 
-// Rich presence, for real: one instance goes into a game and the other sees its status, its rich
-// text, and the join string a "join friend's game" button needs -- all over the mesh.
 namespace {
 
 bool g_presence_changed = false;
@@ -1012,8 +978,7 @@ TEST_CASE("one instance sets rich presence and another sees it over the mesh") {
     host.modification_release(modification);
     REQUIRE(g_e2e_set);
 
-    // Wait on the join string arriving: it is only ever set by SetPresence, never seeded, so it is
-    // the unambiguous signal that the host's update -- not just its opening presence -- got here.
+    // Only SetPresence sets the join string, so it shows that the host's update has arrived.
     EOS_Presence_GetJoinInfoOptions get = {};
     get.ApiVersion = EOS_PRESENCE_GETJOININFO_API_LATEST;
     get.LocalUserId = guest_epic;
@@ -1071,9 +1036,7 @@ TEST_CASE("one instance sets rich presence and another sees it over the mesh") {
     platform::net_shutdown();
 }
 
-// The reviewer's exact scenario: host A, participant B, searcher C. Once B has joined A's session,
-// a search by C must turn up that session once -- from its host -- and never a second copy echoed
-// by B, who only joined it.
+// The searcher must see the session once, from its host and not from the other member.
 namespace {
 
 struct mesh_node {
@@ -1307,8 +1270,6 @@ TEST_CASE("a host whose sessions do not fit one answer still lists those that do
     platform::net_shutdown();
 }
 
-// The connection-bound-identity hardening: once a peer is in the mesh, the socket a frame arrives
-// on decides who it is from, and a frame meant for someone else is not delivered.
 namespace {
 
 struct source_listener : i_run_network {
@@ -1379,8 +1340,6 @@ TEST_CASE("a frame tagged for a different game is not delivered") {
     platform::net_shutdown();
 }
 
-// Lobby matchmaking over the real mesh: one instance opens a lobby, another finds it and joins,
-// the member list propagates to both, and the owner can kick.
 namespace {
 
 bool g_l_created = false;
@@ -1535,8 +1494,7 @@ TEST_CASE("one instance opens a lobby and another finds it and joins") {
     EOS_HLobbyDetails result_details = 0;
     REQUIRE(guest.search_copy_result(search, &pick, &result_details) == EOS_EResult::EOS_Success);
 
-    // Join by id: we do not know who hosts the id until the host answers, so the join must learn the
-    // owner from the reply and settle on it -- not sit until the 5s deadline and report TimedOut.
+    // The host is unknown until it answers, and the join has to learn it from there.
     EOS_Lobby_JoinLobbyByIdOptions join = {};
     join.ApiVersion = EOS_LOBBY_JOINLOBBYBYID_API_LATEST;
     join.LobbyId = lobby_id.c_str();
@@ -1559,8 +1517,6 @@ TEST_CASE("one instance opens a lobby and another finds it and joins") {
     CHECK(lobby_member_count(host, lobby_id, host_id) == 2);
     CHECK(lobby_member_count(guest, lobby_id, guest_id) == 2);
 
-    // The host promotes the guest. Ownership moves on both sides, and the guest becomes the one who
-    // runs the lobby from now on.
     EOS_Lobby_PromoteMemberOptions promote = {};
     promote.ApiVersion = EOS_LOBBY_PROMOTEMEMBER_API_LATEST;
     promote.LobbyId = lobby_id.c_str();
@@ -1602,9 +1558,6 @@ TEST_CASE("one instance opens a lobby and another finds it and joins") {
     platform::net_shutdown();
 }
 
-// Review regression: only hosts answer lobby searches, so every returned lobby must be owned by
-// the connection that supplied it. Merely being an awaited peer must not let a responder redirect a
-// subsequent JoinLobby to an unrelated peer by naming that peer as LobbyOwnerUserId.
 TEST_CASE("an awaited lobby search peer cannot return a lobby owned by somebody else") {
     REQUIRE(platform::net_init());
 
@@ -1680,8 +1633,7 @@ TEST_CASE("an awaited lobby search peer cannot return a lobby owned by somebody 
     envelope.payload = writer.data();
     lobby.on_network_message(envelope);
 
-    // A malformed response is ignored and retried rather than satisfying the awaited peer. Its
-    // later well-formed empty answer completes the search without surfacing the forged owner.
+    // The malformed answer counts for nothing; the later empty one ends the search.
     lobby_search_response empty;
     empty.search_id = "1";
     byte_writer empty_writer;
@@ -1784,13 +1736,6 @@ TEST_CASE("an answer reaches only the session search that asked") {
     platform::net_shutdown();
 }
 
-// P2P packets used to ride the reliable mesh regardless of what the game asked for, so
-// EOS_EPacketReliability meant nothing: an unreliable packet was delivered reliably and in order,
-// and -- the part that actually hurts -- one lost segment held up every packet behind it, including
-// the ones that had arrived perfectly well. A game replicating movement would feel that.
-//
-// An unreliable packet now takes the datagram path, sealed under keys the handshake derived, and a
-// reliable one still takes the mesh. This watches which one each actually took.
 TEST_CASE("reliability picks the transport, and an unreliable packet really does take the datagram path") {
     REQUIRE(platform::net_init());
     g_request_count = 0;
@@ -1832,8 +1777,7 @@ TEST_CASE("reliability picks the transport, and an unreliable packet really does
     socket.ApiVersion = EOS_P2P_SOCKETID_API_LATEST;
     std::strncpy(socket.SocketName, "game", EOS_P2P_SOCKETID_SOCKETNAME_SIZE - 1);
 
-    // Open the connection with a reliable packet, so the datagram path plays no part in getting
-    // there and we are measuring only what happens once it is up.
+    // A reliable packet opens the connection, so only the next one tests the datagrams.
     const u8 hello[] = {0x01};
     EOS_P2P_SendPacketOptions send = {};
     send.ApiVersion = EOS_P2P_SENDPACKET_API_LATEST;
@@ -1885,8 +1829,7 @@ TEST_CASE("reliability picks the transport, and an unreliable packet really does
     REQUIRE(bob.receive_packet(&receive, &from, &from_socket, &channel, buffer, &written) ==
             EOS_EResult::EOS_Success);
 
-    // Now an unreliable one. Each peer learns where the other's datagrams go from a sealed
-    // advertisement, sent the moment they meet, so by now Alice knows where to aim.
+    // The port came with the sealed advertisement that each side sends on meeting.
     const u8 movement[] = {0x10, 0x20, 0x30, 0x40};
     send.Channel = 2;
     send.DataLengthBytes = sizeof(movement);
@@ -1943,10 +1886,6 @@ TEST_CASE("reliability picks the transport, and an unreliable packet really does
     platform::net_shutdown();
 }
 
-// An end-to-end check that Friends and UserInfo are driven by the real mesh, not just synthetic
-// events: two instances discover each other over loopback, log in through Connect (which is what
-// carries each one's display name), and each must then see the other as a friend under the
-// key-derived Epic id, with the name resolvable -- and lose it again when the peer hangs up.
 namespace {
 
 struct social_node {
@@ -2042,8 +1981,7 @@ TEST_CASE("two instances become friends over the mesh with names and part on han
         alice.friends.add_notify_friends_update(&notify, 0, on_e2e_friends_update);
     REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
 
-    // Bob's name reaches Alice only after the Connect handshake that follows peer adoption, so wait
-    // on the name itself: it proves the whole chain -- discovery, mesh, roster exchange -- ran.
+    // The name comes last, after discovery, mesh and login, so it shows that all of them ran.
     EOS_UserInfo_CopyUserInfoOptions copy = {};
     copy.ApiVersion = EOS_USERINFO_COPYUSERINFO_API_LATEST;
     copy.LocalUserId = alice.epic();
@@ -2071,8 +2009,6 @@ TEST_CASE("two instances become friends over the mesh with names and part on han
     CHECK(g_e2e_update_cur == EOS_EFriendsStatus::EOS_FS_Friends);
     CHECK(g_e2e_update_target == bob_epic);
 
-    // Bob's process goes away. Alice must notice the hangup and drop him as a friend, firing the
-    // reverse transition -- not wait out the advertisement timeout.
     const int updates_before_hangup = g_e2e_updates;
     bob.stop();
     for (int i = 0; i < 400 && alice.friend_count() != 0; i++) {
@@ -2152,8 +2088,7 @@ TEST_CASE("a real mesh writes its lifecycle into the trace") {
         return;
     }
 
-    // Both instances bound a discovery slot -- and a *different* one each, which is exactly what lets
-    // two copies on one machine find each other rather than mistake the other's advert for their own.
+    // Two instances with one slot would never have met.
     CHECK(text.find("\"event\":\"listen\"") != std::string::npos);
     CHECK(text.find("\"port\":45730") != std::string::npos);
     CHECK(text.find("\"port\":45731") != std::string::npos);
@@ -2169,8 +2104,7 @@ TEST_CASE("a real mesh writes its lifecycle into the trace") {
     CHECK(text.find("\"event\":\"drop\"") != std::string::npos);
     CHECK(text.find("\"reason\":\"local_shutdown\"") != std::string::npos);
 
-    // An adopted peer carries the cross-process fingerprint, which is what joins two traces; and the
-    // raw product user id never appears in either.
+    // The fingerprint joins two traces; the raw id must not show in either.
     CHECK(text.find("\"peer_fp\":\"" + peer_fingerprint(alice_id()) + "\"") !=
           std::string::npos);
     CHECK(text.find("\"peer_fp\":\"" + peer_fingerprint(bob_id()) + "\"") != std::string::npos);

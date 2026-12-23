@@ -197,8 +197,6 @@ TEST_CASE("Connect mapping flat ABI answers without a query and owns copy result
     REQUIRE((held != 0));
     CHECK(std::string(held->AccountId) == account_id);
 
-    // Unknown and malformed targets must not inherit the local mapping, and every failure zeros the
-    // caller's stale output value.
     EOS_ProductUserId unknown =
         fn_puid_from_string("fedcba9876543210fedcba9876543210");
     REQUIRE((unknown != 0));
@@ -217,8 +215,7 @@ TEST_CASE("Connect mapping flat ABI answers without a query and owns copy result
     CHECK(fn_copy_index(connect, &by_index, &info) == EOS_EResult::EOS_InvalidParameters);
     CHECK((info == 0));
 
-    // A copied info object owns its strings independently of the platform. A stale interface handle
-    // is rejected after release, while the handle-free release remains valid and idempotent.
+    // The copy outlives the platform; a second release does no harm.
     fn_release_platform(platform);
     CHECK(std::string(held->AccountId) == account_id);
     info = reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);

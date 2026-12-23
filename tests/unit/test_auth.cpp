@@ -394,8 +394,7 @@ TEST_CASE("a stale auth-token pointer cannot release a newer live token") {
         break;
     }
 
-    // Allocators with a quarantine may not reuse an address during this test. In that case the
-    // dangerous stale-pointer branch was not reachable, but all allocated tokens were released.
+    // An allocator may never use an address again; then only the releases were tested.
 }
 
 TEST_CASE("a stale id-token pointer cannot release a newer live token") {
@@ -511,8 +510,7 @@ TEST_CASE("callback backpressure does not transition Auth login or logout state"
     REQUIRE(g_status_count == 1);
     self = fx.auth.logged_in_account_by_index(0);
 
-    // Fill the slot with the ordinary second-login completion. A rejected logout must leave the
-    // established session and its status unchanged.
+    // The second login's completion takes the only slot, so the logout is refused.
     fx.do_login(0);
     REQUIRE(fx.callbacks.retained_callback_count() == 1);
     EOS_Auth_LogoutOptions logout = {};

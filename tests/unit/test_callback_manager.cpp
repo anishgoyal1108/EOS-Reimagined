@@ -887,9 +887,7 @@ TEST_CASE("callback owner calls do not hold the manager container lock") {
     mgr.register_frame(&owner);
     mgr.register_callbacks(&owner);
 
-    // Reproduce the old owner-lock -> manager-lock / manager-lock -> owner-lock cycle. Tick is
-    // allowed to reach the owner while this thread holds the owner lock; add_callback must still
-    // acquire the manager immediately because Tick released it before invoking the owner.
+    // Tick must not hold the manager's lock while it waits for the owner's, or the two deadlock.
     owner.owner_mutex.lock();
     std::thread tick_thread([&]() { mgr.tick(); });
     while (!owner.attempting_owner_lock.load()) {
@@ -999,8 +997,7 @@ TEST_CASE("requeued unready callbacks release owner leases before cross-thread u
         finished->store(true);
     });
     if (!wait_for_completion(finished)) {
-        // Keep the blocked worker's references alive so a regression is reported as a bounded
-        // test failure instead of hanging the entire test process.
+        // A failure must not hang the whole run.
         unregister_thread.detach();
         manager.release();
         owner.release();
@@ -1380,8 +1377,7 @@ TEST_CASE("callback retention rejects newest overflow and preserves deferred wor
     CHECK(owner.freed == 1);
     CHECK(g_bounded_allocations.load() == 2);
 
-    // The first unresolved completion consumes the tiny budget but remains retained. Carrying it
-    // to a later tick must neither duplicate its retention charge nor discard the second item.
+    // The first completion is kept and must be counted only once.
     mgr.tick();
     CHECK(owner.readiness_checks == 1);
     CHECK(mgr.retained_callback_count() == 2);

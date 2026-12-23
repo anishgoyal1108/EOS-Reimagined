@@ -60,9 +60,7 @@ struct presence_fixture {
         return id_registry::instance().get_epic_account_id(settings.epic_account_id());
     }
 
-    // A peer joins the mesh carrying the epic account id its key derives -- the only account it may
-    // ever speak for. In production the router computes that from the key the handshake proved; here
-    // we say outright what that key would have derived.
+    // The router derives this id from the key; here the test names it.
     void meets(const std::string& peer_id, const std::string& epic_id) {
         net_envelope event;
         event.type_tag = static_cast<u16>(message_type::peer_connected);
@@ -466,7 +464,7 @@ TEST_CASE("a released modification stops working and can be released again safel
     fx.presence.modification_release(0);
 }
 
-// --- Inbound presence over the wire, hostile and benign ---
+// Inbound presence over the wire, hostile and benign
 namespace {
 
 i32 g_change_count = 0;
@@ -496,13 +494,7 @@ presence_info remote_presence(const std::string& epic_id, i32 status) {
 
 } // namespace
 
-// A peer speaks only for the account its own key derives, so it cannot overwrite a friend's presence
-// -- or their join string, which is what a "join friend's game" click follows.
-//
-// This used to be first-writer-wins: whoever announced an account first kept it, which was the most
-// that could be done while identity on the mesh was self-asserted. It is not any more, so an attacker
-// cannot take the account by racing for it either. We check the harder order: the attacker goes
-// *first*, and still does not get it.
+// The attacker goes first and still does not get the account.
 TEST_CASE("a peer cannot speak for an account its key does not derive") {
     presence_fixture fx;
     const std::string victim(32, 'c');
@@ -580,9 +572,6 @@ TEST_CASE("an inbound presence with trailing bytes is rejected") {
     CHECK(fx.presence.has_presence(&has) == EOS_FALSE);
 }
 
-// A peer that sends rubbish must not poison the account it does own: the next thing it sends, if it
-// is well formed, still lands. It is the same peer both times, because an account has exactly one
-// peer whose key derives it.
 TEST_CASE("a peer's invalid presence does not block its own later valid one") {
     presence_fixture fx;
     const std::string friend_id(32, 'e');
@@ -679,8 +668,6 @@ TEST_CASE("presence data records cannot exceed the ABI cap across modifications"
     fx.apply(second);
     CHECK(g_set_result == EOS_EResult::EOS_LimitExceeded);
 
-    // The overflow changed nothing: the presence still holds exactly the cap, and the extra key
-    // never made it in -- so what we broadcast stays decodable by every peer.
     EOS_Presence_CopyPresenceOptions copy = {};
     copy.ApiVersion = EOS_PRESENCE_COPYPRESENCE_API_LATEST;
     copy.LocalUserId = fx.me();

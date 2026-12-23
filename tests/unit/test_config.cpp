@@ -11,8 +11,6 @@ using namespace eosr;
 
 namespace {
 
-// A config_source backed by plain maps, so a test states exactly what the environment and the parsed
-// file hold and nothing touches the real environment or disk.
 struct fake_source : config_source {
     std::map<std::string, std::string> envs;
     std::map<std::string, std::string> file_strings;
@@ -21,8 +19,7 @@ struct fake_source : config_source {
     std::map<std::string, bool> file_flags;
     std::map<std::string, std::vector<std::string> > file_string_arrays;
 
-    // A key lives in at most one of the typed maps, so "present in some other map" is exactly the
-    // wrong-type case the real JSON source will report.
+    // Present under another type is the wrong-type case.
     bool present(const std::string& key) const {
         return file_strings.count(key) != 0 || file_ints.count(key) != 0 ||
                file_pairs.count(key) != 0 || file_flags.count(key) != 0 ||
@@ -614,8 +611,7 @@ TEST_CASE("an invalid environment label falls through to the file label") {
 TEST_CASE("a known file key with the wrong type produces a diagnostic") {
     config_defaults defaults = make_defaults();
     fake_source source;
-    // This models {"trace_max_bytes":"not-an-integer"}. The typed source can currently report only
-    // "not an integer value was returned", which is indistinguishable from a missing key.
+    // A file with {"trace_max_bytes":"not-an-integer"}.
     source.file_strings["trace_max_bytes"] = "not-an-integer";
 
     const resolved_config config = resolve_config(source, defaults);
@@ -661,7 +657,7 @@ TEST_CASE("the run directory comes from EOSR_RUN_DIR or is left for the auto pat
     CHECK(resolve_config(runner, defaults).run_dir == "/runs/alice-run-1");
 }
 
-// --- Emulator options the game never supplies (parity with the wider Epic-emulator ecosystem). ---
+// Emulator options the game never supplies (parity with the wider Epic-emulator ecosystem)
 
 TEST_CASE("the defaults are a working LAN emulator with logging and tracing off") {
     fake_source none;
@@ -788,8 +784,7 @@ TEST_CASE("a wrong-typed boolean is a diagnostic, not a silent default") {
 }
 
 TEST_CASE("options we cannot honour are reported rather than silently ignored") {
-    // Identity is derived from the profile key and recomputed by every peer from the key the
-    // handshake proves, so an id we merely claimed would be rejected by the peers it must reach.
+    // Ids come from the key, so a configured one would be refused by every peer.
     fake_source ids;
     ids.file_strings["epicid"] = "00112233445566778899aabbccddeeff";
     ids.file_strings["productuserid"] = "ffeeddccbbaa99887766554433221100";

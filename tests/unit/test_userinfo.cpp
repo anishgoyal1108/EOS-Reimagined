@@ -78,8 +78,6 @@ struct userinfo_fixture {
         return id_registry::instance().get_epic_account_id(s);
     }
 
-    // A peer joins carrying its key-derived epic id, and announces its display name over the roster
-    // the way Connect learns it.
     void meets(const std::string& peer_puid, const std::string& epic_id, const std::string& name) {
         net_envelope join;
         join.type_tag = static_cast<u16>(message_type::peer_connected);
@@ -296,9 +294,6 @@ TEST_CASE("there are no external accounts to query or copy") {
     CHECK((ext == 0));
 }
 
-// Review regression: all three CopyExternal* contracts explicitly distinguish a missing output
-// pointer (InvalidParameters) from a well-formed lookup that has no cached entry (NotFound).  An
-// empty external-account cache does not make the mandatory output pointer optional.
 TEST_CASE("external user-info copies reject a null output pointer") {
     userinfo_fixture fx;
 
@@ -343,9 +338,6 @@ TEST_CASE("the best display name is the epic one, on the epic platform") {
     release_best_display_name(out);
 }
 
-// Review regression: the only cached name is an Epic display name.  Asking specifically for Steam
-// cannot succeed by returning those same bytes with PlatformType changed to Steam; that asserts a
-// linked platform identity which the implementation says it does not have.
 TEST_CASE("a platform-specific best name is indeterminate without that linked account") {
     userinfo_fixture fx;
     fx.meets(peer_puid, peer_epic, "Kasparov");
@@ -375,8 +367,6 @@ TEST_CASE("userinfo copies report an incompatible version distinctly") {
     options.LocalUserId = fx.me();
     options.TargetUserId = fx.me();
     EOS_UserInfo* out = reinterpret_cast<EOS_UserInfo*>(1);
-    // The API contract names EOS_IncompatibleVersion for this case.  Collapsing it into
-    // InvalidParameters hides an ABI mismatch from the game and from the upcoming alpha trace.
     CHECK(fx.userinfo.copy_user_info(&options, &out) == EOS_EResult::EOS_IncompatibleVersion);
     CHECK((out == 0));
 

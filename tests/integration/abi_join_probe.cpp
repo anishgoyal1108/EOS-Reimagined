@@ -1,10 +1,4 @@
-// Two SDK instances mesh over loopback discovery. One hosts a lobby; the other registers
-// EOS_Lobby_AddNotifyJoinLobbyAccepted. This same process then acts as the external companion: it
-// connects to the joiner's loopback control port, handshakes, lists candidates, finds the host, and
-// sends "join". The joiner's callback fires on its next tick; from inside that callback the test
-// resolves the lobby handle with EOS_Lobby_CopyLobbyDetailsHandleByUiEventId, joins, and finally
-// acknowledges the event -- proving the whole callback -> copy -> join -> ack sequence through the
-// real C ABI, with no game-specific shortcut. See wiki/developers/internals/companion-client.qmd.
+// Two SDK instances mesh; this process plays the companion too and sends a join to one of them.
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -189,8 +183,7 @@ void EOS_CALL on_join_lobby(const EOS_Lobby_JoinLobbyCallbackInfo* info) {
     g_join_result = info->ResultCode;
 }
 
-// Fires on the joiner's own tick, exactly like any other EOS callback. Per the test matrix, resolve
-// the details handle and start the join from inside the callback.
+// The join is started inside the callback, as a game would do it.
 void EOS_CALL on_join_lobby_accepted(const EOS_Lobby_JoinLobbyAcceptedCallbackInfo* info) {
     g_join_accepted = true;
     g_join_local = info->LocalUserId;
@@ -368,10 +361,7 @@ int fail(const std::string& result_path, const std::string& reason) {
     return 1;
 }
 
-// ---- companion side: a tick-driven client of the loopback control channel -------------------
-//
-// The SDK services its listener only from EOS_Platform_Tick, and that tick runs on this same thread,
-// so the client must never block: it drives the platform between socket operations.
+// The SDK answers only in Tick, on this same thread, so the client ticks between its socket calls.
 
 struct ctrl_conn {
     eosr::platform::socket sock;
@@ -568,8 +558,7 @@ bool ctrl_join(const sdk_api& api, EOS_HPlatform platform, ctrl_conn& c, uint64_
     return true;
 }
 
-// Find and connect to the control port of this very instance, told apart from the host by matching
-// our own product user id in the handshake reply. Returns the run nonce for later commands.
+// Told from the host's port by the product user id in the handshake.
 bool connect_to_own_control_port(const sdk_api& api, EOS_HPlatform platform,
                                  const std::string& own_puid, ctrl_conn& out, uint64_t& nonce_out) {
     for (uint32_t port = 55830; port <= 55839; port++) {
@@ -722,8 +711,7 @@ int main(int argc, char** argv) {
         return fail(result_path, "distinct_identity");
     }
 
-    // Both sides wait until the mesh has actually formed, so a targeted resolve reaches the host and
-    // JoinLobby recognizes it as a met peer.
+    // JoinLobby takes only a host that it has met.
     EOS_Friends_GetFriendsCountOptions count_options = {};
     count_options.ApiVersion = EOS_FRIENDS_GETFRIENDSCOUNT_API_LATEST;
     count_options.LocalUserId = g_local_epic;

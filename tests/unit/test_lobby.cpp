@@ -263,10 +263,7 @@ struct lobby_fixture {
     }
 };
 
-// A deterministic transport that replaces message_router's socket path in unit tests. It receives
-// the exact top-level envelope bytes produced by the real router serialization gate, routes them
-// by the real destination field, and overwrites source_id on delivery with the attached endpoint's
-// identity just as the authenticated peer channel does. Tickets control those captured bytes.
+// Holds the router's own bytes, so a test chooses which message arrives, when, and which is lost.
 class lobby_fault_transport {
 public:
     typedef u64 ticket;
@@ -307,9 +304,7 @@ public:
         rejections_.push_back(rule);
     }
 
-    // Peer lifecycle messages are synthesized by the real router rather than accepted from wire
-    // bytes. Queue the same authenticated event and deliver listeners in platform registration
-    // order (Connect before Lobby).
+    // The router makes these events itself. Connect hears them before Lobby, as in the platform.
     ticket schedule_disconnect(lobby_fixture& target,
                                const std::string& authenticated_source_id,
                                u64 delay_steps = 0) {
@@ -338,10 +333,7 @@ public:
                                    route::connect_then_lobby);
     }
 
-    // A physical peer link cannot continue carrying application traffic after its disconnect
-    // lifecycle fires. Retire both directions, discard every already-captured envelope on that
-    // link, then deliver the authenticated peer_disconnected event to Connect and Lobby at both
-    // endpoints in platform registration order.
+    // Drops all that is still under way between the two, then tells both sides.
     bool disconnect_link(lobby_fixture& first, lobby_fixture& second) {
         const std::string first_id = first.settings.product_user_id();
         const std::string second_id = second.settings.product_user_id();
@@ -452,8 +444,7 @@ public:
 
     void advance(u64 steps = 1) { current_step_ += steps; }
 
-    // Calling deliver with selected tickets is the explicit reordering mechanism. A ticket that
-    // is still delayed remains queued and returns false.
+    // A ticket that is still delayed stays in the queue.
     bool deliver(ticket id) {
         std::map<ticket, queued_envelope>::iterator it = queued_.find(id);
         if (it == queued_.end() || it->second.due_step > current_step_) {
@@ -554,8 +545,7 @@ private:
             return true;
         }
 
-        // A real broadcast is independently sealed for every authenticated peer. Preserve one
-        // ticket per attached destination so dropping one copy cannot affect another.
+        // One ticket for each receiver, so one copy can be lost alone.
         bool captured = false;
         std::map<std::string, lobby_fixture*>::iterator target = endpoints_.begin();
         for (; target != endpoints_.end(); ++target) {
@@ -1084,10 +1074,7 @@ TEST_CASE("modifying a lobby keeps what it was not asked to change") {
     fx.lobby.details_release(details);
 }
 
-// Risk of Rain 2 keeps the LobbyDetails handle it copied when entering its local lobby. It stages a
-// member attribute through UpdateLobby and immediately reads that attribute back through the same
-// handle. A frozen copy returns EOS_NotFound forever, so the game reissues UpdateLobby every frame
-// and eventually passes a PlatformID with a null key to its avatar cache.
+// Risk of Rain 2 keeps this handle and reads its own change back through it.
 TEST_CASE("an owned lobby details handle reflects committed local member attributes") {
     lobby_fixture fx;
     const std::string id =
@@ -1233,8 +1220,7 @@ TEST_CASE("only the owner may kick or promote") {
     self_member.user_id = other.settings.product_user_id();
     infos.members.push_back(owner_member);
     infos.members.push_back(self_member);
-    // seed a joined lobby directly through the join path is complex; kicking a non-hosted lobby id
-    // that we do not have returns NotFound, which is also a refusal to act as a non-owner.
+    // A lobby that is not ours to kick from answers NotFound.
     kick.LobbyId = joined_id.c_str();
     kick.LocalUserId = other.me();
     other.lobby.kick_member(&kick, 0, on_kick);
@@ -1242,8 +1228,6 @@ TEST_CASE("only the owner may kick or promote") {
     CHECK(g_simple_result == EOS_EResult::EOS_NotFound);
 }
 
-// The connection now authenticates the sender, so a forged member op from a peer that is not the
-// owner cannot rewrite a lobby's roster.
 TEST_CASE("a forged join verdict from a non-owner is ignored") {
     lobby_fixture fx;
     const std::string id = fx.host("Coop", 4, EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED);
@@ -1286,9 +1270,7 @@ TEST_CASE("a released lobby sub-handle stops working and can be released again s
     fx.lobby.details_release(0);
 }
 
-// The Find error paths used to route through the id-writing delivery, overflowing the Find callback
-// (which has no LobbyId) on Windows and leaking the string everywhere. A search with nothing set
-// must fail cleanly -- and, under ASan, leak nothing.
+// The Find callback has no LobbyId, so writing one went past its end.
 TEST_CASE("a search with nothing to look for fails cleanly") {
     lobby_fixture fx;
     EOS_Lobby_CreateLobbySearchOptions search_options = {};
@@ -1307,8 +1289,6 @@ TEST_CASE("a search with nothing to look for fails cleanly") {
     fx.lobby.search_release(search);
 }
 
-// A peer that is not our lobby's owner cannot overwrite our view of it by sending a lobby_infos
-// that names itself the owner.
 TEST_CASE("a non-owner cannot seize a lobby we are in") {
     lobby_fixture fx;
     const std::string lobby_id(32, 'e');
@@ -1345,8 +1325,6 @@ TEST_CASE("a non-owner cannot seize a lobby we are in") {
     fx.lobby.details_release(details);
 }
 
-// Abrupt disconnect has no signed cutover. Fail closed rather than let survivors with different
-// cached rosters elect different authorities; graceful owner LeaveLobby still migrates explicitly.
 TEST_CASE("an abrupt owner disconnect closes a migration-enabled lobby safely") {
     lobby_fixture fx;
     const std::string lobby_id(32, '7');
@@ -1368,8 +1346,6 @@ TEST_CASE("an abrupt owner disconnect closes a migration-enabled lobby safely") 
     CHECK(details == 0);
 }
 
-// Review regression: this notification is specifically for member data changes. A host broadcast
-// carrying a changed member attribute must identify that member, not only raise LobbyUpdateReceived.
 TEST_CASE("a replicated member attribute change fires the member-update notification") {
     lobby_fixture fx;
     const std::string lobby_id(32, '9');
@@ -1418,13 +1394,11 @@ TEST_CASE("captured RoR2 CreateLobby v9 permission starts presence-only and beco
     options.ApiVersion = 9; // RoR2 1.4.0 / managed EOS SDK 1.16.1
     options.LocalUserId = fx.me();
     options.MaxLobbyMembers = 4;
-    // All four calls in the authorized build-21587608 capture used JoinViaPresence. RoR2 changes
-    // the lobby to PublicAdvertised later through a modification when the player selects Public.
+    // Risk of Rain 2 creates every lobby so and makes it public later.
     options.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_JOINVIAPRESENCE;
     options.bPresenceEnabled = EOS_TRUE;
     options.bAllowInvites = EOS_TRUE;
-    // The bucket and remaining zero/default fields are retained from the earlier static fixture;
-    // the authorized proxy did not decode those fields, so they are not called runtime-observed.
+    // Risk of Rain 2's bucket.
     options.BucketId = "gbx_internal";
 
     fx.lobby.create_lobby(&options, 0, on_create);
@@ -1521,8 +1495,6 @@ TEST_CASE("a joined member waits for the owner's attribute echo before changing 
     EOS_HLobbyModification modification = 0;
     REQUIRE(fx.lobby.update_lobby_modification(&open, &modification) == EOS_EResult::EOS_Success);
 
-    // A member modification handle may stage only that member's attributes. Every lobby-wide
-    // mutator fails at the setter so UpdateLobby cannot report success for an ignored change.
     EOS_LobbyModification_SetBucketIdOptions bucket = {};
     bucket.ApiVersion = EOS_LOBBYMODIFICATION_SETBUCKETID_API_LATEST;
     bucket.BucketId = "not-the-owner";
@@ -1585,8 +1557,7 @@ TEST_CASE("a joined member waits for the owner's attribute echo before changing 
     update.LobbyModificationHandle = modification;
     fx.lobby.update_lobby(&update, 0, on_update_lobby);
 
-    // The request has only been sent: the joined client must not install its own proposal or fire
-    // the notification until the authenticated owner returns the authoritative snapshot.
+    // Until the owner answers, nothing may change here.
     EOS_HLobbyDetails before = fx.details_for(lobby_id);
     EOS_LobbyDetails_GetMemberAttributeCountOptions count = {};
     count.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERATTRIBUTECOUNT_API_LATEST;
@@ -1692,8 +1663,7 @@ TEST_CASE("UpdateLobby rebases a stale member delta onto newer serialized lobby 
     const std::string lobby_id = join_over_fault_transport(
         host, client, faults, "stale-member-delta", true);
 
-    // Open and stage the client's member-only change before the host advances the authoritative
-    // snapshot. The handle's lobby-wide fields are consequently stale when it is submitted.
+    // Staged before the host's change, so the handle's lobby fields are stale.
     EOS_Lobby_UpdateLobbyModificationOptions open = {};
     open.ApiVersion = EOS_LOBBY_UPDATELOBBYMODIFICATION_API_LATEST;
     open.LocalUserId = client.me();
@@ -1736,8 +1706,7 @@ TEST_CASE("UpdateLobby rebases a stale member delta onto newer serialized lobby 
     REQUIRE(faults.deliver(newer_snapshot));
     client.callbacks.tick();
 
-    // Applying the stale handle sends only its staged member delta. Exercise the real serialized
-    // request, authoritative response, and rebroadcast rather than injecting either snapshot.
+    // Only the member's change may go out.
     g_simple_result = EOS_EResult::EOS_UnexpectedError;
     g_simple_callback_count = 0;
     update.LobbyModificationHandle = stale_member_change;
@@ -1848,8 +1817,7 @@ TEST_CASE("a host notifies when it accepts a member attribute update") {
     fx.callbacks.tick();
     CHECK(g_member_update_count == 1);
 
-    // U2 is based on U1's member revision. Once accepted, a delayed U1-shaped request with a new
-    // request id is stale and cannot overwrite U2.
+    // Built on the first change, so a late copy of that one is stale.
     lobby_member_update second = change;
     second.request_id = 79;
     second.expected_lobby_revision = 3;
@@ -2149,8 +2117,6 @@ TEST_CASE("a RoR2 LobbyUpdate-only host observes authoritative roster changes") 
           id_registry::instance().get_product_user_id(peer_id));
     host.lobby.details_release(details);
 
-    // The exact admission replay is answered from the cache and cannot duplicate either the
-    // member record or the generic notification RoR2 consumes.
     inject_message(host, message_type::lobby_join_request, peer_id, join);
     host.callbacks.tick();
     CHECK(g_lobby_update_count == 1);
@@ -2202,8 +2168,7 @@ TEST_CASE("an evicted mutation response does not make its request executable aga
           static_cast<i32>(EOS_EResult::EOS_Success));
     REQUIRE(faults.drop(response));
 
-    // Overflow the exact 32-response per-peer cache with newer accepted mutation IDs. The shared
-    // sliding replay window must still remember the old operation after its response bytes vanish.
+    // The exact answer is pushed out of its cache; the replay window still knows the id.
     lobby_leave_request churn = old_leave;
     for (u64 request_id = 1001; request_id <= 1040; ++request_id) {
         churn.request_id = request_id;
@@ -2289,8 +2254,6 @@ TEST_CASE("a sole hosted member LeaveLobby erases the lobby before its callback"
     CHECK(g_simple_result == EOS_EResult::EOS_Success);
 }
 
-// Review regression: peers already in a lobby learn roster changes through lobby_infos. They still
-// need the documented JOINED status event for the new member, just as the host receives locally.
 TEST_CASE("a replicated roster addition fires the member-status notification") {
     lobby_fixture fx;
     const std::string lobby_id(32, 'b');
@@ -2317,8 +2280,6 @@ TEST_CASE("a replicated roster addition fires the member-status notification") {
     fx.lobby.remove_notify(note);
 }
 
-// Review regression: kick_member sends this exact lobby_destroy payload to the removed member. The
-// receiver needs a reason on the wire so it can report KICKED instead of conflating it with closure.
 TEST_CASE("a member removed by a kick receives KICKED rather than CLOSED") {
     lobby_fixture fx;
     const std::string lobby_id(32, '3');
@@ -2347,8 +2308,6 @@ TEST_CASE("a member removed by a kick receives KICKED rather than CLOSED") {
     fx.lobby.remove_notify(note);
 }
 
-// Review regression: the public search contract caps results at 200 and returns
-// IncompatibleVersion for an option layout newer than the implementation understands.
 TEST_CASE("lobby search rejects an excessive result limit and incompatible option version") {
     lobby_fixture fx;
     EOS_Lobby_CreateLobbySearchOptions create = {};
@@ -2369,8 +2328,6 @@ TEST_CASE("lobby search rejects an excessive result limit and incompatible optio
     fx.lobby.search_release(search);
 }
 
-// Review regression: LobbyId, TargetUserId, and parameter searches are three mutually exclusive
-// modes. The API explicitly says Find fails when callers combine them.
 TEST_CASE("lobby search find rejects mutually exclusive criteria used together") {
     lobby_fixture fx;
     const std::string lobby_id =
@@ -2400,8 +2357,6 @@ TEST_CASE("lobby search find rejects mutually exclusive criteria used together")
     fx.lobby.search_release(search);
 }
 
-// Review regression: JoinLobbyById is opt-in. A lobby created with the default false flag must
-// report that policy through its details (and the network join path must enforce the same value).
 TEST_CASE("a lobby does not enable join-by-id when creation left it disabled") {
     lobby_fixture fx;
     const std::string lobby_id =
@@ -2415,10 +2370,7 @@ TEST_CASE("a lobby does not enable join-by-id when creation left it disabled") {
     fx.lobby.details_release(details);
 }
 
-// EOS_Lobby_CreateLobbyOptions has grown from four fields to seventeen. A game built against an
-// older SDK passes the shorter struct, and BucketId and LobbyId are pointers we would otherwise
-// build a std::string from -- out of whatever the game happened to have next in memory.
-// Spec: version cascade (the SDK's numbered option structs)
+// The struct has grown from four fields to seventeen, two of them pointers.
 TEST_CASE("an older CreateLobby struct is not read past its end") {
     lobby_fixture fx;
 
@@ -2448,8 +2400,7 @@ TEST_CASE("an older CreateLobby struct is not read past its end") {
         EOS_LobbyDetails_Info* info = 0;
         REQUIRE(fx.lobby.details_copy_info(details, &info) == EOS_EResult::EOS_Success);
         REQUIRE(info != 0);
-        // Invites were allowed before a game could say otherwise, so the poisoned EOS_FALSE is not
-        // what decided this -- and neither RTC nor join-by-id existed to be turned on.
+        // Invites were always on before the field; RTC and join-by-id did not exist.
         CHECK(info->bAllowInvites == EOS_TRUE);
         CHECK(info->bRTCRoomEnabled == EOS_FALSE);
         CHECK(info->bAllowJoinById == EOS_FALSE);
@@ -2468,9 +2419,6 @@ TEST_CASE("an older CreateLobby struct is not read past its end") {
     }
 }
 
-// Historical SDK headers close two of the conservative gaps: LobbyId is already present in
-// CreateLobby v7, and bEnableJoinById is present in v8. Those versions must not lose fields their
-// own callers genuinely supplied merely because later numbered headers are scarce.
 TEST_CASE("CreateLobby honors fields proved present by the version-7 and version-8 headers") {
     lobby_fixture fx;
     EOS_Lobby_CreateLobbyOptions options = {};
@@ -2735,8 +2683,7 @@ TEST_CASE("the 4097th Lobby callback is dropped without retaining a pending join
     const std::size_t limit = callback_manager::default_callback_retention_limit();
     REQUIRE(limit == 4096);
 
-    // Fill the platform's real one-shot callback queue through sdk_lobby. These completed invalid
-    // calls are deliberately left unticked so the next Lobby operation is the drop-newest item.
+    // Completed calls that no tick has delivered yet fill the queue.
     for (std::size_t i = 0; i < limit; ++i) {
         fx.lobby.join_lobby_by_id(0, 0, on_join_by_id);
     }
@@ -2752,8 +2699,6 @@ TEST_CASE("the 4097th Lobby callback is dropped without retaining a pending join
     join.LocalUserId = fx.me();
     fx.lobby.join_lobby_by_id(&join, 0, on_join_by_id); // callback number 4097
 
-    // Rejection synchronously releases the frame_result, but must neither dereference its erased
-    // pending map entry nor leave the optimistic joining lobby behind.
     CHECK(fx.callbacks.retained_callback_count() == limit);
     CHECK(fx.lobby.pending_operation_count() == 0);
     EOS_Lobby_CopyLobbyDetailsHandleOptions copy = {};
@@ -2765,8 +2710,6 @@ TEST_CASE("the 4097th Lobby callback is dropped without retaining a pending join
     CHECK(details == 0);
     CHECK(g_join_by_id_callback_count == 0);
 
-    // Once the retained work drains, the same operation can be accepted normally. The dropped
-    // callback never fires later and cannot reserve a phantom slot.
     fx.callbacks.tick();
     CHECK(g_join_by_id_callback_count == static_cast<int>(limit));
     CHECK(fx.callbacks.retained_callback_count() == 0);
@@ -2804,8 +2747,7 @@ TEST_CASE("the join-operation cap rejects a second unique lobby without reservin
     CHECK(rejected.result == EOS_EResult::EOS_TooManyRequests);
     CHECK(client.lobby.pending_operation_count() == 1);
 
-    // Raising the test-only limit lets the exact rejected ID start normally, proving the rejected
-    // attempt did not leave either a pending operation or an optimistic hidden lobby record.
+    // The refused attempt left nothing behind that could block this one.
     client.lobby.set_join_operation_limit_for_test(2);
     join_by_id_capture retried;
     client.lobby.join_lobby_by_id(&join, &retried, on_join_by_id_capture);
@@ -2827,8 +2769,7 @@ TEST_CASE("the real Lobby callback cap rejects state and network transitions ato
     join_request.member.user_id = peer_id;
     inject_message(fx, message_type::lobby_join_request, peer_id, join_request);
 
-    // The host helper has delivered its create completion. Reset the callback sentinels so any
-    // accidental delivery from a rejected operation is directly observable below.
+    // Reset, so a callback from a refused call would show.
     g_create_result = EOS_EResult::EOS_UnexpectedError;
     g_lobby_id.clear();
     g_simple_result = EOS_EResult::EOS_UnexpectedError;
@@ -2923,8 +2864,6 @@ TEST_CASE("the real Lobby callback cap rejects state and network transitions ato
     release_lobby_details_info(info);
     fx.lobby.details_release(details);
 
-    // Draining the real production cap restores admission; the exact staged update now commits
-    // and emits one authoritative broadcast to the surviving member.
     fx.callbacks.tick();
     REQUIRE(fx.callbacks.retained_callback_count() == 0);
     CHECK(g_join_by_id_callback_count == static_cast<int>(limit));
@@ -2970,8 +2909,7 @@ TEST_CASE("a callback-cap rejection preserves completed Lobby search results and
     REQUIRE(g_find_result == EOS_EResult::EOS_Success);
     REQUIRE(fx.lobby.search_result_count(search) == 1);
 
-    // Ask a different question next. Until that Find is admitted, the prior completed result is
-    // still the public contents of this search handle.
+    // Until this Find is accepted, the last results stay readable.
     by_id.LobbyId = "cap-search-missing";
     REQUIRE(fx.lobby.search_set_lobby_id(search, &by_id) == EOS_EResult::EOS_Success);
     g_find_result = EOS_EResult::EOS_UnexpectedError;
@@ -3006,9 +2944,7 @@ TEST_CASE("a callback-cap rejection preserves completed Lobby search results and
     fx.callbacks.tick();
     REQUIRE(fx.callbacks.retained_callback_count() == 0);
 
-    // If the rejected call had left `searching` set, this would queue EOS_AlreadyPending instead
-    // of installing a real pending find. Successful retry proves both pending and search state were
-    // rolled back, and no rejected operation can later complete.
+    // If `searching` had stayed set, this would answer EOS_AlreadyPending.
     fx.lobby.search_find(search, &find, 0, on_find);
     CHECK(fx.callbacks.retained_callback_count() == 1);
     CHECK(fx.lobby.pending_operation_count() == 1);
@@ -3091,9 +3027,7 @@ TEST_CASE("an evicted accepted join cannot re-add a member after leave") {
     REQUIRE(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_LEFT);
     g_member_status_count = 0;
 
-    // Churn beyond the per-peer exact-response window with newer, well-formed join operations that
-    // target absent lobbies. The original accepted response is now evicted, but its id remains at
-    // or below the bounded source watermark.
+    // Pushes the first answer out of its cache; its id stays below the replay window's floor.
     lobby_join_request churn = accepted;
     for (u64 id = 100; id < 140; ++id) {
         churn.request_id = id;
@@ -3112,8 +3046,6 @@ TEST_CASE("an evicted accepted join cannot re-add a member after leave") {
     CHECK(fx.lobby.details_member_count(details, &count) == 1);
     fx.lobby.details_release(details);
 
-    // A genuinely newer operation is still allowed, so the anti-replay check cannot turn into a
-    // permanent ban after rejecting the stale id.
     accepted.request_id = 200;
     inject_message(fx, message_type::lobby_join_request, peer_id, accepted);
     fx.callbacks.tick();
@@ -3135,8 +3067,7 @@ TEST_CASE("an evicted accepted join cannot re-add a member after leave") {
     REQUIRE(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_LEFT);
     g_member_status_count = 0;
 
-    // A disconnect retires the authenticated source epoch and its bounded watermark. A fresh
-    // connection from the same stable product-user id may restart its local request counter.
+    // A new connection may count its requests from the start again.
     net_envelope disconnected;
     disconnected.type_tag = static_cast<u16>(message_type::peer_disconnected);
     disconnected.source_id = peer_id;
@@ -3476,8 +3407,7 @@ TEST_CASE("the fault transport captures and reorders real serialized Lobby searc
     REQUIRE_FALSE(faults.serialized(requests[1]).empty());
     CHECK(faults.serialized(requests[0]) != faults.serialized(requests[1]));
 
-    // Release the second real router envelope first, then the first. Each response is likewise held
-    // as serialized top-level bytes until the opposite order is selected explicitly.
+    // In the opposite order.
     REQUIRE(faults.deliver(requests[1]));
     REQUIRE(faults.deliver(requests[0]));
     const std::vector<lobby_fault_transport::ticket> responses = faults.matching(
@@ -3561,8 +3491,7 @@ TEST_CASE("an in-flight Lobby search owns immutable query and result-cap snapsho
     REQUIRE(faults.drop(first_request));
     REQUIRE(faults.drop(second_request));
 
-    // These setters configure the next Find. They must not rewrite this Find's validation, cap,
-    // or retry bytes after the original request has been admitted.
+    // These are for the next Find and must not change the running one.
     EOS_Lobby_AttributeData next =
         string_attr(EOS_LOBBY_SEARCH_BUCKET_ID, "snapshot-next");
     parameter.Parameter = &next;
@@ -3820,8 +3749,7 @@ TEST_CASE("a lost join response retries the same pending join and then completes
     REQUIRE_FALSE(first_request_bytes.empty());
     REQUIRE(faults.deliver(first_request));
 
-    // Drop the response actually emitted by the authoritative host. Tick must resend byte-for-byte
-    // the same top-level join envelope after the production 250 ms retry interval.
+    // The retry after 250 ms must be the same bytes.
     const lobby_fault_transport::ticket lost_response = faults.next(
         message_type::lobby_join_response, owner_id, client_id);
     REQUIRE(lost_response != 0);
@@ -3857,8 +3785,6 @@ TEST_CASE("a lost join response retries the same pending join and then completes
     CHECK(g_member_status_target == client.me());
     CHECK(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_JOINED);
 
-    // The retry is a byte-identical second admission request. The authoritative host must retain
-    // exactly one member record and emit exactly one JOINED notification for it.
     EOS_HLobbyDetails host_details = host.details_for(lobby_id);
     EOS_LobbyDetails_GetMemberCountOptions host_count = {};
     host_count.ApiVersion = EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST;
@@ -3912,8 +3838,7 @@ TEST_CASE("a host disappearing during an in-flight search leaves stale details u
     response.lobbies.push_back(summary);
     inject_message(fx, message_type::lobby_search_response, owner_id, response);
 
-    // The summary has arrived, but Find has not completed through Tick yet. Retire its authority in
-    // that window; the copied result may remain readable, but it must not be joinable.
+    // The host leaves before Find completes; the result can be read but not joined.
     net_envelope disconnected;
     disconnected.type_tag = static_cast<u16>(message_type::peer_disconnected);
     disconnected.source_id = owner_id;
@@ -3975,9 +3900,7 @@ TEST_CASE("a host destroyed during an in-flight search stays connected and rejec
     client.lobby.search_find(search, &find, 0, on_find);
     CHECK(g_find_callback_count == 0);
 
-    // The search reply is already in flight when the owner performs the real public DestroyLobby
-    // operation. No peer-disconnect event is injected: both sides still consider the other peer
-    // connected, so the later join reaches the same owner and receives its authoritative NotFound.
+    // The answer is already under way when the owner destroys the lobby.
     const lobby_fault_transport::ticket search_request = faults.next(
         message_type::lobby_search, client_id, owner_id);
     REQUIRE(search_request != 0);
@@ -4146,8 +4069,6 @@ TEST_CASE("an equal-revision details response cannot switch the searched authori
     CHECK(g_create_result == EOS_EResult::EOS_UnexpectedError);
     CHECK(client.lobby.pending_operation_count() == 1);
 
-    // The genuine later admission still completes, proving the rejected equivocation did not
-    // mutate the hidden base state or its authority-ordering evidence.
     REQUIRE(faults.deliver(real_response));
     complete_join_ack(host, client, faults);
     client.callbacks.tick();
@@ -4174,8 +4095,6 @@ TEST_CASE("a joined client disconnect removes it and reports DISCONNECTED") {
     REQUIRE(g_member_status == EOS_ELobbyMemberStatus::EOS_LMS_JOINED);
     g_member_status_count = 0;
 
-    // Define the fate of bytes that were already sealed when the link died: the disconnect drops
-    // them before either lifecycle listener runs, and the old ticket can never be delivered.
     lobby_search held;
     held.search_id = "held-before-disconnect";
     byte_writer held_writer;
@@ -4343,8 +4262,6 @@ TEST_CASE("last-slot competing joins admit one member and surface lobby full") {
     REQUIRE(winner_join_request != 0);
     REQUIRE(loser_join_request != 0);
 
-    // The host serializes the actual commits: the first request consumes the slot and the second
-    // receives the authoritative capacity failure.
     REQUIRE(faults.deliver(winner_join_request));
     REQUIRE(faults.deliver(loser_join_request));
     const lobby_fault_transport::ticket winner_join_response = faults.next(
@@ -4388,9 +4305,7 @@ TEST_CASE("last-slot competing joins admit one member and surface lobby full") {
     CHECK(winner.lobby.pending_operation_count() == 0);
     CHECK(loser.lobby.pending_operation_count() == 0);
 
-    // The failed post-probe operation learned the host's random incarnation after creating its
-    // hidden placeholder. That placeholder must be retired by operation epoch so it cannot make a
-    // later attempt at the same ID fail locally as AlreadyPending.
+    // The placeholder has to go, or the next attempt would answer AlreadyPending.
     join_by_id_capture retry_result;
     loser.lobby.join_lobby_by_id(&loser_join, &retry_result, on_join_by_id_capture);
     CHECK(retry_result.callback_count == 0);
@@ -4724,9 +4639,7 @@ TEST_CASE("an existing local details handle sees a committed owner member update
     g_lobby_update_count = 0;
     g_lobby_update_lobby.clear();
 
-    // RoR2 retains the handle copied after CreateLobby and reuses it while publishing its
-    // player_count member attribute. The genuine SDK updates that local view before dispatching
-    // the asynchronous UpdateLobby completion.
+    // Risk of Rain 2 reads through this handle before the completion comes.
     EOS_HLobbyDetails details = fx.details_for(lobby_id);
     EOS_LobbyDetails_CopyMemberAttributeByKeyOptions copy = {};
     copy.ApiVersion = EOS_LOBBYDETAILS_COPYMEMBERATTRIBUTEBYKEY_API_LATEST;
@@ -4737,8 +4650,7 @@ TEST_CASE("an existing local details handle sees a committed owner member update
           EOS_EResult::EOS_NotFound);
     CHECK(copied == 0);
 
-    // A search result is a remote-style immutable snapshot, even when this process happens to
-    // host the matching lobby. It must not acquire the direct handle's live local overlay.
+    // A search result stays a snapshot even in the host's own process.
     EOS_Lobby_CreateLobbySearchOptions create_search = {};
     create_search.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
     create_search.MaxResults = 1;
@@ -5192,8 +5104,7 @@ TEST_CASE("serialized Lobby updates delivered newest-first never regress state o
     REQUIRE(g_lobby_update_count == 1);
     REQUIRE(g_lobby_update_lobby == lobby_id);
 
-    // N arrives after N+1. Re-delivering N+1 afterwards is an internal revision oracle: if N had
-    // regressed the stored revision, this duplicate would be accepted and notify a second time.
+    // A step back in the revision would show as a second notification here.
     REQUIRE(faults.deliver(updates[0]));
     client.callbacks.tick();
     CHECK(g_lobby_update_count == 1);
@@ -5261,8 +5172,6 @@ TEST_CASE("a serialized Lobby envelope with an unknown attribute type is rejecte
     REQUIRE(updates.size() == 2);
     REQUIRE(updates[0] == valid_ticket);
     const lobby_fault_transport::ticket malformed_ticket = updates[1];
-    // Lobby consumes malformed authenticated traffic without tearing down the transport; the
-    // rejection oracle is that it queues no callback and mutates no state below.
     REQUIRE(faults.deliver(malformed_ticket));
     client.callbacks.tick();
     CHECK(g_lobby_update_count == 0);
@@ -5274,8 +5183,6 @@ TEST_CASE("a serialized Lobby envelope with an unknown attribute type is rejecte
     CHECK(client.lobby.details_member_count(details, &count) == 2);
     client.lobby.details_release(details);
 
-    // A valid router-serialized update at the same revision still succeeds, proving malformed
-    // decoding neither partially committed state nor advanced the authoritative revision.
     REQUIRE(faults.deliver(valid_ticket));
     client.callbacks.tick();
     CHECK(g_lobby_update_count == 1);
@@ -5329,8 +5236,7 @@ TEST_CASE("Lobby attributes copy caller memory then replace and remove by key") 
     add.Visibility = EOS_ELobbyAttributeVisibility::EOS_LAT_PUBLIC;
     REQUIRE(fx.lobby.modification_add_attribute(modification, &add) == EOS_EResult::EOS_Success);
 
-    // Change the caller-owned bytes in place before UpdateLobby. The modification must already own
-    // its key and value rather than consulting these pointers later.
+    // The modification must have copies of its own.
     caller_key[0] = 'x';
     caller_value[0] = 'X';
     commit_host_modification(fx, modification, true);
@@ -5466,8 +5372,7 @@ TEST_CASE("multiple search filters reject partial matches and cap deduplicated r
     find.LocalUserId = fx.me();
     fx.lobby.search_find(search, &find, 0, on_find);
 
-    // The bucket matches but the numeric predicate does not. The peer remains awaited and no
-    // partial result or completion is exposed.
+    // The bucket matches and the number does not.
     lobby_search_response partial;
     partial.search_id = "1";
     partial.lobbies.push_back(public_score_summary(std::string(32, '1'), peer_id, 4));
@@ -5544,8 +5449,6 @@ TEST_CASE("explicit DestroyLobby closes a populated migration-enabled lobby over
     host.lobby.destroy_lobby(&destroy, 0, on_simple);
     CHECK(g_simple_callback_count == 0);
 
-    // Explicit destruction is terminal even when migration is enabled. The exact router bytes
-    // must therefore carry CLOSED, not a migrated lobby_infos snapshot.
     const lobby_fault_transport::ticket closed = faults.next(
         message_type::lobby_destroy, owner_id, client_id);
     REQUIRE(closed != 0);
@@ -6237,8 +6140,7 @@ TEST_CASE("self-promotion never demotes the local host lifecycle") {
     CHECK(fx.lobby.details_get_lobby_owner(details, &owner) == fx.me());
     fx.lobby.details_release(details);
 
-    // Whether the public contract reports success-as-no-op or rejects the request, the local
-    // instance must still be the host and retain its owner-only DestroyLobby capability.
+    // Whatever it answers, the caller must still be the host.
     g_simple_result = EOS_EResult::EOS_UnexpectedError;
     g_simple_callback_count = 0;
     EOS_Lobby_DestroyLobbyOptions destroy = {};
@@ -6316,8 +6218,6 @@ TEST_CASE("same-key lobby and owner-member attributes survive independent remova
     release_lobby_attribute(copied_member);
     fx.lobby.details_release(details);
 
-    // Restore only the lobby value, then remove only the member value to prove independence in
-    // the opposite direction as well.
     modification = open_host_modification(fx, lobby_id);
     REQUIRE(fx.lobby.modification_add_attribute(modification, &add_lobby) ==
             EOS_EResult::EOS_Success);
@@ -6693,8 +6593,6 @@ TEST_CASE("mixed member updates serialize only public data and commit private da
     client.lobby.details_release(details);
     REQUIRE(faults.pending_count() == 0);
 
-    // Moving an existing public key to PRIVATE removes it authoritatively while preserving the
-    // replacement only in the initiating client's local overlay.
     const char* transitioned_value = "became-private-0de1";
     modification = open_host_modification(client, lobby_id);
     EOS_Lobby_AttributeData transitioned = string_attr(public_key, transitioned_value);
@@ -6810,8 +6708,7 @@ TEST_CASE("an unacknowledged accepted join expires without leaving a host ghost"
     REQUIRE(revocation != 0);
     REQUIRE(faults.deliver(revocation));
 
-    // The exact cached retry is downgraded after lease expiry. It completes the pending client
-    // operation without ever installing the seat that the host already removed.
+    // The host has taken the seat back already.
     REQUIRE(faults.deliver(retry));
     const lobby_fault_transport::ticket rejected = faults.next(
         message_type::lobby_join_response, owner_id, client_id);
@@ -7521,8 +7418,7 @@ TEST_CASE("a malformed higher future-owner snapshot cannot suppress retained abs
     lobby_infos malformed = handoff;
     malformed.revision = absent.revision + 1;
     REQUIRE(malformed.members.size() == 3);
-    // This higher record is wire-valid, but its local-member revision regresses below the
-    // predecessor's revision-3 handoff. It must not overwrite B's lower valid absence proof.
+    // The member's revision goes back, so this record must not replace the valid one.
     malformed.members[1].revision = 2;
 
     inject_message(client, message_type::lobby_infos, successor_id, absent);
@@ -7587,8 +7483,7 @@ TEST_CASE("an invalid direct successor snapshot cannot clear overflow or same-re
     CHECK(joined.callback_count == 0);
     CHECK(g_member_status_count == 0);
 
-    // A corrected but contradictory record at the same revision cannot erase the first signed
-    // record. Only a later semantically valid direct snapshot dominates the ambiguity.
+    // Another content at the same revision settles nothing.
     lobby_infos same_revision = handoff;
     same_revision.revision = 21;
     inject_message(client, message_type::lobby_infos, successor_id, same_revision);
@@ -7752,8 +7647,7 @@ TEST_CASE("a malformed future-owner snapshot cannot suppress its retained termin
     lobby_infos malformed = handoff;
     malformed.revision = 5;
     REQUIRE(malformed.members.size() == 3);
-    // This record is wire-valid, but it regresses the local member below the predecessor's
-    // revision-3 handoff and must therefore be discarded by monotonic snapshot validation.
+    // The member's revision goes back, so this record must be dropped.
     malformed.members[1].revision = 2;
     lobby_destroy terminal;
     terminal.lobby_id = lobby_id;
@@ -7761,9 +7655,7 @@ TEST_CASE("a malformed future-owner snapshot cannot suppress its retained termin
     terminal.revision = 4;
     terminal.reason = static_cast<i32>(EOS_ELobbyMemberStatus::EOS_LMS_CLOSED);
 
-    // Both records are authenticated while B is still only a future authority. When A's handoff
-    // later selects B, rejecting the newer malformed snapshot must not strand the lower valid
-    // terminal or let the hidden admission publish Success.
+    // Refusing the malformed snapshot must not lose the valid terminal.
     inject_message(client, message_type::lobby_infos, successor_id, malformed);
     inject_message(client, message_type::lobby_destroy, successor_id, terminal);
     CHECK(joined.callback_count == 0);
@@ -8068,8 +7960,7 @@ TEST_CASE("a cleanup Leave from an old host tenure cannot remove a later visible
     REQUIRE(joined.callback_count == 1);
     REQUIRE(joined.result == EOS_EResult::EOS_Success);
 
-    // The cleanup packet has still never reached A. Move authority B->A after Success, preserving
-    // the client's member revision, and only then deliver that old-tenure Leave for the first time.
+    // The Leave from the host's earlier time arrives only now.
     promote.LocalUserId = successor.me();
     promote.TargetUserId = predecessor.me();
     successor.lobby.promote_member(&promote, 0, on_promote);
@@ -8157,10 +8048,7 @@ TEST_CASE("a successor snapshot cannot publish while its cleanup Leave is in fli
     REQUIRE(decode_lobby_infos_ticket(faults, client_handoff).owner_id == successor_id);
     REQUIRE(faults.deliver(successor_handoff));
 
-    // Let B advance its real hosted state while the client still waits on A's handoff. Deliver 17
-    // authenticated future-owner revisions first, overflowing the bounded 16-revision candidate
-    // set. B's local member revision is unchanged, so the cleanup Leave prepared from the later
-    // A->B handoff remains executable even after B sends a direct recovery snapshot.
+    // 17 revisions overflow the 16 that are kept.
     for (int i = 0; i < 17; ++i) {
         EOS_HLobbyModification modification =
             open_host_modification(successor, lobby_id);
@@ -8421,8 +8309,7 @@ TEST_CASE("lost join ACK echoes retry cleanup Leave until the host proves remova
     REQUIRE(lost_echo != 0);
     REQUIRE(faults.drop(lost_echo));
 
-    // Force the ACK deadline without sleeping. The client must not report TimedOut and forget its
-    // membership after one best-effort cleanup packet; it starts an idempotent Leave transaction.
+    // The deadline without a wait; the client must begin a Leave and not just forget.
     client.lobby.advance_join_cleanup_for_test();
     client.callbacks.tick();
     CHECK(joined.callback_count == 0);

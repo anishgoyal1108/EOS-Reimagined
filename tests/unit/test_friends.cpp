@@ -47,8 +47,6 @@ void EOS_CALL on_blocked_update(const EOS_Friends_OnBlockedUsersUpdateInfo* info
     g_blocked_count++;
 }
 
-// A notification that unregisters itself the moment it fires. Delivery must survive freeing the
-// registration it is walking.
 sdk_friends* g_self_removing_friends;
 EOS_NotificationId g_self_removing_note;
 void EOS_CALL on_update_remove_self(const EOS_Friends_OnFriendsUpdateInfo* info) {
@@ -258,9 +256,6 @@ TEST_CASE("an invite to a meshed peer succeeds, there being nothing to send") {
     CHECK(g_invite_result == EOS_EResult::EOS_Success);
 }
 
-// Review regression: LAN auto-accept only explains success for a peer that is already on the mesh
-// (and therefore already a friend).  For an arbitrary account we have neither a peer nor a backend
-// to receive the invitation, so Success would falsely tell the game that an invite was sent.
 TEST_CASE("an invite to an unknown account is not reported as sent") {
     friends_fixture fx;
     EOS_Friends_SendInviteOptions options = {};

@@ -126,9 +126,7 @@ struct p2p_fixture {
     }
     EOS_ProductUserId remote() { return id_registry::instance().get_product_user_id(peer_id); }
 
-    // Bring a connection to the open state the way a game does: the peer asks, and we accept.
-    // Data only reaches the game on a connection it agreed to, so tests that inject packets have
-    // to get there first.
+    // Data reaches the game only on an open connection.
     void open_connection(const char* name) {
         p2p.on_network_message(make_p2p_envelope(message_type::p2p_connect_request, peer_id, name,
                                                  0, std::vector<u8>()));
@@ -638,8 +636,7 @@ TEST_CASE("pre-tick connection events drop newest at their finite retention ceil
 TEST_CASE("one frame shares a finite notification fan-out budget across event families") {
     p2p_fixture fx;
     fx.open_connection("game");
-    // Discard the setup request/established records before listeners exist so the saturated frame
-    // below contains exactly one connection event plus the full queue-overflow record capacity.
+    // Drops the records of the setup, so the counts below are exact.
     fx.p2p.cb_run_frame();
 
     EOS_P2P_SetPacketQueueSizeOptions limit = {};
@@ -677,8 +674,7 @@ TEST_CASE("one frame shares a finite notification fan-out budget across event fa
     CHECK(fx.callbacks.retained_notification_count() ==
           fx.p2p.notification_attempt_capacity_per_frame());
 
-    // Tick completion proves the capped batch is tractable. Every overflow after the first is
-    // newer than the shared budget and is dropped, so only one overflow fans out.
+    // The budget is used up after the first overflow.
     fx.callbacks.tick();
     CHECK(static_cast<std::size_t>(g_request_count) == per_family);
     CHECK(static_cast<std::size_t>(g_queue_full_count) == per_family);
@@ -895,9 +891,6 @@ TEST_CASE("close connection drops the connection and clear empties the queue") {
     CHECK(fx.p2p.get_next_received_packet_size(&size_options, &size) == EOS_EResult::EOS_NotFound);
 }
 
-// SetPacketQueueSize is observable behavior, not bookkeeping: once the next packet would exceed
-// the configured incoming limit, EOS reports that packet through the queue-full notification and
-// does not let the queue grow without bound.
 TEST_CASE("the incoming packet limit rejects overflow and fires the queue-full notification") {
     p2p_fixture fx;
     fx.open_connection("game");
@@ -927,8 +920,6 @@ TEST_CASE("the incoming packet limit rejects overflow and fires the queue-full n
     CHECK(g_queue_full_packet_size >= 3);
 }
 
-// The notification describes the overflow that already happened. A limit changed after arrival but
-// before the next tick must not rewrite that event into one under which the packet would have fit.
 TEST_CASE("a queue-full notification keeps the limit that rejected its packet") {
     p2p_fixture fx;
     fx.open_connection("game");
@@ -955,8 +946,6 @@ TEST_CASE("a queue-full notification keeps the limit that rejected its packet") 
     CHECK(g_queue_full_channel == 7);
 }
 
-// SendPacket documents LimitExceeded when the outgoing queue is full. Success means EOS accepted
-// the packet for sending, so it cannot be returned for a packet the configured limit discarded.
 TEST_CASE("a full outgoing packet queue returns LimitExceeded") {
     p2p_fixture fx;
     EOS_P2P_SetPacketQueueSizeOptions limit = {};
@@ -1094,8 +1083,6 @@ TEST_CASE("zero-byte delayed packets cannot bypass the unlimited queue safety ce
     CHECK(queue.OutgoingPacketQueueCurrentPacketCount == fx.p2p.internal_queue_packet_capacity());
 }
 
-// ClearPacketQueue covers incoming and outgoing packets. Delayed delivery is the outgoing queue
-// this implementation owns, so a matching clear must remove it from the reported queue state.
 TEST_CASE("clearing a peer packet queue removes its delayed outgoing packets") {
     p2p_fixture fx;
     EOS_P2P_SocketId socket = make_socket("game");
@@ -1209,13 +1196,7 @@ TEST_CASE("a p2p notification that removes another while firing is memory-safe")
     remover = 0;
 }
 
-// An EOS option struct only ever gains fields, so a game built against an older SDK passes a
-// *shorter* one. Reading a field it does not have reads whatever sits after it in the game's own
-// memory. These three fields were each added after version 1, and we used to read all of them from
-// every caller. The tests below hand us a full-size struct with an old ApiVersion and the newer
-// fields set to values that would visibly change our answer if we read them -- so if we ever read
-// one again, the test says so instead of a game crashing.
-// Spec: version cascade (EOS versioned option structs)
+// Full structs with an old version; reading a newer field would change the answer.
 
 // bDisableAutoAcceptConnection arrived at version 3.
 TEST_CASE("an older SendPacket struct has no auto-accept flag, so we must not read one") {
@@ -1230,8 +1211,6 @@ TEST_CASE("an older SendPacket struct has no auto-accept flag, so we must not re
     options.Channel = 0;
     options.DataLengthBytes = sizeof(payload);
     options.Data = payload;
-    // A version-1 or -2 caller's struct ends before this field. Set it to the value that would make
-    // us refuse the send, so reading it is not something we can get away with.
     options.bDisableAutoAcceptConnection = EOS_TRUE;
 
     SUBCASE("version 1") {
@@ -1249,8 +1228,7 @@ TEST_CASE("an older SendPacket struct has no auto-accept flag, so we must not re
     }
 }
 
-// RequestedChannel arrived at version 2 -- and it is a *pointer*, so reading it from a version-1
-// struct does not merely read a stray value, it dereferences one.
+// The field is a pointer, so reading it would crash.
 TEST_CASE("an older GetNextReceivedPacketSize struct has no channel filter, so we must not read one") {
     p2p_fixture fx;
     fx.open_connection("game");

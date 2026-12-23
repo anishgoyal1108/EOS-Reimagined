@@ -7,7 +7,7 @@
 using namespace eosr;
 
 TEST_CASE("the peer fingerprint matches the golden vector") {
-    // wiki/developers/internals/alpha-tracing.qmd §4: this exact pair pins the construction so two tools agree.
+    // This pair is in the wiki too, so that other tools can check against it.
     CHECK(peer_fingerprint("00112233445566778899aabbccddeeff") == "ebf65ed621ba531b");
 }
 

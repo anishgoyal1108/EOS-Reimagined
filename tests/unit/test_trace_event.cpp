@@ -40,7 +40,7 @@ std::size_t occurrences(const std::string& text, const std::string& needle) {
 
 } // namespace
 
-// --- Golden shapes for every body. ---
+// Golden shapes for every body
 
 TEST_CASE("a meta record serializes its event and typed fields in order") {
     std::vector<trace_field> fields;
@@ -199,7 +199,7 @@ TEST_CASE("an absent instance label is emitted as null") {
           "\"kind\":\"meta\",\"event\":\"run_start\"}");
 }
 
-// --- Structural privacy, typing, and bounding guarantees. ---
+// Structural privacy, typing, and bounding guarantees
 
 TEST_CASE("arbitrary text cannot enter any typed field") {
     const std::string token = "credential-token-that-must-not-enter-a-trace";

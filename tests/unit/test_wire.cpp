@@ -304,8 +304,7 @@ TEST_CASE("a session search and its answer round-trip") {
 }
 
 TEST_CASE("a session roster longer than the ABI allows is rejected, not reserved") {
-    // The count fits the bytes left, but far exceeds EOS_SESSIONS_MAXREGISTEREDPLAYERS. Without the
-    // element cap this would reserve room for millions of strings; with it, the frame is refused.
+    // It fits the bytes left but not EOS_SESSIONS_MAXREGISTEREDPLAYERS.
     byte_writer w;
     w.put_string("S1");
     w.put_string("owner");

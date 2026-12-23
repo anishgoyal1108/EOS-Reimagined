@@ -388,8 +388,7 @@ TEST_CASE("a notification that removes another while firing does not use freed m
     g_remover_fired = 0;
     g_victim_fired = 0;
 
-    // The lower id fires first; register the remover first so it runs before its victim, and
-    // have it remove the victim mid-batch. Before the fix this dangled and freed the victim.
+    // The lower id fires first, so the remover runs before the one it removes.
     fx.connect.add_notify_login_status_changed(0, on_status_remover);
     g_remover_target = fx.connect.add_notify_login_status_changed(0, on_status_victim);
 
@@ -420,9 +419,7 @@ TEST_CASE("query product user id mappings completes with success") {
     CHECK(g_query_result == EOS_EResult::EOS_Success);
 }
 
-// Risk of Rain 2 queries the local lobby member's ProductUserId mapping and immediately copies
-// external-account index zero to build its PlatformID. Reporting a successful query followed by
-// EOS_NotFound leaves that PlatformID key null and makes the lobby UI throw every frame.
+// Risk of Rain 2 copies index zero right after the query and needs an account there.
 TEST_CASE("a successful self mapping query exposes a stable external account") {
     connect_fixture fx;
     fx.settings.set_username("Alice");
@@ -529,8 +526,7 @@ TEST_CASE("mapping query exposes one owned Epic account for each known product u
     release_connect_external_account_info(local_info);
     CHECK(connect_external_account_info_count_for_testing() == allocation_baseline);
 
-    // RoR2 enumerates until NotFound. The genuine SDK's settled burst is index 0 success/release,
-    // followed by index 1 NotFound; returning NotFound at index 0 triggers its retry loop.
+    // Risk of Rain 2 asks for the next index until it hears NotFound.
     by_index.ExternalAccountInfoIndex = 1;
     EOS_Connect_ExternalAccountInfo* enumeration_end =
         reinterpret_cast<EOS_Connect_ExternalAccountInfo*>(1);
@@ -882,8 +878,6 @@ TEST_CASE("login is idempotent for the same local user") {
 }
 
 TEST_CASE("login rejects malformed credentials without logging in") {
-    // Each case starts from a valid request and breaks exactly one field, expecting the login
-    // callback to report InvalidParameters and leave no local user behind.
     auto expect_rejected = [](EOS_Connect_LoginOptions options, EOS_Connect_Credentials* creds) {
         connect_fixture fx;
         options.Credentials = creds;
@@ -963,8 +957,7 @@ TEST_CASE("callback backpressure does not transition Connect login or logout sta
     REQUIRE(g_status_count == 1);
     self = fx.connect.logged_in_user_by_index(0);
 
-    // An idempotent second login occupies the slot without changing state. The rejected logout
-    // must not clear the user or enqueue a status notification.
+    // The second login's completion takes the only slot.
     fx.do_login(0);
     REQUIRE(fx.callbacks.retained_callback_count() == 1);
     EOS_Connect_LogoutOptions logout = {};
@@ -989,10 +982,7 @@ TEST_CASE("callback backpressure does not transition Connect login or logout sta
     CHECK(g_status_count == 2);
 }
 
-// The roster used to be keyed on the product user id inside the message rather than the one the
-// connection proved. A peer could therefore write any *other* player's roster entry -- and once
-// Friends and UserInfo read this roster, that entry is that player's name as everyone on the mesh
-// sees it. The connection says who a peer is; the payload does not get a say.
+// The connection says who a peer is, never the payload.
 TEST_CASE("a peer cannot write another player's roster entry") {
     connect_fixture fx;
     fx.do_login(0);

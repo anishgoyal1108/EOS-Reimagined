@@ -28,8 +28,6 @@ TEST_CASE("a handle store hands back the object, and forgets it on release") {
 
 TEST_CASE("a handle store does not grow with churn") {
     handle_store<int> store;
-    // Thousands of create/release cycles leave nothing behind: the store tracks only what the game
-    // is currently holding, not everything it has ever held.
     for (int i = 0; i < 5000; i++) {
         void* handle = store.add(std::unique_ptr<int>(new int(i)));
         CHECK((store.find(handle) != 0));
@@ -42,8 +40,6 @@ TEST_CASE("handles from different stores never collide") {
     handle_store<int> first;
     handle_store<int> second;
     void* h = first.add(std::unique_ptr<int>(new int(42)));
-    // A handle minted by one store is an id the other never issued, so it resolves to nothing there
-    // rather than aliasing an unrelated object.
     CHECK((second.find(h) == 0));
     CHECK(*first.find(h) == 42);
     second.release(h); // releasing a foreign handle touches nothing

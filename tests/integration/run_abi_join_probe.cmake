@@ -19,8 +19,7 @@ if(DEFINED EMULATOR AND NOT "${EMULATOR}" STREQUAL "")
     list(INSERT joiner_command 0 ${EMULATOR})
 endif()
 
-# The two workers run concurrently and coordinate only through owned files under coord/, so their
-# result files carry an exact failure reason without any shell or process-launcher.
+# Both run at once and leave the reason of a failure in their result files.
 execute_process(
     COMMAND ${host_command}
     COMMAND ${joiner_command}

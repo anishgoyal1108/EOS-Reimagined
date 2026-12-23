@@ -47,8 +47,6 @@ void EOS_CALL on_status_and_remove_self(
     }
 }
 
-// The handler returns the game's verdict on the logout: process it now, or defer it and finalize
-// later. Ours is never asked, because no platform ever tells us a user signed out.
 EOS_EIntegratedPlatformPreLogoutAction EOS_CALL
 on_pre_logout(const EOS_IntegratedPlatform_UserPreLogoutCallbackInfo*) {
     return EOS_EIntegratedPlatformPreLogoutAction::EOS_IPLA_ProcessLogoutImmediately;
@@ -100,10 +98,6 @@ EOS_IntegratedPlatform_Options steam_options(EOS_EIntegratedPlatformManagementFl
 
 } // namespace
 
-// The container is created before any platform exists -- it is what a platform is created *from* --
-// and the game releases it afterwards. So it has to be a real object with real ownership: a handle
-// we minted, that we can find again, and that a stale or double release does not turn into a free of
-// somebody else's memory.
 TEST_CASE("an options container is owned, found, and released exactly once") {
     EOS_IntegratedPlatform_CreateIntegratedPlatformOptionsContainerOptions create = {};
     create.ApiVersion =
@@ -136,10 +130,6 @@ TEST_CASE("an options container is owned, found, and released exactly once") {
     CHECK(stale == 0);
 }
 
-// A released handle must never become authority over a later object. Pointer-valued handles make
-// that promise dependent on the allocator: when it reuses an address, a stale release erases the
-// new container. The project's other sub-handles use process-unique ids specifically to avoid this
-// ABA lifecycle bug.
 TEST_CASE("a stale container handle cannot alias or release a later container") {
     EOS_IntegratedPlatform_CreateIntegratedPlatformOptionsContainerOptions create = {};
     create.ApiVersion =
@@ -161,8 +151,6 @@ TEST_CASE("a stale container handle cannot alias or release a later container") 
     release_integrated_platform_container(current);
 }
 
-// One entry per platform. A second entry for the same platform is not a refinement of the first, it
-// is two answers to one question.
 TEST_CASE("a container takes one entry per platform and refuses a duplicate") {
     integrated_platform_container container;
 
@@ -189,8 +177,6 @@ TEST_CASE("a container takes one entry per platform and refuses a duplicate") {
     CHECK(container.entries().size() == 1);
 }
 
-// SetUserLoginStatus is the half of this interface that runs *from* the game, and it needs no Steam
-// at all -- only somewhere to keep the answer and a notification to fire. So we honour it properly.
 TEST_CASE("the application can set an integrated user's login status, and is told when it changes") {
     integrated_fixture fx;
     fx.configure(EOS_IPT_Steam, EOS_EIntegratedPlatformManagementFlags::
@@ -224,10 +210,7 @@ TEST_CASE("the application can set an integrated user's login status, and is tol
     CHECK(g_status_current == EOS_ELoginStatus::EOS_LS_NotLoggedIn);
 }
 
-// EOS notification callbacks are allowed to remove their own registration. Delivery must not touch
-// the persistent notification payload after invoking game code: self-removal frees that payload.
-// This is primarily a sanitizer regression; the stale writes may appear harmless in an allocator
-// that leaves freed bytes mapped.
+// The removal frees the payload, so nothing may touch it after the call.
 TEST_CASE("a login-status callback may unregister itself during delivery") {
     integrated_fixture fx;
     fx.configure(EOS_IPT_Steam, EOS_EIntegratedPlatformManagementFlags::
@@ -252,9 +235,6 @@ TEST_CASE("a login-status callback may unregister itself during delivery") {
     CHECK(g_status_count == 1);
 }
 
-// The three ways this call is not the game's to make, each with its own word. Collapsing them would
-// leave a game unable to tell "you never asked for Steam" from "you asked, but you told us the SDK
-// would own the identity".
 TEST_CASE("setting a login status says exactly why it cannot") {
     integrated_fixture fx;
 
@@ -281,9 +261,6 @@ TEST_CASE("setting a login status says exactly why it cannot") {
     CHECK(fx.platform.set_user_login_status(0) == EOS_EResult::EOS_InvalidParameters);
 }
 
-// A pre-logout handler exists so a game can veto a logout an integrated platform told us about. No
-// platform ever tells us anything, so it binds, unbinds, and never fires -- but the binding itself
-// is real, and the header says there can only ever be one.
 TEST_CASE("only one pre-logout handler may be bound at a time") {
     integrated_fixture fx;
     EOS_IntegratedPlatform_SetUserPreLogoutCallbackOptions set = {};
@@ -303,9 +280,6 @@ TEST_CASE("only one pre-logout handler may be bound at a time") {
           EOS_EResult::EOS_Success);
 }
 
-// A deferred logout is one we started because an integrated platform told us a user signed out.
-// Nothing ever tells us, so there is never one waiting -- and the header already has the word for a
-// finalize with nothing to finalize.
 TEST_CASE("there is never a deferred logout waiting to be finalized") {
     integrated_fixture fx;
     EOS_IntegratedPlatform_FinalizeDeferredUserLogoutOptions options = {};

@@ -29,8 +29,7 @@ void unset_env(const char* name) {
 #endif
 }
 
-// Each test gets its own directory so files never leak between runs, and starts with the config
-// environment variables cleared so a stray one from another test cannot bleed in.
+// A folder of its own, and none of the EOSR_ variables set.
 struct source_fixture {
     std::string dir;
 

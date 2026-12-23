@@ -180,8 +180,6 @@ std::size_t count_events(const std::vector<std::string>& lines, const std::strin
 
 } // namespace
 
-// The real observability path: enable tracing through the loaded library and drive one whole EOS
-// lifetime, then check the run it produced. Runner mode gives us a known directory to read back.
 TEST_CASE("tracing through the loaded library produces a well-formed run") {
     REQUIRE_FALSE(g_library_path.empty());
 
@@ -190,8 +188,7 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     const std::string run = base + "/run-probe";
     REQUIRE(make_directories(data));
     REQUIRE(make_directories(run));
-    // A run directory the runner "already created": clear any owned files a previous run left, so the
-    // library exclusively creates a fresh trace.jsonl and runtime.json.
+    // The library creates these files itself and refuses existing ones.
     remove_file(run + "/trace.jsonl");
     remove_file(run + "/runtime.json");
 
@@ -224,8 +221,7 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     EOS_HPlatform platform = fn_create(&popts);
     REQUIRE((platform != nullptr));
 
-    // Drive one real asynchronous operation, exactly as a game would: log in, then tick until the
-    // completion fires. This is what the call/return/callback correlation is checked against below.
+    // The correlation of call, return and callback is checked on this login.
     RESOLVE(fn_get_connect, EOS_Platform_GetConnectInterface);
     RESOLVE(fn_login, EOS_Connect_Login);
     RESOLVE(fn_add_status, EOS_Connect_AddNotifyLoginStatusChanged);
@@ -399,9 +395,7 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     REQUIRE(g_trace_lobby_leave_fired);
     CHECK(g_trace_lobby_leave_result == EOS_EResult::EOS_NotFound);
 
-    // A diagnostic trace must retain calls that fail before dispatch too. Bad/stale handles are one
-    // of the first things an in-game alpha probe needs to explain, not a reason for the probe itself
-    // to go silent. The emulator already treats this as a safe no-op.
+    // A refused call has to show in the trace too.
     fn_login(nullptr, &login, nullptr, on_login);
 
     EOS_Ecom_QueryOwnershipOptions ownership = {};
@@ -470,8 +464,6 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
         CHECK(runtime.find("\"wine\":\"" + expected_wine + "\"") != std::string::npos);
     }
 
-    // The trace is parseable JSONL, in run_start -> profile -> shutdown order, with a strictly
-    // increasing sequence from zero.
     const std::string trace = slurp(run + "/trace.jsonl");
     REQUIRE_FALSE(trace.empty());
     const std::size_t at_start = trace.find("\"event\":\"run_start\"");
@@ -610,8 +602,7 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     CHECK(parse_seq(terminal) < parse_seq(leave_return));
     CHECK(parse_seq(leave_return) < parse_seq(leave_callback));
 
-    // The asynchronous login: its call, its synchronous return, and the callback that completed it a
-    // tick later all carry one correlation id, so a reader can stitch the operation back together.
+    // One id joins the call, its return and the callback a tick later.
     const std::string call =
         find_line(lines, "\"kind\":\"call\",\"fn\":\"EOS_Connect_Login\"");
     const std::string ret =
@@ -629,8 +620,7 @@ TEST_CASE("tracing through the loaded library produces a well-formed run") {
     CHECK(field_of(call, "fn") == "EOS_Connect_Login");
     CHECK(field_of(callback, "fn") == "EOS_Connect_Login");
 
-    // Both the valid call and the call rejected for its null handle are visible. Only the valid one
-    // has a completion callback, because the rejected call never reached the interface.
+    // The refused call has no callback.
     CHECK(count_records(lines, "call", "EOS_Connect_Login") == 2);
     CHECK(count_records(lines, "return", "EOS_Connect_Login") == 2);
     CHECK(count_records(lines, "callback", "EOS_Connect_Login") == 1);

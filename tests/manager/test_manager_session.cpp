@@ -53,8 +53,7 @@ manager_session_config make_config(const std::string& name, const std::string& t
     return config;
 }
 
-// Tick both sessions until `predicate` holds or the bound is exhausted. Deterministic and bounded:
-// it never blocks on I/O and never hangs -- it returns false on timeout so the caller can assert.
+// False when the ticks run out, so no test hangs.
 template <class predicate_type>
 bool pump_until(manager_session& a, manager_session& b, predicate_type predicate,
                 int max_ticks = 3000) {
@@ -80,8 +79,6 @@ bool find_member(const std::vector<session_member>& roster, const std::string& i
     return false;
 }
 
-// Pump both sessions up to max_ticks, draining `who`'s events into `sink` each tick and stopping the
-// moment `stop` holds. Bounded and non-blocking, exactly like pump_until.
 template <class predicate_type>
 bool pump_collect(manager_session& a, manager_session& b, manager_session& who,
                   std::vector<session_event>& sink, predicate_type stop, int max_ticks = 3000) {
@@ -118,9 +115,7 @@ u32 read_le16(const std::vector<u8>& z, std::size_t at) {
     return static_cast<u32>(z[at]) | (static_cast<u32>(z[at + 1]) << 8);
 }
 
-// Parse a STORE-method zip by walking local file headers from the front, verifying each stored
-// entry's CRC-32 against a fresh computation, and returning name->bytes. Proves the archive is a
-// well-formed PKZIP stream without relying on an external tool.
+// A reader of our own, so the test needs no other tool.
 bool self_parse_zip(const std::vector<u8>& z, std::vector<zip_entry>& out) {
     out.clear();
     std::size_t pos = 0;
@@ -236,17 +231,14 @@ TEST_CASE("manager_session: a different session token does not complete a handsh
 
     manager_session one;
     manager_session two;
-    // Same app id, distinct ports on their own range, but DIFFERENT tokens: the token is bound into
-    // the handshake transcript, so the prologues disagree and the Noise XX handshake never finishes.
+    // The token is part of the handshake, so it can never finish.
     one.set_config(make_config("One", "token-alpha", key_path("mgr-one"), 55840, 55849));
     two.set_config(make_config("Two", "token-beta", key_path("mgr-two"), 55840, 55849));
 
     REQUIRE(one.start());
     REQUIRE(two.start());
 
-    // Neither should ever adopt the other. Pump a generous bound and assert the rosters stay empty.
-    // 800 ticks is far past the handful a real loopback handshake needs, so a roster that stays
-    // empty over it is proof the handshake cannot complete, not merely that it has not yet.
+    // 800 ticks are far more than a handshake over loopback needs.
     const bool leaked = pump_until(one, two, [&]() {
         return !one.roster().empty() || !two.roster().empty();
     }, 800);
@@ -258,8 +250,6 @@ TEST_CASE("manager_session: a different session token does not complete a handsh
     two.stop();
 }
 
-// A zip built from known entries must be a valid PKZIP archive: a real `unzip` (when present) must
-// extract identical bytes, and in every case our own store+CRC parse must round-trip.
 TEST_CASE("zip_writer: STORE archive is valid and round-trips") {
     std::vector<zip_entry> entries;
     zip_entry a;
@@ -289,8 +279,6 @@ TEST_CASE("zip_writer: STORE archive is valid and round-trips") {
         CHECK(parsed[i].data == entries[i].data);
     }
 
-    // (b) Prefer the real Info-ZIP `unzip` when the binary exists: write the archive, extract it, and
-    // compare the extracted bytes to the originals.
     if (have_unzip()) {
         const std::string dir = std::string(EOSR_SESSION_TEST_DIR) + "/zip-check";
         REQUIRE(eosr::platform::make_directories(dir));
@@ -314,8 +302,6 @@ TEST_CASE("zip_writer: STORE archive is valid and round-trips") {
     }
 }
 
-// Alice explicitly shares a zip; Bob receives it over the sealed session, saves a byte- and
-// sha256-identical file under his received-logs directory, and Alice sees the push complete.
 TEST_CASE("manager_session: share_log transfers a verified zip end-to-end") {
     REQUIRE(eosr::platform::net_init());
 
@@ -342,8 +328,6 @@ TEST_CASE("manager_session: share_log transfers a verified zip end-to-end") {
     });
     REQUIRE_MESSAGE(adopted, "the two managers never adopted each other before the share");
 
-    // Build a small sanitized-bundle stand-in and share it. (The caller is responsible for passing a
-    // sanitized zip; here the bytes are arbitrary known content.)
     std::vector<zip_entry> entries;
     zip_entry manifest;
     manifest.name = "manifest.txt";
@@ -414,8 +398,6 @@ TEST_CASE("manager_session: share_log transfers a verified zip end-to-end") {
     bob.stop();
 }
 
-// With log sharing disabled, Bob declines the offer, Alice observes log_declined, and nothing lands
-// in Bob's received-logs directory.
 TEST_CASE("manager_session: a member with sharing disabled declines an offer") {
     REQUIRE(eosr::platform::net_init());
 

@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Drive two standalone lobby_node processes through one complete local Lobby lifecycle.
-
-The nodes emit JSON Lines on stdout. The controller validates their exact lobby/member snapshots
-before atomically publishing control files, so teardown cannot race ahead of cross-process
-verification. Host and client use separate persistent profile directories; their key-derived
-ProductUserIds must stay distinct and stable across all process restarts in the suite.
-"""
+"""Drives two lobby_node processes, each with its own profile, through one whole lobby lifecycle."""
 
 from __future__ import annotations
 
@@ -91,8 +85,7 @@ class _WindowsProcessMemoryReader:
         ]
         self._psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
 
-        # GetProcessMemoryInfo accepts limited-query access on supported Windows releases. Keep
-        # the older full-query fallback for compatibility with unusual process policy settings.
+        # The older query stays as a fallback for unusual process policies.
         self._handle = None
         for access in (0x1000 | 0x0010, 0x0400 | 0x0010):
             handle = self._kernel32.OpenProcess(access, False, pid)
@@ -228,12 +221,7 @@ class ProcessMemorySampler:
                 return
 
     def _sample_now_locked(self) -> bool:
-        """Capture one reading while the caller owns ``_sample_lock``.
-
-        Cycle boundaries also own that lock. Keeping the counter read and its attribution in one
-        serialized region prevents a read that began before a boundary from being charged to the
-        cycle on the other side of that boundary.
-        """
+        """The caller holds `_sample_lock`, so a reading always counts for the right cycle."""
         with self._lock:
             if self._completed is not None:
                 return False
@@ -263,8 +251,7 @@ class ProcessMemorySampler:
             if len(self._samples) < MAX_RETAINED_MEMORY_SAMPLES:
                 self._samples.append(sample)
             else:
-                # Preserve initial coverage and the most recent lifecycle point while bounding the
-                # manifest. Peak/cap tracking still considers every observation.
+                # The last place always holds the newest sample; the peak counts every one.
                 self._samples[-1] = sample
                 self._dropped_samples += 1
             self._peak_resident_bytes = max(self._peak_resident_bytes, os_peak)
@@ -283,8 +270,7 @@ class ProcessMemorySampler:
         return True
 
     def sample_now(self) -> bool:
-        # Manual lifecycle checkpoints and the periodic sampler may otherwise enter platform
-        # process-counter APIs concurrently.
+        # The sampler's thread may be reading the counter too.
         with self._sample_lock:
             return self._sample_now_locked()
 
@@ -364,9 +350,7 @@ class ProcessMemorySampler:
             if self._thread.is_alive():
                 with self._lock:
                     self._sampling_error = "process memory sampler thread did not stop"
-                # The worker may still own the platform counter handle inside read(). Closing that
-                # handle here would race the in-flight call. Leave the sampler incomplete and let a
-                # later stop retry after the reader returns.
+                # The worker may still be reading from the handle, so a later stop closes it.
                 return
         with self._sample_lock:
             try:
@@ -446,8 +430,7 @@ class NodeProcess:
                 scope=memory_scope,
             )
         except OSError as error:
-            # A missing counter backend invalidates this evidence run. Reap the just-created child
-            # before surfacing the setup failure to the Scenario controller.
+            # Without a counter the run proves nothing, so the child is ended first.
             self.process.terminate()
             try:
                 self.process.wait(timeout=3.0)
@@ -510,8 +493,7 @@ class NodeProcess:
             try:
                 self._join_readers(timeout_seconds)
             finally:
-                # Abort cleanup must never wait on a periodic reader that already owns
-                # _sample_lock. ProcessMemorySampler.stop has its own bounded thread join.
+                # Never waits for a reader that holds _sample_lock.
                 self.memory_sampler.stop()
 
     def wait(self, timeout_seconds: float) -> int:
@@ -655,8 +637,7 @@ class Scenario:
             if memory_failure is not None:
                 raise ScenarioFailure(memory_failure)
             code = node.poll()
-            # stdout_closed is queued by the same reader after all preceding JSON events, so an
-            # exited process is only unexpected once its final status has had a chance to arrive.
+            # The reader queues stdout_closed last, so the final status has had its chance to arrive.
             if (
                 code is not None
                 and role in self.closed_stdout_roles
@@ -785,14 +766,7 @@ class Scenario:
                 )
 
     def _validate_lobby_event_contract(self) -> None:
-        """Require one complete SDK-harness callback/notification contract exactly once.
-
-        The owner's successful lobby update has a fixed notification-before-completion order. A
-        client's member-update broadcast and operation response travel independently before
-        entering the emulator callback manager, so either may become ready first. Both full client
-        orders are enumerated explicitly; every other reordering still fails. This oracle
-        deliberately does not replace the official-game trace still needed for RoR2's own ordering.
-        """
+        """Every callback and notification must come exactly once; a client's two update events may swap."""
 
         joined = {
             "event": "notify_member_status",
@@ -928,8 +902,7 @@ class Scenario:
             if complete[0].get("user_id") != expected_user_id:
                 raise ScenarioFailure(f"{role} completed with a different ProductUserId")
 
-        # The first pass establishes the lifecycle before shutdown. This closing pass sees every
-        # status captured through EOF, so a late or duplicate callback cannot escape the oracle.
+        # Again after the end of the output, so a late or second callback fails the run.
         self._validate_lobby_event_contract()
 
     def execute(self) -> None:
@@ -990,9 +963,7 @@ class Scenario:
             ],
             self.args.join_timeout,
         )
-        # Match RoR2's public member attribute: player_count is the decimal local count. The
-        # deterministic private value is written in the same UpdateLobby operation and must remain
-        # visible only through the client's local details handle.
+        # As Risk of Rain 2 sets it; the private value may show only in the client's own details handle.
         expected_public = "1"
         expected_private = "eosr-private-local-v1"
         if (
@@ -1060,8 +1031,7 @@ class Scenario:
             if memory_failure is not None:
                 raise ScenarioFailure(memory_failure)
 
-        # wait() joins both output readers. Only after both processes have exited and every reader
-        # has reached EOF is it safe to close the exact-count oracle.
+        # wait() has read both outputs to the end, so the counts are final.
         self._validate_terminal_output_contract()
 
     def abort(self) -> List[str]:
@@ -1188,10 +1158,7 @@ def _python_provenance() -> Dict[str, str]:
 def capture_scenario_artifacts(
     scenario: Scenario, suite_root: Path
 ) -> Tuple[str, Dict[str, Any], List[str]]:
-    """Copy the evidence allowlist out of the transient workspace.
-
-    Profile keys, control files, commands, and absolute paths are deliberately excluded.
-    """
+    """Copies only the allowed files: no profile keys, control files, commands or absolute paths."""
 
     artifact_directory = suite_root / "runs" / f"run-{scenario.run_number:03d}"
     if artifact_directory.exists():
@@ -1325,15 +1292,12 @@ def prune_suite_artifacts(
         if candidate.resolve() == current:
             finalized.append(candidate)
         elif (candidate / ACTIVE_SUITE_MARKER).is_file():
-            # Another controller owns this suite. It may already have published a manifest but still
-            # be updating latest.json, so it is not eligible for retention pruning yet.
+            # Another controller owns this one and may still be writing latest.json.
             continue
         elif (candidate / "manifest.json").is_file():
             finalized.append(candidate)
         else:
-            # Never guess that an unfinalized directory is abandoned: another controller may be in
-            # the narrow startup window of an older harness version. New controllers publish their
-            # active marker before the final suite name becomes visible.
+            # Perhaps another controller has only just begun it.
             continue
 
     other_suites = sorted(
@@ -1368,9 +1332,7 @@ def create_retained_suite_root(work_root: Path) -> Path:
                 "started_utc": _utc_now(),
             },
         )
-        # Windows virus scanners and indexers can briefly retain the marker just after its atomic
-        # replace, causing an otherwise valid directory rename to fail with sharing/access denied.
-        # The unpublished staging name is safe to retry and remains invisible to retention logic.
+        # A virus scanner can hold the new file for a moment, so the rename is tried again.
         rename_deadline = time.monotonic() + 2.0
         while True:
             try:

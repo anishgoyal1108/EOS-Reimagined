@@ -133,14 +133,10 @@ const int getter_count = static_cast<int>(sizeof(getter_names) / sizeof(getter_n
 
 } // namespace
 
-// Resolve an export into a variable typed from its real declaration, and require it exists.
-// A missing symbol means the library failed to export a required entry point.
 #define RESOLVE(var, api_name) \
     auto var = reinterpret_cast<decltype(&api_name)>(lib.symbol(#api_name)); \
     REQUIRE((var != nullptr))
 
-// Review regression: the public contract says both outputs are null on error. The core methods do
-// that, but the flat trampolines used to return early for a bad parent handle and leave stale values.
 TEST_CASE("Lobby flat ABI nulls handle outputs when the parent handle is invalid") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -351,8 +347,6 @@ TEST_CASE("the built SDK library drives the whole bootstrap sequence") {
         fn_tick(platform);
     }
 
-    // Drive the Connect interface through the real library exactly as a game would: log in,
-    // pump ticks until the deferred callback lands, and confirm the roster and notification.
     {
         RESOLVE(fn_get_connect, EOS_Platform_GetConnectInterface);
         RESOLVE(fn_login, EOS_Connect_Login);
@@ -410,8 +404,6 @@ TEST_CASE("the built SDK library drives the whole bootstrap sequence") {
         fn_remove_notify(connect, notify_id);
     }
 
-    // Drive the Auth interface through the real library: log in, then mint and free the auth and
-    // id tokens (the release helpers must actually free, unlike Connect's no-op releases).
     {
         RESOLVE(fn_get_auth, EOS_Platform_GetAuthInterface);
         RESOLVE(fn_auth_login, EOS_Auth_Login);
@@ -567,8 +559,6 @@ TEST_CASE("the built SDK library drives the whole bootstrap sequence") {
         fn_auth_remove_notify(auth, notification);
     }
 
-    // Drive the P2P interface through the real library: register a connection-request listener,
-    // then send a packet and confirm the synchronous validation contract.
     {
         RESOLVE(fn_get_p2p, EOS_Platform_GetP2PInterface);
         RESOLVE(fn_send, EOS_P2P_SendPacket);
@@ -744,8 +734,7 @@ TEST_CASE("the built SDK library drives the whole bootstrap sequence") {
     CHECK((connect_getter(platform) == nullptr));
     fn_release(platform); // a second release is harmless
 
-    // Recreate: the new handle differs from the released one, and the stale handle stays
-    // rejected even though the allocator might otherwise have reused the address.
+    // The stale handle stays refused even if the new platform has its address.
     EOS_HPlatform platform2 = fn_create(&popts);
     REQUIRE((platform2 != nullptr));
     CHECK((platform2 != platform));
@@ -788,8 +777,7 @@ TEST_CASE("the built SDK library exposes the common id and result helpers") {
     // Interning is stable: the same string resolves to the same handle.
     CHECK((fn_puid_from_string(id) == puid));
 
-    // The genuine SDK canonicalizes a null input to the same valid empty-id handle as "".  This
-    // is observable in shipped games: RoR2 uses that sentinel for its empty lobby-list slot.
+    // As the genuine SDK does; Risk of Rain 2 uses this id for empty lobby slots.
     EOS_ProductUserId null_puid = fn_puid_from_string(0);
     REQUIRE((null_puid != nullptr));
     CHECK((null_puid == fn_puid_from_string("")));
@@ -855,10 +843,7 @@ TEST_CASE("the dynamic library wrapper handles failures and repeated cleanup") {
     CHECK((lib.symbol("EOS_Initialize") == nullptr));
 }
 
-// A game resolves every EOS_* symbol it imports when the library loads. One it cannot find kills the
-// process in the loader, before the SDK has run a single line -- so an export we simply do not have
-// is not a feature we are missing, it is a game that never starts. These are the handle-free helpers
-// a game reaches for outside any interface.
+// A game that misses one import does not start at all.
 TEST_CASE("the built SDK library exposes the version, result and byte-array helpers") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -870,8 +855,6 @@ TEST_CASE("the built SDK library exposes the version, result and byte-array help
     RESOLVE(fn_app_status_to_string, EOS_EApplicationStatus_ToString);
     RESOLVE(fn_net_status_to_string, EOS_ENetworkStatus_ToString);
 
-    // We answer as the SDK whose headers we are built against, because that is what a game asking
-    // the question actually wants to know: which API it may expect.
     CHECK(std::string(fn_get_version()) == std::string(EOS_VERSION_STRING));
 
     // A result is final unless the callback that carried it is going to be called again.
@@ -889,14 +872,10 @@ TEST_CASE("the built SDK library exposes the version, result and byte-array help
     CHECK(std::string(buffer) == "FA87097A00");
     CHECK(length == 11); // ten characters plus the null
 
-    // A buffer too small is LimitExceeded with the length it would have needed, never a silent
-    // truncation the caller cannot detect.
     uint32_t small = 4;
     CHECK(fn_bytes_to_string(bytes, 5, buffer, &small) == EOS_EResult::EOS_LimitExceeded);
     CHECK(small == 11);
 
-    // A zero length is not an empty success. The header calls an invalid length InvalidParameters,
-    // and the reference SDK refuses it outright -- there is nothing to encode.
     uint32_t empty = static_cast<uint32_t>(sizeof(buffer));
     CHECK(fn_bytes_to_string(bytes, 0, buffer, &empty) == EOS_EResult::EOS_InvalidParameters);
 
@@ -906,11 +885,7 @@ TEST_CASE("the built SDK library exposes the version, result and byte-array help
           "EOS_NS_Offline");
 }
 
-// Regression review: the encoded length is 2 * Length + 1, but both the input and output length
-// use uint32_t.  A length above (UINT32_MAX - 1) / 2 therefore cannot be represented by this ABI
-// and must be rejected before the arithmetic wraps.  With a one-byte advertised output buffer the
-// old implementation treated the wrapped requirement as satisfied and entered a multi-gigabyte
-// read/write loop; using a zero-capacity buffer here exposes the same wrap without invoking UB.
+// The length needed is 2 * Length + 1; a capacity of zero shows the wrap without undefined behavior.
 TEST_CASE("byte-array conversion rejects an encoded length that cannot fit its length type") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -930,9 +905,7 @@ TEST_CASE("byte-array conversion rejects an encoded length that cannot fit its l
     CHECK(buffer[0] == 'x');
 }
 
-// There is no valid continuance token in this emulator, but the ABI still distinguishes an invalid
-// token from malformed output arguments.  The public contract (and the 2020 implementation) call
-// the former InvalidUser; reporting InvalidParameters sends a game down a different error path.
+// InvalidParameters would send a game down another path.
 TEST_CASE("continuance-token conversion reports a null token as an invalid user") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -945,9 +918,6 @@ TEST_CASE("continuance-token conversion reports a null token as an invalid user"
     CHECK(fn_token_to_string(nullptr, buffer, &length) == EOS_EResult::EOS_InvalidUser);
 }
 
-// A game tells the SDK when it is backgrounded or loses the network, and reads country and locale
-// back. None of it reaches a service -- there is none -- but a game that sets a value and does not
-// see it again has every reason to think the SDK is not listening to it.
 TEST_CASE("the built SDK library carries application, network, country and locale state") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -998,8 +968,6 @@ TEST_CASE("the built SDK library carries application, network, country and local
     char buffer[32];
     int32_t length = static_cast<int32_t>(sizeof(buffer));
 
-    // With no override there is nothing to be active: an account we could look one up from is
-    // exactly the thing we do not have.
     CHECK(fn_get_active_country(platform, nullptr, buffer, &length) == EOS_EResult::EOS_NotFound);
 
     CHECK(fn_set_country(platform, "US") == EOS_EResult::EOS_Success);
@@ -1018,9 +986,7 @@ TEST_CASE("the built SDK library carries application, network, country and local
     CHECK(fn_get_active_locale(platform, nullptr, buffer, &length) == EOS_EResult::EOS_Success);
     CHECK(std::string(buffer) == "en-US");
 
-    // A code longer than the SDK allows is refused rather than stored and handed back truncated.
-    // The setter has no output buffer to exceed: its documented error for an invalid/overlong code
-    // is InvalidParameters.  LimitExceeded is reserved for the getter's caller-supplied buffer.
+    // The setter has no buffer; LimitExceeded belongs to the getter.
     CHECK(fn_set_country(platform, "TOOLONG") == EOS_EResult::EOS_InvalidParameters);
     length = static_cast<int32_t>(sizeof(buffer));
     CHECK(fn_get_country(platform, buffer, &length) == EOS_EResult::EOS_Success);
@@ -1038,20 +1004,14 @@ TEST_CASE("the built SDK library carries application, network, country and local
 
     EOS_Platform_GetDesktopCrossplayStatusOptions crossplay = {};
     crossplay.ApiVersion = EOS_PLATFORM_GETDESKTOPCROSSPLAYSTATUS_API_LATEST;
-    // Poisoned, not zeroed: every field of an out-struct is ours to write, and a zeroed one would
-    // hide us failing to write one.
+    // Not zeroed, or a field that is never written would go unseen.
     EOS_Platform_DesktopCrossplayStatusInfo info;
     std::memset(&info, 0x5a, sizeof(info));
 #if defined(_WIN32)
-    // The header says desktop crossplay "is required to use Epic accounts login with applications
-    // that are distributed outside the Epic Games Store" -- and a game with our library dropped into
-    // it is exactly that. Reporting a missing bootstrapper is the honest answer about infrastructure
-    // we do not have, and a documented way for the game to gate the player out of the multiplayer we
-    // exist to provide. So we say the prerequisites are met, because for us they are.
+    // A game may refuse the Epic login when these are not met.
     CHECK(fn_crossplay(platform, &crossplay, &info) == EOS_EResult::EOS_Success);
     CHECK(info.Status == EOS_EDesktopCrossplayStatus::EOS_DCS_OK);
-    // Only meaningful when the status is ServiceStartFailed, but a game is told to log it, so it
-    // must not be whatever the game had in that memory before it called us.
+    // A game may log it, so it has to be written.
     CHECK(info.ServiceInitResult == -1);
 #else
     // This API is Windows-only; the header explicitly requires NotImplemented elsewhere.
@@ -1062,12 +1022,7 @@ TEST_CASE("the built SDK library carries application, network, country and local
     CHECK(fn_shutdown() == EOS_EResult::EOS_Success);
 }
 
-// Directional compatibility test: on Windows the bootstrap probe now (correctly, and matching the
-// reference emulator) says the social prerequisites are ready. A game may consequently enter its UI
-// path, while a game that imports these functions resolves them before it reaches the probe at all.
-// Missing UI exports are therefore a loader/runtime boundary, not merely a disabled visual feature.
-// Keep this red until the headless UI compatibility shell lands; the companion can later replace the
-// AcknowledgeEventId stub with its real event lifecycle without changing this surface contract.
+// A game that misses one import does not start at all.
 TEST_CASE("the built SDK library exposes the complete social UI compatibility surface") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -1144,10 +1099,7 @@ TEST_CASE("the built SDK library exposes the complete social UI compatibility su
     CHECK(fn_shutdown() == EOS_EResult::EOS_Success);
 }
 
-// The whole integrated-platform lifecycle as a game actually performs it: build a container before
-// any platform exists, add Steam to it, create the platform *from* it, release the container, and
-// only then use the interface. The container is released while the platform is still running, which
-// is exactly why platform creation has to copy what it needs rather than hold the handle.
+// The container is released while the platform runs, so its entries have to be copied.
 TEST_CASE("the built SDK library takes an integrated-platform container and outlives it") {
     REQUIRE_FALSE(g_library_path.empty());
     dynamic_library lib;
@@ -1230,11 +1182,7 @@ TEST_CASE("the built SDK library takes an integrated-platform container and outl
     login.PlatformType = EOS_IPT_Steam;
     CHECK(fn_set_login(integrated, &login) == EOS_EResult::EOS_InvalidParameters);
 
-    // The handle arrived in EOS_Platform_Options at version 12 -- a version-11 struct ends at
-    // RTCOptions. So an older game's struct stops before the field, and reading it would read the
-    // game's own memory. We hand ourselves a full-size struct with an old version and a *valid*
-    // container in that slot: if we read it, Steam would be registered and the login below would
-    // succeed. It must not be.
+    // A version 11 struct ends before the container; reading it here would let the login below succeed.
     EOS_HIntegratedPlatformOptionsContainer older_container = nullptr;
     REQUIRE(fn_create_container(&create_container, &older_container) == EOS_EResult::EOS_Success);
     add.Options = &steam;
@@ -1256,11 +1204,7 @@ TEST_CASE("the built SDK library takes an integrated-platform container and outl
     CHECK(fn_shutdown() == EOS_EResult::EOS_Success);
 }
 
-// A game binds the whole SDK surface. The families we have not built must still be *there*: a static
-// import we lack refuses the process at load, and a Unity/Mono P/Invoke we lack throws
-// EntryPointNotFoundException at the first call. Either way the emulator never gets control, so it
-// cannot even report the problem. These exports exist so the failure is an honest NotImplemented the
-// game can see -- and, crucially, so an asynchronous one still completes rather than hanging.
+// A game imports the whole surface, so calls that are not built must be there and complete.
 namespace {
 bool g_ecom_fired = false;
 EOS_EResult g_ecom_result = EOS_EResult::EOS_Success;

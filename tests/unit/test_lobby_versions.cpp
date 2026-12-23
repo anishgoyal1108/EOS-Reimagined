@@ -257,8 +257,7 @@ TEST_CASE("Lobby lifecycle accepts historical versions and defers unsupported-ve
             fx.lobby.join_lobby(&join, 0, on_join);
         });
 
-    // RoR2's exact JoinLobby v4 is historical but supported; it reaches normal parameter
-    // validation rather than being rejected as an incompatible layout.
+    // Risk of Rain 2 uses this version.
     reset_callback();
     join.ApiVersion = 4;
     fx.lobby.join_lobby(&join, 0, on_join);

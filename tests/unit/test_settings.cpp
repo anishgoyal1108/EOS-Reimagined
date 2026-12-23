@@ -42,8 +42,6 @@ TEST_CASE("fresh settings carry a valid, stable default identity") {
     CHECK(s.epic_account_id() != s.product_user_id());
 }
 
-// Two copies of a game with nobody configured must not answer to the same id: each would see the
-// other's advertisement as its own and the two would never discover each other.
 TEST_CASE("two unconfigured instances get different identities") {
     sdk_settings a;
     sdk_settings b;
@@ -52,8 +50,7 @@ TEST_CASE("two unconfigured instances get different identities") {
     CHECK(id_string_is_valid(a.product_user_id()));
     CHECK(id_string_is_valid(b.product_user_id()));
 
-    // Applying options folds the title into the product user id, so that id moves -- but the
-    // profile behind it does not, and the epic account id it derives stays put.
+    // The title is part of the product user id and not of the epic account id.
     const std::string account_before = a.epic_account_id();
     EOS_Platform_Options opts = make_options();
     a.apply_platform_options(&opts);
@@ -61,8 +58,6 @@ TEST_CASE("two unconfigured instances get different identities") {
     CHECK(id_string_is_valid(a.product_user_id()));
 }
 
-// The username used to seed the identity, which meant anyone who typed a name answered to that
-// player's id. The profile key replaced it, and the name is now only what other players see.
 TEST_CASE("the username is a display name and does not move the identity") {
     sdk_settings settings;
     const std::string account = settings.epic_account_id();
@@ -153,11 +148,7 @@ TEST_CASE("applying new platform options replaces all previous values") {
     CHECK(settings.product_user_id() != first_id);
 }
 
-// A game built against an older SDK passes a shorter EOS_Platform_Options, so a field added in
-// a later version is absent from its struct. We must read a field only when the caller's
-// ApiVersion guarantees it exists; reading past the caller's struct would be undefined. We test
-// the behavior with a fully-populated struct (safe to read) and confirm the older versions
-// still decline to capture the newer fields.
+// The struct is full, so reading too much shows as a value and not as a crash.
 TEST_CASE("older option versions do not capture newer fields") {
     SUBCASE("version 1 captures only the base fields") {
         EOS_Platform_Options opts = make_options();

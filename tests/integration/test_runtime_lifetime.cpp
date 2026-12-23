@@ -286,8 +286,7 @@ TEST_CASE("cross-thread Release waits for a callback and retires queued delegate
         release_returned.store(true);
     });
 
-    // Retirement is published before Release waits. Observing the stale handle rejected proves
-    // the release thread reached the barrier, rather than merely not having been scheduled yet.
+    // The stale handle is refused only once the other thread has begun its release.
     bool retired = false;
     for (int attempt = 0; attempt < 1000 && !retired; ++attempt) {
         retired = session.api.get_connect(session.platform) == 0;
@@ -297,8 +296,7 @@ TEST_CASE("cross-thread Release waits for a callback and retires queued delegate
     CHECK_FALSE(release_returned.load());
     CHECK(session.api.logged_in_count(session.connect) == 0);
 
-    // A concurrent duplicate of the still-current token has no teardown authority, but it must
-    // join the same quiescence barrier rather than return while ClientData is still in use.
+    // A second release must wait as well, because ClientData is still in use.
     std::thread duplicate_release_thread([&]() {
         session.api.release(session.platform);
         duplicate_release_observed_callback_exit.store(first.exited.load());

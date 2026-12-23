@@ -146,9 +146,7 @@ TEST_CASE("HMAC-SHA256 wipes its secret intermediate material") {
     const std::vector<u8> mac = hmac_sha256(key.data(), key.size(), message.data(), message.size());
     REQUIRE(mac.size() == 32);
 
-    // This implementation creates 288 bytes in HMAC itself (padded key, inner input/digest, outer
-    // input) plus two 128-byte padded message copies inside SHA-256. All 544 bytes are
-    // secret-derived and must be erased; wiping only HMAC's outer layer leaves the SHA copies.
+    // 288 bytes in HMAC itself and two padded copies of 128 bytes inside SHA-256.
     CHECK(observed_wiped_bytes >= 544);
 }
 
@@ -157,8 +155,7 @@ TEST_CASE("HKDF-SHA256 wipes its secret intermediate material") {
     const std::vector<u8> input_key_material(32, 0xa5);
     std::vector<std::vector<u8> > out;
 
-    // Measure the wipe work performed by the three HMAC calls HKDF requires, using the same inputs
-    // and message sizes.  HKDF must erase at least its 32-byte extract PRK in addition to that work.
+    // What the three HMAC calls wipe; HKDF adds at least its own 32-byte key.
     observed_wiped_bytes = 0;
     const std::vector<u8> prk = hmac_sha256(chaining_key.data(), chaining_key.size(),
                                             input_key_material.data(), input_key_material.size());
@@ -198,10 +195,7 @@ TEST_CASE("a generated X25519 keypair agrees on a shared secret") {
     CHECK(tohex(ab, 32) == tohex(ba, 32));
 }
 
-// Every hashed input in the authenticated mesh is length-prefixed. A raw concatenation would make
-// ("ab","c") and ("a","bc") one and the same input, so two different peers -- or two different
-// games -- could derive one identity, or one handshake transcript, and never notice.
-// Spec: enc()/lp() (wiki/developers/internals/adr/0001 §4, §11)
+// Without the lengths ("ab","c") and ("a","bc") would be one input.
 TEST_CASE("the canonical encoder length-prefixes every field") {
     canonical_encoder encoder;
     encoder.field("ab").field("c").field("");

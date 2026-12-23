@@ -4,8 +4,7 @@
 #include <string>
 #include <vector>
 
-// The path to the built SDK library under test. Passed as the first positional argument (the
-// build system fills in the real path); anything starting with '-' is left for doctest.
+// The first argument that does not start with '-'; the rest is for doctest.
 std::string g_library_path;
 
 int main(int argc, char** argv) {

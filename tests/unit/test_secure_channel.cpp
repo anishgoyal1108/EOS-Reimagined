@@ -80,10 +80,7 @@ extern "C" bool __wrap__ZN4eosr8platform12random_bytesEPhm(u8* out, std::size_t 
 #endif
 #endif
 
-// The canonical noise-c / cacophony known-answer for Noise_XX_25519_ChaChaPoly_SHA256, with fixed
-// static and ephemeral keys. If the transcript deviates from the spec by a single byte, a message
-// ciphertext or the handshake hash will not match, and we would fail to interoperate with any real
-// Noise implementation.
+// The known answer of the noise-c and cacophony projects, with fixed keys.
 TEST_CASE("Noise XX reproduces the official Noise_XX_25519_ChaChaPoly_SHA256 vector") {
     const std::vector<u8> prologue = unhex("50726f6c6f677565313233"); // "Prologue123"
     const std::vector<u8> init_s =
@@ -414,11 +411,7 @@ TEST_CASE("Noise transport counter never wraps to zero") {
     CHECK(stopped_before_wrap);
 }
 
-// The P2P data path gets its own keys, derived under their own label from the secret chaining key.
-// If it reused the transport keys, a UDP sequence opening at zero and a TCP counter at zero would
-// be the same (key, nonce) -- two different plaintexts under one keystream, which is the one thing
-// a stream cipher must never do.
-// Spec: transport-key separation (wiki/developers/internals/adr/0001 §7, §11)
+// One key for both would use nonce zero twice.
 TEST_CASE("the UDP keys are independent of the transport keys") {
     u8 a_s[32];
     u8 b_s[32];

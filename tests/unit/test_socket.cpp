@@ -262,9 +262,6 @@ TEST_CASE("created and accepted sockets are close-on-exec") {
 }
 #endif
 
-// The interaction test the pipeline relies on: a message goes through serialize -> frame ->
-// a real TCP socket -> deframe -> deserialize and comes back equal. Exercises wire, messages,
-// framing, and the socket layer together.
 TEST_CASE("a framed message round-trips through wire and the socket layer") {
     REQUIRE(net_init());
     socket client;

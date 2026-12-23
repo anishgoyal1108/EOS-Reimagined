@@ -153,8 +153,7 @@ TEST_CASE("the platform can be recreated after release") {
 }
 
 TEST_CASE("a recently released platform's address is not handed to a later platform") {
-    // A bounded quarantine protects the recent address window while public authority comes from
-    // monotonic tokens, so safety does not depend on leaking every implementation forever.
+    // Tokens only go up, so an address that comes again does no harm.
     sdk_platform* first = platform_create();
     REQUIRE((first != 0));
     CHECK((platform_current() == first));
@@ -304,7 +303,7 @@ TEST_CASE("release discards callbacks and frame registrations before recreation"
     platform.release();
 }
 
-// --- The emulator configuration the game never supplies (eosr.json / EOSR_*). ---
+// The emulator configuration the game never supplies (eosr.json / EOSR_*)
 
 namespace {
 

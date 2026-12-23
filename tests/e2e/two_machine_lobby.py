@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Coordinate the SDK Lobby harness across two Windows PCs through an SMB share.
-
-This script never launches Risk of Rain 2.  Each ``run-node`` invocation starts exactly one
-locally built ``lobby_node`` process, while ``coordinate`` uses only files in the prepared shared
-session to exchange identities and release the leave/destroy gates.
-"""
+"""Runs the lobby test on two Windows PCs over an SMB share; it never starts a game."""
 
 from __future__ import annotations
 
@@ -847,13 +842,7 @@ class Coordinator:
         return value
 
     def _validate_callback_contract(self) -> None:
-        """Accept only the complete callback/notification transcripts enumerated by this emulator.
-
-        The owner's successful lobby update has a fixed notification-before-completion order. The
-        client's member-update broadcast and update operation response travel independently. Either
-        may reach the emulator callback manager first, but the join prefix and every other event are
-        fixed.
-        """
+        """Accepts only the known orders of events; a client's two update events may swap."""
 
         joined = {
             "event": "notify_member_status",

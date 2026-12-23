@@ -226,9 +226,7 @@ net_config test_config(u16 first, u16 slots = 4) {
     return config;
 }
 
-// Bring a router up on its own discovery range. These tests only exercise the self-pipe, so the
-// profile is a fixed one: the router still needs a key -- it will not start without one it could
-// authenticate a peer with -- but no peer ever turns up to be authenticated.
+// A router does not start without a key; no peer turns up here.
 bool start_router(message_router& router, u16 first, u8 seed = 0x51, u16 slots = 4) {
     identity profile;
     test::seed_profile(profile, seed);
@@ -346,8 +344,7 @@ void pump_group(std::vector<std::unique_ptr<message_router> >& routers, Predicat
     }
 }
 
-// Resize only the payload until the complete serialized envelope is `target` bytes. The payload's
-// own varint length changes as it grows, so one provisional resize is not necessarily exact.
+// The length prefix grows with the payload, so one step may not be exact.
 void size_envelope(net_envelope& envelope, std::size_t target) {
     envelope.payload.clear();
     for (int i = 0; i < 8; ++i) {
@@ -684,8 +681,7 @@ TEST_CASE("per-peer and aggregate authenticated output queues have hard caps") {
     large.source_id = routers[0]->product_user_id();
     large.dest_id = peers[0];
     large.game_id = "test-game";
-    // Leave room for the AEAD tag and framing prefix while retaining enough bytes that one bounded
-    // flush cannot drain the frame. The remainder sits in the per-peer outbox.
+    // Large enough that one flush cannot send it all.
     size_envelope(large, static_cast<std::size_t>(max_message_size) - 256u);
 
     REQUIRE(routers[0]->send(large));
@@ -697,8 +693,7 @@ TEST_CASE("per-peer and aggregate authenticated output queues have hard caps") {
     CHECK(routers[0]->pending_output_bytes() == after_first);
     CHECK(routers[0]->peer_count() == 5);
 
-    // Broadcast capacity is admitted atomically: the full first peer rejects the fan-out before a
-    // different peer's authenticated counter or queue can advance.
+    // The full first peer refuses the whole broadcast.
     large.dest_id.clear();
     size_envelope(large, static_cast<std::size_t>(max_message_size) - 256u);
     CHECK_FALSE(routers[0]->send(large));
@@ -806,8 +801,7 @@ TEST_CASE("final authenticated frames precede disconnect cleanup for every closi
         REQUIRE(routers[i]->send(final));
     }
 
-    // Each close puts an orderly EOF behind its already accepted final frame. Both conditions are
-    // then visible to the receiver in one drain pass.
+    // The end of the stream stands behind the last frame, so one read finds both.
     routers[1]->stop();
     routers[2]->stop();
     pump_until(*routers[0], [&]() { return observed.events.size() == 4; });
@@ -822,8 +816,7 @@ TEST_CASE("final authenticated frames precede disconnect cleanup for every closi
         REQUIRE(disconnected < observed.events.size());
         CHECK(message < disconnected);
     }
-    // This models stateful interface behavior: the data message creates peer-owned state and the
-    // disconnect removes it. A disconnect-first ordering would leave both peers resurrected here.
+    // With the disconnect first, both peers would be here again.
     CHECK(observed.present.empty());
     CHECK(routers[0]->peer_count() == 0);
 

@@ -10,8 +10,7 @@
 namespace eosr {
 namespace test {
 
-// A profile with a fixed key, so a test's identity is stable across runs and the handshake has a
-// real key to prove. Nothing here touches the disk.
+// Nothing here touches the disk.
 inline void seed_profile(identity& profile, u8 seed) {
     u8 key[profile_key_len];
     for (std::size_t i = 0; i < profile_key_len; i++) {
@@ -21,9 +20,7 @@ inline void seed_profile(identity& profile, u8 seed) {
     profile.adopt_key(key);
 }
 
-// The id `profile` answers to in `game`. An id is derived from a key now, so a test can no more
-// pick one than a game can: it takes a profile and asks what that profile answers to -- the same
-// derivation every peer applies to the key it is shown.
+// By the formula every peer applies to the key.
 inline std::string id_in(const identity& profile, const std::string& game) {
     return derive_product_user_id(profile.public_key(), game, "", "");
 }

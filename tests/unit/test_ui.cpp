@@ -89,8 +89,6 @@ const i32 shift_f3 = static_cast<i32>(EOS_UI_EKeyCombination::EOS_UIK_Shift) |
 
 } // namespace
 
-// ShowFriends is accepted and answered on the tick, exactly as it would be by Epic. There is nothing
-// behind it to fail.
 TEST_CASE("showing the overlay is accepted and answered on the next tick") {
     ui_fixture fx;
     EOS_UI_ShowFriendsOptions options = {};
@@ -106,9 +104,7 @@ TEST_CASE("showing the overlay is accepted and answered on the next tick") {
     CHECK(g_show_user == fx.me());
 }
 
-// The one that would actually hang a game. Epic's overlay opens, and the game waits for the player
-// to close it. Ours never opens -- so if we ever claimed it had, the game would wait for a player
-// action that cannot happen. It is never visible, and it never takes the input.
+// A game would wait for the player to close it.
 TEST_CASE("the overlay is never visible and never takes exclusive input") {
     ui_fixture fx;
     EOS_UI_ShowFriendsOptions show = {};
@@ -129,8 +125,6 @@ TEST_CASE("the overlay is never visible and never takes exclusive input") {
     CHECK(fx.ui.friends_exclusive_input(&exclusive) == EOS_FALSE);
 }
 
-// A game writes these and reads them back. One that sets a value and cannot see it again has every
-// reason to conclude the SDK is not listening to it.
 TEST_CASE("the overlay settings a game writes are the settings it reads back") {
     ui_fixture fx;
 
@@ -194,9 +188,7 @@ TEST_CASE("a toggle key needs one real key and a modifier") {
     CHECK_FALSE(sdk_ui::key_combination_valid(k::EOS_UIK_None));
 }
 
-// The header deliberately exposes more input-state buttons than it permits as an overlay toggle.
-// A toggle is made from trigger/special/thumbstick buttons and may include either shoulder; D-pad
-// and face buttons remain input-state flags, but are not valid overlay-opening combinations.
+// A shoulder button only together with others; the D-pad and the face buttons never.
 TEST_CASE("a toggle button uses only the subset allowed for opening the overlay") {
     typedef EOS_UI_EInputStateButtonFlags b;
     const i32 trigger = static_cast<i32>(b::EOS_UISBF_LeftTrigger);
@@ -211,10 +203,6 @@ TEST_CASE("a toggle button uses only the subset allowed for opening the overlay"
     CHECK_FALSE(sdk_ui::button_combination_valid(static_cast<b>(1 << 16)));
 }
 
-// This initial notification is not contingent on the overlay changing. The 1.19 header promises
-// that every newly registered handler receives the current display state on the next tick. That is
-// how a game learns the initial false/false state without polling and it is deliberately stricter
-// than the 2020 emulator, which stored this payload but never scheduled its first delivery.
 TEST_CASE("a display-settings notification reports the current state on the next tick") {
     ui_fixture fx;
     EOS_UI_AddNotifyDisplaySettingsUpdatedOptions options = {};
@@ -239,9 +227,7 @@ TEST_CASE("a display-settings notification reports the current state on the next
     fx.ui.remove_notify(id);
 }
 
-// RemoveNotify means the game no longer wishes to receive the callback. The initial-state delivery
-// is part of that registration, not an independent completion: if removal happens before the next
-// tick, invoking it can call through client data the game has already released.
+// The game may have freed its client data.
 TEST_CASE("removing a display-settings notification cancels its pending initial callback") {
     ui_fixture fx;
     EOS_UI_AddNotifyDisplaySettingsUpdatedOptions options = {};
@@ -255,9 +241,6 @@ TEST_CASE("removing a display-settings notification cancels its pending initial 
     CHECK(g_display_settings_count == 0);
 }
 
-// The memory-monitor registration carries the same explicit next-tick guarantee. A headless
-// desktop implementation has no platform report to attach, but it must still publish that current
-// null state once after registration.
 TEST_CASE("a memory-monitor notification reports the current state on the next tick") {
     ui_fixture fx;
     EOS_UI_AddNotifyMemoryMonitorOptions options = {};
@@ -279,9 +262,7 @@ TEST_CASE("a memory-monitor notification reports the current state on the next t
     fx.ui.remove_notify(id);
 }
 
-// A UI event is minted when a player accepts a join from the overlay. Nothing mints one yet, so no
-// id a game hands us is one we issued -- which is NotFound, not a malformed call. The external
-// companion is what will start issuing them (wiki/developers/internals/companion-client.qmd).
+// None was accepted here, so every id is unknown.
 TEST_CASE("no ui event exists to acknowledge yet") {
     ui_fixture fx;
     EOS_UI_AcknowledgeEventIdOptions options = {};
@@ -293,9 +274,7 @@ TEST_CASE("no ui event exists to acknowledge yet") {
     CHECK(fx.ui.acknowledge_event_id(0) == EOS_EResult::EOS_InvalidParameters);
 }
 
-// Both functions are console integration points. The bundled header explicitly says their desktop
-// implementations are empty and return NotImplemented. Success falsely claims the frame/input was
-// consumed and prevents a game from taking the fallback path the result code exists to select.
+// Success would say that we have drawn the frame.
 TEST_CASE("console input and frame hand-offs report not implemented on desktop") {
     ui_fixture fx;
     EOS_UI_ReportInputStateOptions input = {};
@@ -310,9 +289,6 @@ TEST_CASE("console input and frame hand-offs report not implemented on desktop")
     CHECK(fx.ui.pre_present(0) == EOS_EResult::EOS_InvalidParameters);
 }
 
-// EOS reserves a distinct result for a structurally valid call made against an unsupported ABI
-// version. Games use it to select an older call shape or disable a feature; folding it into
-// InvalidParameters makes that compatibility path indistinguishable from a malformed request.
 TEST_CASE("ui result APIs distinguish an incompatible version from bad parameters") {
     ui_fixture fx;
 
@@ -338,14 +314,7 @@ TEST_CASE("ui result APIs distinguish an incompatible version from bad parameter
           EOS_EResult::EOS_IncompatibleVersion);
 }
 
-// ShowFriends opens a list and answers Success. These three do not: each describes a flow the
-// *player* completes -- a block confirmation, a report form, a profile page -- and the callback
-// fires when they leave it. Answering Success would tell the game a player finished something they
-// were never shown, and a game may act on that: mark the report filed, treat the block as applied.
-//
-// The labeled reference draws exactly this line. ShowFriends writes result code 0; all three of
-// these write 0xe, EOS_NotConfigured. The overlay is not set up to run them, which is true, and it
-// leaves the game free to fall back to its own UI.
+// The player never sees them, so a game must not think they were finished.
 TEST_CASE("a flow the player would have to complete is not reported as completed") {
     ui_fixture fx;
     const EOS_EpicAccountId target =

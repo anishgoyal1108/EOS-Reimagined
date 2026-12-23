@@ -1,5 +1,4 @@
-# doctest is a dev-only, single-header dependency. It is compiled into the test binaries
-# and never linked into the shipped library.
+# doctest goes into the test programs only, never into the library.
 add_library(doctest INTERFACE)
 target_include_directories(doctest INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/third_party)
 
@@ -56,15 +55,11 @@ if(WIN32)
 endif()
 target_link_libraries(unit_tests PRIVATE eosr_core doctest)
 
-# The identity tests write real profile keys. Pin them to an absolute path under the build tree so
-# they land there no matter which directory the binary is run from -- a relative path put generated
-# keys wherever the caller happened to be standing, and they were once committed from the repo root.
+# Absolute, so the keys that these tests write stay in the build tree.
 target_compile_definitions(unit_tests PRIVATE
     EOSR_TEST_PROFILE_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-profiles")
 
-# The authenticated-mesh ADR requires secret HKDF intermediates to be wiped.  GNU-compatible
-# linkers can interpose the vendored wipe primitive so the unit test observes that contract without
-# reading freed storage.  Both supported build targets (Linux and MinGW) use this linker facility.
+# Lets the test count the bytes that the vendored wipe function clears.
 if((UNIX AND NOT APPLE) OR MINGW)
     target_link_options(unit_tests PRIVATE "-Wl,--wrap=crypto_wipe")
     target_compile_definitions(unit_tests PRIVATE EOSR_TEST_WRAP_CRYPTO_WIPE=1)
@@ -106,9 +101,7 @@ if(Python3_Interpreter_FOUND)
     )
 endif()
 
-# Integration tests load the real built library through the C ABI, exactly like a game would,
-# so they link neither eosr_core nor eos_shared and resolve every entry point at runtime. Only
-# the OS-specific loader shim (kept under src/platform/) is compiled in.
+# These load the built library as a game would, so they link none of its code.
 add_executable(integration_tests
     integration/main.cpp
     integration/test_bootstrap.cpp
@@ -137,9 +130,7 @@ set_target_properties(integration_tests PROPERTIES
 
 add_test(NAME integration_tests COMMAND integration_tests $<TARGET_FILE:eos_shared>)
 
-# A dedicated probe for the real tracing path: it enables tracing through the loaded library, drives
-# one whole EOS lifetime, and verifies the run it produced. Kept separate from the bootstrap suite
-# because it sets EOSR_* in its own process environment and asserts on the files the library writes.
+# On its own, because it sets EOSR_* for its whole process.
 add_executable(integration_trace
     integration/main.cpp
     integration/test_trace_run.cpp
@@ -169,9 +160,7 @@ set_target_properties(integration_trace PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME integration_trace COMMAND integration_trace $<TARGET_FILE:eos_shared>)
 
-# This probe writes eosr-bootstrap.json beside the built module, changes the test working directory,
-# then loads the real SDK. The native and Wine runs therefore prove loader-relative lookup and the
-# selected profile directory through the public ABI rather than through a test-only SDK export.
+# Shows that the file beside the module is found from another working directory.
 add_executable(bootstrap_descriptor_probe
     integration/bootstrap_descriptor_probe.cpp
 )
@@ -202,9 +191,7 @@ foreach(mode descriptor environment invalid)
         RESOURCE_LOCK eosr_bootstrap_descriptor)
 endforeach()
 
-# Two independent processes load only the real C ABI, then discover, socialize, join a session, and
-# exchange a P2P packet. The CMake coordinator works natively and through the configured Wine
-# emulator without adding a process-spawn API to the shipping library.
+# Two processes over the C ABI alone; CMake starts them, natively or through Wine.
 add_executable(abi_mesh_probe integration/abi_mesh_probe.cpp)
 if(WIN32)
     target_sources(abi_mesh_probe PRIVATE ${CMAKE_SOURCE_DIR}/src/platform/dynlib_win32.cpp)
@@ -240,10 +227,7 @@ add_test(
 )
 set_tests_properties(integration_abi_mesh_direct PROPERTIES TIMEOUT 60)
 
-# The companion join path end to end: two instances mesh, one hosts a lobby, and this process drives
-# the joiner's loopback control channel to fire JoinLobbyAccepted, copy the handle, join, and ack. It
-# links the socket shim + control codec (eosr_mesh + control_protocol) so it can speak the protocol,
-# and loads the real library through the C ABI exactly as a game would.
+# Two instances and this process as the companion, over the socket code and the control protocol.
 add_executable(abi_join_probe
     integration/abi_join_probe.cpp
     ${CMAKE_SOURCE_DIR}/src/control/control_protocol.cpp)
@@ -304,9 +288,7 @@ add_test(
 )
 set_tests_properties(integration_abi_join_info PROPERTIES TIMEOUT 120)
 
-# A RoR2-shaped Lobby probe: two standalone processes load only the public C ABI and drive the
-# complete create/search/details/join/roster/notification/leave/destroy lifecycle. Each CTest run
-# contains ten fresh process pairs so the required consecutive-run evidence is reproducible.
+# Two processes through a whole lobby lifecycle, ten times with new ones.
 if(NOT APPLE AND Python3_Interpreter_FOUND)
     add_executable(lobby_node e2e/lobby_node.cpp)
     target_include_directories(lobby_node PRIVATE ${CMAKE_SOURCE_DIR}/include/eos)
@@ -332,10 +314,7 @@ if(NOT APPLE AND Python3_Interpreter_FOUND)
         TIMEOUT 120
     )
 
-    # A distinct lifetime probe: the same two processes, SDK initialization, platform handles,
-    # logins, and notification registrations survive forty complete Lobby cycles. Keeping this
-    # separate preserves --repeat's fresh-process evidence and makes the longer port-owning test
-    # independently selectable.
+    # The same two processes through forty lobbies.
     add_test(
         NAME lobby_e2e_long_lived
         COMMAND ${Python3_EXECUTABLE}
@@ -375,9 +354,7 @@ if(NOT APPLE AND Python3_Interpreter_FOUND)
         TIMEOUT 10
     )
 
-    # The shared-SMB two-machine coordinator is unit-tested with simulated claims, streams,
-    # controls, and evidence. This never starts a remote process; a real two-PC run remains a
-    # separately authorized manual validation step.
+    # With simulated machines; no remote process is started.
     add_test(
         NAME lobby_two_machine_harness_unit
         COMMAND ${Python3_EXECUTABLE} -B

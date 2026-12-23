@@ -13,10 +13,7 @@ using namespace eosr;
 
 namespace {
 
-// A profile directory of this test's own. The path is absolute and fixed at build time, so the real
-// keys these tests generate land under the build tree whatever directory the binary is run from.
-// We clear it on the way in rather than on the way out, so a run always starts from a known state
-// even if an earlier one was killed.
+// Absolute, so the keys land in the build tree; cleared first, because an earlier run may have been killed.
 std::string fresh_profile_dir(const char* name) {
     const std::string path = std::string(EOSR_TEST_PROFILE_DIR) + "/" + name;
     platform::make_directories(path);
@@ -69,8 +66,6 @@ TEST_CASE("a different key is a different player") {
     CHECK(a.epic_account_id() != b.epic_account_id());
 }
 
-// The product user id folds in the title, so one profile is a distinct product-user per game, as
-// EOS does. The epic account id is product-independent, which is what lets Presence key on it.
 TEST_CASE("the title moves the product user id but not the epic account id") {
     identity profile;
     REQUIRE(profile.adopt_key(key_of(3).data()));
@@ -84,10 +79,7 @@ TEST_CASE("the title moves the product user id but not the epic account id") {
     CHECK(profile.epic_account_id() == account_before);
 }
 
-// Every hashed input is length-prefixed, so no two distinct field lists share an encoding. Hashing
-// a raw concatenation instead would give ("ab","c","") and ("a","bc","") one product user id, and
-// two players in two different sandboxes could collide on a single identity.
-// Spec: encoding non-ambiguity (wiki/developers/internals/adr/0001 §11)
+// Without the lengths ("ab","c","") and ("a","bc","") would give one id.
 TEST_CASE("field boundaries cannot be shifted between product users") {
     identity profile;
     REQUIRE(profile.adopt_key(key_of(5).data()));
@@ -123,8 +115,6 @@ TEST_CASE("a profile round-trips through its hex export") {
     CHECK_FALSE(carried.import_key(std::string(63, 'a')));
 }
 
-// Importing replaces the in-memory identity only. A previously persisted profile must not make the
-// replacement look durable when the key on disk is still the old one.
 TEST_CASE("importing over a persisted profile reports that the replacement is ephemeral") {
     const std::string directory = fresh_profile_dir("imported");
 
@@ -162,8 +152,6 @@ TEST_CASE("a persisted profile is the same player on the next run") {
         first_id = profile.product_user_id();
         first_key = profile.export_key();
     }
-    // The first instance is gone, so its slot is free again -- and the next run must land on the
-    // same profile rather than mint a new one.
     identity again;
     REQUIRE(again.load_or_create(directory));
     again.bind_product("prod", "sand", "dep");
@@ -171,9 +159,6 @@ TEST_CASE("a persisted profile is the same player on the next run") {
     CHECK(again.product_user_id() == first_id);
 }
 
-// Two copies of a game on one machine are two players. If they shared a profile they would share an
-// id, each would see the other's advertisement as its own, and couch co-op would never mesh -- so
-// each takes an exclusive profile slot, exactly as each takes a discovery slot.
 TEST_CASE("two local instances take different profile slots") {
     const std::string directory = fresh_profile_dir("two-locals");
 
@@ -190,8 +175,6 @@ TEST_CASE("two local instances take different profile slots") {
     CHECK(first.product_user_id() != second.product_user_id());
     CHECK(first.epic_account_id() != second.epic_account_id());
 
-    // And each keeps its own slot across runs: the first instance to start is the same player it
-    // was last time, not whichever profile happens to be read first.
     const std::string first_key = first.export_key();
     const std::string second_key = second.export_key();
     identity third;

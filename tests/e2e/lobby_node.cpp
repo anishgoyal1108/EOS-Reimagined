@@ -1,11 +1,4 @@
-// Standalone two-process Lobby test node.
-//
-// The executable intentionally links no EOS implementation. It loads the DLL named by --dll and
-// resolves every EOS_* entry point at runtime, matching a game's use of the public C ABI. Status is
-// written as one JSON object per stdout line. The legacy controller coordinates destructive
-// transitions with leave.ok and destroy.ok. The opt-in long-lived controller uses cycle-scoped
-// start/leave/destroy files so stale controls cannot advance a later lifecycle. Abort requests use
-// the unscoped abort file in both modes.
+// A lobby player as a process of its own; it links no EOS code and loads the DLL given by --dll.
 
 #if defined(_MSC_VER)
 #define _CRT_SECURE_NO_WARNINGS
@@ -45,8 +38,7 @@
 
 namespace {
 
-// Match the call shape and public keys used by Risk of Rain 2's managed EOS path. The run-specific
-// build_id still makes every controller search unique.
+// As Risk of Rain 2 calls it; the build_id of the run keeps every search apart from others.
 const char* const k_bucket = "gbx_internal";
 const char* const k_run_attribute = "build_id";
 const char* const k_machine_capacity_attribute = "_mh";

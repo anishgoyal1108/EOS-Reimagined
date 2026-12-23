@@ -22,8 +22,7 @@ if(DEFINED EMULATOR AND NOT "${EMULATOR}" STREQUAL "")
     list(INSERT bob_command 0 ${EMULATOR})
 endif()
 
-# execute_process starts a pipeline concurrently. The workers do not use stdin/stdout; their owned
-# result files carry exact failures without a shell or platform-specific process launcher.
+# Both run at once and leave the reason of a failure in their result files.
 execute_process(
     COMMAND ${alice_command}
     COMMAND ${bob_command}

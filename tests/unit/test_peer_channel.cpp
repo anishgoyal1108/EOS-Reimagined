@@ -18,8 +18,7 @@ namespace {
 
 const std::string game = "co-op-game";
 
-// Drive the three-message XX pattern between two channels, exactly as the router does across a TCP
-// stream. Returns false the moment either side refuses a message.
+// False as soon as either side refuses a message.
 bool shake_hands(peer_channel& dialer, peer_channel& accepter) {
     std::vector<u8> opening;
     if (!dialer.open(opening)) {
@@ -64,10 +63,6 @@ TEST_CASE("two peers complete the handshake and each learns the other's real key
     CHECK(std::memcmp(accepter.remote_static(), alice.public_key(), profile_key_len) == 0);
 }
 
-// The id a peer answers to is recomputed from the key it proved. There is no step at which a peer
-// gets to say who it is, so there is nothing to lie about: an impostor who wants Alice's id would
-// have to hold Alice's key, and holding it is what being Alice means.
-// Spec: identity binding (wiki/developers/internals/adr/0001 §11)
 TEST_CASE("the id a peer gets is the one its key derives, and it never says it") {
     identity alice;
     identity impostor;
@@ -79,8 +74,6 @@ TEST_CASE("the id a peer gets is the one its key derives, and it never says it")
     peer_channel accepter(false, alice.secret_key(), alice.public_key(), prologue);
     REQUIRE(shake_hands(dialer, accepter));
 
-    // Alice's side recomputes who dialed her. It is the impostor's id, and there was no field in
-    // which the impostor could have claimed otherwise.
     const std::string proved = derive_product_user_id(accepter.remote_static(), game, "", "");
     CHECK(proved == test::id_in(impostor, game));
     CHECK(proved != test::id_in(alice, game));
@@ -110,8 +103,6 @@ TEST_CASE("the handshake is three messages of exactly the sizes we check for") {
     CHECK(proof.size() == 64); // s, se
 }
 
-// The title is bound into the transcript, so two peers running different games do not fail to
-// understand each other -- they fail to authenticate each other, which is the stronger thing.
 TEST_CASE("a peer of another game cannot finish the handshake") {
     identity alice;
     identity bob;
@@ -137,10 +128,6 @@ TEST_CASE("a peer of another sandbox or deployment cannot finish the handshake e
     CHECK_FALSE(shake_hands(dialer, accepter));
 }
 
-// The old mesh let a peer introduce itself with a plaintext advertisement, and believed it. That
-// path is gone: the first thing off a connection has to be a handshake message of exactly the right
-// size, so an unauthenticated hello is not a downgrade to refuse -- it is simply not a handshake.
-// Spec: no downgrade (wiki/developers/internals/adr/0001 §8, §11)
 TEST_CASE("a plaintext hello is not mistaken for a handshake") {
     identity bob;
     test::seed_profile(bob, 0xb2);
@@ -158,14 +145,12 @@ TEST_CASE("a handshake message of the right size but the wrong content is refuse
     test::seed_profile(bob, 0xb2);
     peer_channel accepter(false, bob.secret_key(), bob.public_key(), mesh_prologue(game, "", ""));
 
-    // 32 bytes is the size of an opening `e`, so this gets past the length check and has to fail on
-    // its own merits: it is a low-order point, and the DH it forces is the all-zero secret.
+    // The right size, but a low-order point.
     std::vector<u8> low_order(32, 0);
     std::vector<u8> answer;
     const peer_channel::step first =
         accepter.read_handshake(low_order.data(), low_order.size(), answer);
-    // Reading `e` cannot fail on its own -- the ephemeral is only mixed in on the next DH -- so the
-    // refusal lands when the responder tries to use it.
+    // Reading it works; the first use of it fails.
     CHECK(first == peer_channel::step_failed);
     CHECK_FALSE(accepter.established());
 }
@@ -264,9 +249,7 @@ TEST_CASE("a tampered frame does not open") {
     }
 }
 
-// The counter is the nonce, so a frame only opens in the position it was sealed for. That is what
-// makes a replayed or reordered frame fail rather than be acted on twice -- and there is no way to
-// resynchronize, which is why the router ends the connection instead of trying.
+// The counter is the nonce.
 TEST_CASE("a replayed or reordered frame does not open") {
     identity alice;
     identity bob;
@@ -321,8 +304,6 @@ TEST_CASE("a datagram opens for the peer it was sealed for, and its sequence is 
     peer_channel accepter(false, bob.secret_key(), bob.public_key(), prologue);
     REQUIRE(shake_hands(dialer, accepter));
 
-    // Both ends agree on the tag that says which peer a datagram came from, without either having
-    // to write a name in the clear.
     CHECK(dialer.udp_send_tag() == accepter.udp_recv_tag());
     CHECK(accepter.udp_send_tag() == dialer.udp_recv_tag());
 
@@ -338,8 +319,6 @@ TEST_CASE("a datagram opens for the peer it was sealed for, and its sequence is 
     CHECK(opened == plain);
 }
 
-// An unreliable path has nothing but the replay window between it and a datagram played back at it.
-// Spec: replay window (wiki/developers/internals/adr/0001 §7, §11)
 TEST_CASE("a replayed datagram does not open twice") {
     identity alice;
     identity bob;
@@ -360,8 +339,6 @@ TEST_CASE("a replayed datagram does not open twice") {
     CHECK_FALSE(accepter.open_datagram("alice", "bob", seq, sealed.data(), sealed.size(), opened));
 }
 
-// Reordering is what an unreliable path *does*, so a late datagram is not a replayed one and must
-// still be delivered. It is only once it falls out of the window that we can no longer tell.
 TEST_CASE("a datagram may arrive late, but not from beyond the window") {
     identity alice;
     identity bob;
@@ -393,9 +370,7 @@ TEST_CASE("a datagram may arrive late, but not from beyond the window") {
                                        opened));
 }
 
-// The window must only be spent on a datagram that authenticated. If a forged sequence could move
-// it, anyone able to send us a packet could shove the window to the far end of the sequence space
-// and take every datagram still in flight down with it.
+// Or anyone could push the window past everything in flight.
 TEST_CASE("a forged datagram cannot drag the replay window forward") {
     identity alice;
     identity bob;

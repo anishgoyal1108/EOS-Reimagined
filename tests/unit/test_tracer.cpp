@@ -21,8 +21,7 @@ void EOS_CALL capture_log(const EOS_LogMessage* message) {
     tracer_logs.push_back(message->Message);
 }
 
-// A log callback that re-enters the tracer, to prove diagnostics are delivered with no tracer lock
-// held: an EOS log callback is synchronous and may call back into the SDK.
+// The game's log callback may call back into the SDK.
 void EOS_CALL reentrant_log(const EOS_LogMessage* message) {
     tracer_logs.push_back(message->Message);
     if (reentry_target != 0) {
@@ -388,7 +387,7 @@ TEST_CASE("on_profile is a safe no-op when inactive or given a bad id") {
     t.stop();
 }
 
-// --- Correlation: an async call, its return, and the callback that completes it. ---
+// Correlation: an async call, its return, and the callback that completes it
 
 TEST_CASE("a call, its return, and its callback share one correlation id") {
     tracer_fixture fx("corr");
@@ -469,9 +468,7 @@ TEST_CASE("ending a nested async call restores the outer ambient context") {
     CHECK(t.pending_fn() == "EOS_Connect_Login");
     CHECK(t.pending_corr() == outer);
 
-    // A synchronous EOS log callback can re-enter the SDK before the outer trampoline returns.
-    // Finishing that nested call must reveal the outer frame again, so a result queued afterwards
-    // still correlates to the operation that actually created it.
+    // After the nested call ends, results belong to the outer one again.
     const std::string inner =
         t.begin_async_call("EOS_Auth_Login", 3, std::vector<trace_field>());
     CHECK(t.pending_fn() == "EOS_Auth_Login");
@@ -496,8 +493,6 @@ TEST_CASE("stop disables the tracer hot path before a later off run") {
     CHECK_FALSE(t.enabled());
     CHECK(t.begin_async_call("EOS_Connect_Login", 2, std::vector<trace_field>()).empty());
 
-    // The component's documented isolated stop/start cycle must not carry an enabled gate from the
-    // previous run when the new configuration explicitly turns tracing off.
     t.start(make_config(trace_level::off, fx.sub("traces"), std::string()));
     CHECK_FALSE(t.enabled());
     CHECK(t.begin_async_call("EOS_Connect_Login", 2, std::vector<trace_field>()).empty());
@@ -560,7 +555,7 @@ TEST_CASE("no raw id or credential can reach the trace through a call or callbac
     t.stop();
 }
 
-// --- The call scope: a synchronous call is not an asynchronous one. ---
+// The call scope: a synchronous call is not an asynchronous one
 
 TEST_CASE("a synchronous call mints no correlation and lands only at full") {
     tracer_fixture fx("scope-sync");
@@ -637,8 +632,6 @@ TEST_CASE("an early return records what it actually returned, not void") {
     tracer t;
     t.start(make_config(trace_level::full, fx.sub("traces"), run));
 
-    // A synchronous trampoline that rejects its handle and returns a real result, exactly as a
-    // getter does: the scope must record the result it gave back, not the default void.
     {
         trace_scope scope(t, "EOS_Connect_GetProductUserIdMapping", 1, std::vector<trace_field>(),
                           call_mode::sync);
@@ -678,7 +671,7 @@ TEST_CASE("a failing return is kept even at the errors level") {
     t.stop();
 }
 
-// --- Network lifecycle: whether two instances ever found each other. ---
+// Network lifecycle: whether two instances ever found each other
 
 TEST_CASE("net records carry opaque peers, and a drop survives the errors level") {
     tracer_fixture fx("net");
@@ -747,8 +740,6 @@ TEST_CASE("the mesh lifecycle reads as listen, discover, handshake, adopt, drop"
     CHECK(at_discover < at_handshake);
     CHECK(at_handshake < at_adopt);
     CHECK(at_adopt < at_drop);
-    // Which discovery slot we took: two copies on one machine landing on the same one is the whole
-    // explanation for why they never met.
     CHECK(trace.find("\"port\":55789,\"port_first\":55789,\"port_last\":55798") != std::string::npos);
     // A claimed id has a label; only a key-proved id has a fingerprint.
     CHECK(trace.find("\"event\":\"discover\",\"peer\":\"puid#0\"}") != std::string::npos);

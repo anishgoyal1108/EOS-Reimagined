@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Drive one host/client process pair through repeated Lobby cycles on one SDK lifetime.
-
-Unlike test_two_node_lobby.py's --repeat mode, this controller never replaces either child between
-cycles. Both nodes initialize, create one platform, log in, and register notifications once; every
-cycle then creates, discovers, joins, updates, leaves, and destroys a fresh Lobby before final SDK
-shutdown. Cycle-scoped controls and event predicates prevent stale evidence from satisfying a later
-cycle.
-"""
+"""Drives one pair of lobby_node processes through many lobbies in one SDK lifetime."""
 
 from __future__ import annotations
 
@@ -367,10 +360,7 @@ class LongLivedScenario(base.Scenario):
             if node.process.pid != self.initial_pids[role]:
                 raise base.ScenarioFailure(f"{role} process identity changed during the run")
 
-        # Re-run every exact callback/notification contract only after both nodes have emitted their
-        # final completion. A cycle-local check cannot see an event that arrives while the node is
-        # waiting at its advance gate; this closing pass makes any late or duplicate event fail the
-        # suite instead of leaving it stranded in an already-validated cycle.
+        # Again after the last cycle, so an event that came late in an earlier one fails the run.
         if len(self.cycle_records) != self.requested_cycles:
             raise base.ScenarioFailure(
                 f"recorded {len(self.cycle_records)} of {self.requested_cycles} cycles"
@@ -535,8 +525,7 @@ class LongLivedScenario(base.Scenario):
             if memory_failure is not None:
                 raise base.ScenarioFailure(memory_failure)
 
-        # wait() joins both capture threads. Only after EOF is it safe to drain the queue and assert
-        # exact counts: an event emitted after the first `complete` must not escape the oracle.
+        # wait() has read both outputs to the end, so the counts are final.
         self._drain_terminal_messages()
         for role, node in self.nodes.items():
             if not node.capture_complete or role not in self.closed_stdout_roles:
@@ -746,8 +735,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             manifest["status"] = status
             manifest["error"] = failure
             manifest["completed_utc"] = base._utc_now()
-            # Keep each recovery action independent so one disk/share failure does not prevent a
-            # best-effort marker cleanup or leave latest.json claiming that this suite passed.
+            # Each step on its own, so one failure does not leave latest.json saying that the suite passed.
             recovery_manifest_written = False
             try:
                 base._atomic_write_json(manifest_path, manifest)

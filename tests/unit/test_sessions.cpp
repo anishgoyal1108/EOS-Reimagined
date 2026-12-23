@@ -617,8 +617,6 @@ TEST_CASE("a search must ask something, and cannot ask two things at once") {
     fx.sessions.search_release(search);
 }
 
-// The reference emulator inserted the key while removing it, which left the search demanding an
-// attribute nothing carried, so it found nothing ever again.
 TEST_CASE("removing a parameter that was never set does not poison the search") {
     sessions_fixture fx;
     fx.host("my-game", "Coop", 4);
@@ -743,8 +741,6 @@ TEST_CASE("a released sub-handle stops working and can be released again safely"
     fx.sessions.modification_release(0);
 }
 
-// A game copies this handle once and then polls it to draw its lobby list, so it has to keep
-// telling the truth as people arrive and leave.
 TEST_CASE("an active session handle is a live view, not a snapshot") {
     sessions_fixture fx;
     fx.host("my-game", "b", 4);
@@ -796,8 +792,6 @@ TEST_CASE("an active session handle is a live view, not a snapshot") {
     fx.sessions.active_release(active);
 }
 
-// A peer that does not host a session cannot pronounce on who is in it. The reference emulator
-// took any session_join_response, which let any peer erase a session or stuff its roster.
 namespace {
 
 net_envelope forged_join_response(const std::string& from, const std::string& session_id,
@@ -895,7 +889,6 @@ TEST_CASE("a session join request with trailing bytes cannot consume a seat") {
     fx.sessions.active_release(active);
 }
 
-// Review regression: joined participants must not be able to remove the session owner.
 TEST_CASE("a participant cannot remove the session owner from the roster") {
     sessions_fixture fx;
     const std::string id = fx.host("my-game", "b", 4);
@@ -933,7 +926,6 @@ TEST_CASE("a participant cannot remove the session owner from the roster") {
     fx.sessions.active_release(active);
 }
 
-// Review regression: the completion ABI must identify the entries changed by the operation.
 TEST_CASE("register players reports the successfully registered players") {
     sessions_fixture fx;
     fx.host("my-game", "b", 4);
@@ -953,7 +945,6 @@ TEST_CASE("register players reports the successfully registered players") {
     CHECK(g_registered_player == participant);
 }
 
-// Review regression: only requested peers may contribute results, and results must match the query.
 TEST_CASE("a search ignores an unrequested non-matching response") {
     sessions_fixture fx;
     EOS_Sessions_CreateSessionSearchOptions create = {};
@@ -998,8 +989,6 @@ TEST_CASE("a search ignores an unrequested non-matching response") {
     fx.sessions.search_release(search);
 }
 
-// An UpdateSession callback carries strings it allocated. Tearing the platform down before the
-// callback is delivered must still free them; clear() runs free_callback for exactly this reason.
 TEST_CASE("a queued update callback is not leaked when the callbacks are cleared") {
     sessions_fixture fx;
     EOS_Sessions_CreateSessionModificationOptions create = {};
@@ -1022,10 +1011,7 @@ TEST_CASE("a queued update callback is not leaked when the callbacks are cleared
     CHECK(true);
 }
 
-// A game built against an older SDK passes a shorter option struct, so a field it does not have is
-// not ours to read. We hand ourselves a full-size struct with an old ApiVersion and the newer fields
-// set to values that would visibly change the answer if we read them.
-// Spec: version cascade (the SDK's numbered option structs)
+// Full structs with an old version; reading a newer field would change the answer.
 
 // SessionId arrived at version 3, bSanctionsEnabled after it.
 TEST_CASE("an older CreateSessionModification struct has no session id or sanctions flag") {
@@ -1035,9 +1021,7 @@ TEST_CASE("an older CreateSessionModification struct has no session id or sancti
     create.BucketId = "Coop";
     create.MaxPlayers = 4;
     create.LocalUserId = fx.me();
-    // Neither field is part of a version-1 or -2 struct. Both are set to values we would notice.
-    // Longer than the SDK allows a pinned id to be, so reading it is something we cannot get
-    // away with quietly: version 3 must reject it, and the older versions must never see it.
+    // Longer than the SDK allows, so version 3 must refuse it and older ones must not see it.
     create.SessionId = "this-pinned-session-id-is-far-longer-than-the-sixty-four-characters-the-sdk-allows";
     create.bSanctionsEnabled = EOS_TRUE;
 
@@ -1065,9 +1049,6 @@ TEST_CASE("an older CreateSessionModification struct has no session id or sancti
     }
 }
 
-// A version-1 EOS_SessionSearch_FindOptions is ApiVersion and nothing else, so LocalUserId sits
-// entirely past the end of what the game handed us. Requiring it there both read out of bounds and
-// turned away a search that was perfectly well formed.
 TEST_CASE("an older SessionSearch_Find struct has no local user, so we must not require one") {
     sessions_fixture fx;
     fx.host("hosted", "Coop", 4);
@@ -1105,8 +1086,7 @@ TEST_CASE("the callback cap drops a Session join before pending state or optimis
     sessions_fixture fx;
     const std::string hosted_id = fx.host("source", "cap", 4);
 
-    // Obtain a real details handle for the hosted session, then join it under a distinct local
-    // name. This drives the same sdk_sessions pending-state path used by a remote result.
+    // Another name for the same session takes the way of a remote result.
     EOS_Sessions_CreateSessionSearchOptions create = {};
     create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
     create.MaxSearchResults = 10;
@@ -1259,8 +1239,6 @@ TEST_CASE("the full callback cap rejects stateful Session mutations before state
     }
     REQUIRE(fx.callbacks.retained_callback_count() == limit);
 
-    // start_session uses the generic completion path. A rejected completion must leave both the
-    // live state and the member broadcast counter untouched.
     u32 start_callbacks = 0;
     EOS_Sessions_StartSessionOptions start = {};
     start.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
@@ -1272,8 +1250,7 @@ TEST_CASE("the full callback cap rejects stateful Session mutations before state
     CHECK(fx.sessions.active_registered_count(active) == 2);
     CHECK(fx.sessions.outbound_message_count() == outbound_before);
 
-    // register_players carries a separately allocated player array in its completion. Rejection
-    // must free that payload without committing its candidate roster or sending any notice.
+    // The array has to be freed and the roster stay as it was.
     EOS_ProductUserId newcomer =
         id_registry::instance().get_product_user_id(std::string(32, 'b'));
     EOS_Sessions_RegisterPlayersOptions add = {};
@@ -1292,9 +1269,6 @@ TEST_CASE("the full callback cap rejects stateful Session mutations before state
     fx.callbacks.tick();
     REQUIRE(fx.callbacks.retained_callback_count() == 0);
 
-    // Once capacity is available, both calls are retained for a later Tick while their state
-    // changes commit atomically with admission. The observer sees the start, then the observer and
-    // newcomer see the roster update.
     fx.sessions.start_session(&start, &start_callbacks, on_counted_simple);
     CHECK(start_callbacks == 0);
     CHECK(fx.callbacks.retained_callback_count() == 1);
