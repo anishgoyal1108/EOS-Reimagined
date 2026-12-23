@@ -76,6 +76,9 @@ bool compare_special(const std::string& mine, const std::string& theirs, i32 op)
             return !list_has(mine, theirs);
         case EOS_EComparisonOp::EOS_CO_CONTAINS:
             return mine.find(theirs) != std::string::npos;
+        // A peer writes the pattern, and a short one can hold std::regex for minutes.
+        case EOS_EComparisonOp::EOS_CO_REGEXMATCH:
+            return false;
         default:
             return false;
     }
