@@ -58,14 +58,14 @@ std::string manager_session::received_logs_root() const {
     return dir.empty() ? std::string("received-logs") : dir + "/received-logs";
 }
 
-void manager_session::share_log(const std::vector<u8>& zip_bytes,
+bool manager_session::share_log(const std::vector<u8>& zip_bytes,
                                 const std::string& content_label) {
     // An empty or oversized zip is refused before anything starts.
     if (!running_ || !config_.log_sharing_enabled) {
-        return;
+        return false;
     }
     if (zip_bytes.empty() || zip_bytes.size() > max_share_bytes) {
-        return;
+        return false;
     }
     share_.active = true;
     share_.content_id = next_content_id_++;
@@ -82,6 +82,7 @@ void manager_session::share_log(const std::vector<u8>& zip_bytes,
         it->second.send.content_id = share_.content_id;
         send_log_offer(it->second);
     }
+    return true;
 }
 
 void manager_session::send_log_offer(peer& entry) {
@@ -271,15 +272,12 @@ void manager_session::on_log_complete(const std::string& id, peer& entry, byte_r
                            ? entry.member.display_name
                            : id);
     const std::string path = dir + "/" + alias + "-" + std::to_string(content_id) + ".zip";
-    if (!platform::make_directories(dir)) {
-        return;
-    }
     const std::string blob(reinterpret_cast<const char*>(finished.bytes.data()),
                            finished.bytes.size());
-    if (!platform::write_private_file(path, blob)) {
-        return;
-    }
-    emit_log(session_event_type::log_received, entry.member, content_id,
+    const bool saved =
+        platform::make_directories(dir) && platform::write_private_file(path, blob);
+    emit_log(saved ? session_event_type::log_received : session_event_type::log_save_failed,
+             entry.member, content_id,
              static_cast<u64>(finished.total), finished.label, path);
 }
 

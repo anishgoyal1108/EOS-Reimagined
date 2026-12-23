@@ -82,7 +82,8 @@ enum class session_event_type : u8 {
     log_offer_received, // a peer offered us a log: content_id, log_size, log_label set
     log_received,       // a verified zip was saved: log_path set (also content_id/log_size/label)
     log_send_complete,  // our push to this peer finished and was acknowledged by log_complete send
-    log_declined        // a peer declined our offer
+    log_declined,       // a peer declined our offer
+    log_save_failed     // a verified zip could not be written: log_path set
 };
 
 struct session_event {
@@ -92,7 +93,7 @@ struct session_event {
     u32 content_id;
     u64 log_size;
     std::string log_label;
-    std::string log_path; // where a received zip was saved (log_received only)
+    std::string log_path; // where a received zip was saved, or could not be
 
     session_event() : type(session_event_type::peer_joined), content_id(0), log_size(0) {}
 };
@@ -129,8 +130,8 @@ public:
     // Take the roster changes accumulated since the last call.
     std::vector<session_event> drain_events();
 
-    // The caller has cleaned and zipped the bytes. Nothing happens when they are too many, or sharing is off.
-    void share_log(const std::vector<u8>& zip_bytes, const std::string& content_label);
+    // The caller has cleaned and zipped the bytes. False when they are none or too many, or sharing is off.
+    bool share_log(const std::vector<u8>& zip_bytes, const std::string& content_label);
 
 private:
     // The bytes themselves stand once, in `share_`.

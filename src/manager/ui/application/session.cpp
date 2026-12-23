@@ -186,6 +186,8 @@ void manager_window::session_tick() {
             set_status("LOG SENT · " + peer + " acknowledged the shared log");
         else if (event.type == session_event_type::log_declined)
             set_status("LOG DECLINED · " + peer + " declined the shared log");
+        else if (event.type == session_event_type::log_save_failed)
+            set_status("LOG NOT SAVED · could not write " + event.log_path, true);
     }
     refresh_session_roster();
     if (session_.is_running()) Fl::repeat_timeout(0.5, session_tick_cb, this);
@@ -235,10 +237,11 @@ void manager_window::share_my_log() {
         set_status("SHARE FAILED · sanitized archive exceeded bounds", true);
         return;
     }
-    session_.share_log(zip_bytes, run.run_id);
-    record_operation("session_share_log", run.run_id, "offered", true);
-    if (session_sharing_toggle_ != 0 && session_sharing_toggle_->value() == 0)
-        set_status("SHARE PENDING · log sharing is off; restart the session with sharing on", true);
+    const bool offered = session_.share_log(zip_bytes, run.run_id);
+    record_operation("session_share_log", run.run_id, offered ? "offered" : "refused", offered);
+    if (!offered)
+        set_status("SHARE REFUSED · this session runs with log sharing off, or the zip is over 64 MiB",
+                   true);
     else
         set_status("SHARING LOG · sanitized zip offered to the session (" +
                    std::to_string(static_cast<unsigned long>(zip_bytes.size())) + " bytes)");

@@ -110,6 +110,32 @@ bool read_whole_file(const std::string& path, std::vector<u8>& out) {
     return true;
 }
 
+bool pump_until_met(manager_session& a, manager_session& b) {
+    return pump_until(a, b, [&]() {
+        session_member seen;
+        return find_member(a.roster(), b.local_member_id(), seen) && seen.hello_seen &&
+               find_member(b.roster(), a.local_member_id(), seen) && seen.hello_seen;
+    });
+}
+
+// The path that `to` names when the transfer has ended with `outcome`, or empty.
+std::string share_and_wait(manager_session& from, manager_session& to, const std::vector<u8>& zip,
+                           session_event_type outcome) {
+    std::string path;
+    std::vector<session_event> events;
+    from.share_log(zip, "run");
+    pump_collect(from, to, to, events, [&]() {
+        for (std::size_t i = 0; i < events.size(); i++) {
+            if (events[i].type == outcome) {
+                path = events[i].log_path;
+                return true;
+            }
+        }
+        return false;
+    });
+    return path;
+}
+
 u32 read_le32(const std::vector<u8>& z, std::size_t at) {
     return static_cast<u32>(z[at]) | (static_cast<u32>(z[at + 1]) << 8) |
            (static_cast<u32>(z[at + 2]) << 16) | (static_cast<u32>(z[at + 3]) << 24);
@@ -482,3 +508,37 @@ TEST_CASE("manager_session: an identity key that cannot be read is left alone") 
     CHECK(session.local_member_id() == id);
 }
 #endif
+
+TEST_CASE("manager_session: share_log says when it does not take a log") {
+    const std::vector<u8> zip(4, 1);
+    manager_session session;
+    manager_session_config config =
+        make_config("One", "shared-token", key_path("mgr-refuse"), 55880, 55889);
+    session.set_config(config);
+    CHECK_FALSE(session.share_log(zip, "run"));
+    REQUIRE(session.start());
+    CHECK(session.share_log(zip, "run"));
+    CHECK_FALSE(session.share_log(std::vector<u8>(), "run"));
+    CHECK_FALSE(session.share_log(std::vector<u8>(64u * 1024u * 1024u + 1, 1), "run"));
+    session.stop();
+    config.log_sharing_enabled = false;
+    session.set_config(config);
+    REQUIRE(session.start());
+    CHECK_FALSE(session.share_log(zip, "run"));
+}
+
+TEST_CASE("manager_session: a received log that cannot be saved is reported") {
+    manager_session alice;
+    manager_session bob;
+    alice.set_config(make_config("Alice", "log-token", key_path("mgr-full-alice"), 55890, 55899));
+    manager_session_config config =
+        make_config("Bob", "log-token", key_path("mgr-full-bob"), 55890, 55899);
+    config.received_logs_dir = std::string(EOSR_SESSION_TEST_DIR) + "/recv-is-a-file";
+    REQUIRE(eosr::platform::write_private_file(config.received_logs_dir, "x"));
+    bob.set_config(config);
+    REQUIRE(alice.start());
+    REQUIRE(bob.start());
+    REQUIRE(pump_until_met(alice, bob));
+    CHECK(share_and_wait(alice, bob, std::vector<u8>(4, 1), session_event_type::log_save_failed) ==
+          config.received_logs_dir + "/log-token/Alice-1.zip");
+}
