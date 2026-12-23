@@ -37,8 +37,9 @@ Tier A (2020 source `eossdk_connect.*`). The **roster backbone**: owns the local
   sandbox and the deployment, and the `EOS_EAT_EPIC` alias above unless the login was by device id.
 - `VerifyIdToken` needs no network and no login. It derives the ProductUserId from the key in the
   token, compares it with the one the caller names, then checks the signature and every field. A token
-  of another player or title, a changed or an unsigned one is `EOS_Connect_InvalidToken`; one older than
-  24 hours is `EOS_Connect_AuthExpired`. The time is long because LAN machines share no clock.
+  of another player or title, a changed or an unsigned one is `EOS_Connect_InvalidToken`, and so is one
+  whose key has small order and needs no secret. One past the end its signer wrote is
+  `EOS_Connect_AuthExpired`; `CopyIdToken` writes 24 hours, because LAN machines share no clock.
 - A token proves an emulator profile, not an Epic account, and Epic's servers do not accept it.
   `Platform` and `DeviceType` are always empty.
 

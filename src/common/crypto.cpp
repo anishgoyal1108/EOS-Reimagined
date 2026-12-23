@@ -265,7 +265,11 @@ bool xeddsa_check(const u8 signature[xeddsa_signature_len], const u8 public_key[
     u8 canonical[x25519_key_len];
     crypto_x25519_to_eddsa(edwards_key, public_key);
     crypto_eddsa_to_x25519(canonical, edwards_key);
-    return crypto_verify32(canonical, public_key) == 0 &&
+    // Anyone can make a signature that a key of small order verifies.
+    const u8 any_secret[x25519_key_len] = {0};
+    u8 shared[x25519_key_len];
+    return x25519_shared(shared, any_secret, public_key) &&
+           crypto_verify32(canonical, public_key) == 0 &&
            crypto_ed25519_check(signature, edwards_key, message, len) == 0;
 }
 

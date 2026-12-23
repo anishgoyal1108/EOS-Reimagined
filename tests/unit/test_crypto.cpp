@@ -314,6 +314,23 @@ TEST_CASE("XEdDSA takes one form of a key and one form of a signature") {
     CHECK_FALSE(xeddsa_check(signature, public_key, secret.data(), secret.size()));
 }
 
+TEST_CASE("XEdDSA refuses the keys of small order, whose signatures need no secret") {
+    const char* const keys[] = {
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+        "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"};
+    const std::vector<u8> signature =
+        unhex("5866666666666666666666666666666666666666666666666666666666666666"
+              "0100000000000000000000000000000000000000000000000000000000000000");
+    const std::vector<u8> message(20, 7);
+    for (std::size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        CAPTURE(keys[i]);
+        CHECK_FALSE(xeddsa_check(signature.data(), unhex(keys[i]).data(), message.data(),
+                                 message.size()));
+    }
+}
+
 TEST_CASE("base64url reads back only what it writes") {
     std::vector<u8> bytes;
     for (u32 len = 0; len < 70; len++) {
