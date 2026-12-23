@@ -53,7 +53,7 @@ manager_session_config make_config(const std::string& name, const std::string& t
     config.session_token = token;
     config.session_port_first = first;
     config.session_port_last = last;
-    config.peer_addresses.push_back(eosr::platform::ip_loopback); // 127.0.0.1, no broadcast in CI
+    config.peer_addresses.push_back(eosr::platform::ip_loopback); // the subnet broadcast goes out as well
     config.identity_key_path = key;
     return config;
 }
