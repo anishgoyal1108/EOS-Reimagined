@@ -20,8 +20,7 @@ struct vdf_document {
     std::vector<vdf_entry> entries;
 };
 
-// Parse Valve KeyValues text with bounds suitable for Steam metadata. Duplicate keys are retained so
-// discovery policy can diagnose or deduplicate them rather than the parser silently choosing one.
+// Duplicate keys are kept for the caller to judge.
 bool parse_vdf(const std::string& bytes, vdf_document& out, std::string& error);
 
 bool ascii_equal_case_insensitive(const std::string& left, const std::string& right);

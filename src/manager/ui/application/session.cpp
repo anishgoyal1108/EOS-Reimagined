@@ -215,8 +215,7 @@ void manager_window::share_my_log() {
         set_status("SHARE FAILED · sanitized destination unavailable: " + random_error, true);
         return;
     }
-    // Reuse the EXISTING deny-by-default sanitizer: never zip the raw run directory, always the
-    // sanitized sibling create_support_bundle produces (ADR 0003 §5).
+    // Only the cleaned copy is shared, never the run's own folder.
     support_bundle_request request;
     request.run_directory = run.directory;
     request.bundle_directory = run.directory + "-share-" + id.substr(0, 8);

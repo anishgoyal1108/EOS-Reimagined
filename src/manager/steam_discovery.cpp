@@ -197,8 +197,7 @@ std::string flatpak_host_library_path(const steam_installation& installation,
     const std::string home = installation.root.substr(0, marker_at);
     if (normalized == home + "/.local/share/Steam" ||
         normalized == home + "/.steam/steam" || normalized == home + "/.steam/root") {
-        // Flatpak Steam can persist the path visible inside its sandbox. On the host that spelling
-        // may name an unrelated native Steam tree; the candidate root is the verified host mapping.
+        // The path was written inside the Flatpak and may name another Steam folder out here.
         return installation.root;
     }
     return candidate;

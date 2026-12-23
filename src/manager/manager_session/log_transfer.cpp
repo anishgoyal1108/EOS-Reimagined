@@ -12,9 +12,7 @@ namespace manager {
 
 namespace {
 
-// Log transfer bounds (ADR 0003 §4-5). A shared zip is capped so a peer can never make us hold or
-// reassemble arbitrary memory; chunks are a fixed small payload; a peer is fed more chunks only once
-// its outbox has drained below the backpressure mark, so streaming never blocks or drops a live peer.
+// No peer can make us hold more than this, and none gets chunks faster than it reads.
 const std::size_t max_share_bytes = 64u * 1024u * 1024u;
 const std::size_t log_chunk_payload = 32u * 1024u;
 const std::size_t send_backpressure_mark = 1u * 1024u * 1024u;
@@ -26,9 +24,7 @@ std::string parent_directory(const std::string& path) {
     return (slash == std::string::npos) ? std::string() : path.substr(0, slash);
 }
 
-// Reduce a wire-supplied label to a safe single path component: alphanumerics, dash and underscore
-// survive; everything else (separators, dots, spaces) becomes '_'. Never empty -- a fully stripped
-// value falls back to "peer". This keeps a received-log filename from escaping its directory.
+// Letters, digits, dash and underscore stay, so a peer's label cannot leave the directory.
 std::string safe_component(const std::string& raw) {
     std::string out;
     for (std::size_t i = 0; i < raw.size() && out.size() < 64; i++) {
@@ -55,8 +51,6 @@ void manager_session::emit_log(session_event_type type, const session_member& me
 }
 
 std::string manager_session::received_logs_root() const {
-    // The configured directory, or "<manager-root>/received-logs" derived from the identity key's
-    // directory when none was given -- the same manager root the per-manager key lives under.
     if (!config_.received_logs_dir.empty()) {
         return config_.received_logs_dir;
     }
@@ -66,8 +60,7 @@ std::string manager_session::received_logs_root() const {
 
 void manager_session::share_log(const std::vector<u8>& zip_bytes,
                                 const std::string& content_label) {
-    // A disabled member offers nothing; an empty or oversized zip is refused rather than started, so
-    // a transfer is always bounded and every share is an explicit, consented push.
+    // An empty or oversized zip is refused before anything starts.
     if (!running_ || !config_.log_sharing_enabled) {
         return;
     }
@@ -82,8 +75,7 @@ void manager_session::share_log(const std::vector<u8>& zip_bytes,
     share_.bytes = zip_bytes;
     share_.sha = sha256(zip_bytes.data(), zip_bytes.size());
 
-    // Offer it to every currently-authenticated peer. New peers arriving later are not retroactively
-    // offered -- a share targets the members present when the owner clicked "Share my log".
+    // Only the members present now; who comes later gets no offer.
     std::map<std::string, peer>::iterator it = peers_.begin();
     for (; it != peers_.end(); ++it) {
         it->second.send = send_state();
@@ -133,8 +125,7 @@ void manager_session::pump_transfers() {
             entry.send.content_id != share_.content_id) {
             continue;
         }
-        // Stream ordered chunks only while this peer's outbox is below the backpressure mark, so a
-        // slow peer throttles us instead of forcing an unbounded queue or a spurious drop.
+        // Only while the peer's outbox is below the mark, so a slow peer slows us and is not dropped.
         bool broken = false;
         while (entry.send.sent < share_.bytes.size() &&
                entry.outbox.size() < send_backpressure_mark) {
@@ -193,8 +184,7 @@ void manager_session::on_log_offer(peer& entry, byte_reader& reader) {
     if (sha.size() != sha256_len || label.size() > max_wire_string) {
         return;
     }
-    // A disabled member accepts nothing; an empty/oversized offer, or one colliding with a receive
-    // already in flight, is declined rather than started.
+    // Also declined while another transfer from this peer runs.
     if (!config_.log_sharing_enabled || total == 0 || total > max_share_bytes ||
         (entry.recv.active && entry.recv.content_id != content_id)) {
         send_log_decision(entry, false, content_id);
@@ -242,8 +232,7 @@ void manager_session::on_log_chunk(peer& entry, byte_reader& reader) {
     if (!entry.recv.active || content_id != entry.recv.content_id) {
         return;
     }
-    // Ordered, bounded, non-overflowing. A chunk out of sequence, larger than the payload cap, or
-    // past the declared total discards the whole partial transfer rather than trusting it.
+    // One chunk out of order or too large, and the whole transfer is dropped.
     if (chunk.size() > log_chunk_payload || offset != entry.recv.bytes.size() ||
         entry.recv.bytes.size() + chunk.size() > entry.recv.total) {
         entry.recv = recv_state();
@@ -265,9 +254,7 @@ void manager_session::on_log_complete(const std::string& id, peer& entry, byte_r
     const recv_state finished = entry.recv;
     entry.recv = recv_state(); // the transfer is consumed whatever the outcome
 
-    // End-to-end verification: the reassembled size must match the declared total, the final sha must
-    // match the offer's sha, and a fresh hash of the bytes must match both. Any mismatch discards the
-    // bytes and writes nothing.
+    // The size, the offered sha256 and that of the bytes must all agree.
     if (sha.size() != sha256_len || finished.bytes.size() != finished.total ||
         sha != finished.sha) {
         return;
@@ -277,9 +264,7 @@ void manager_session::on_log_complete(const std::string& id, peer& entry, byte_r
         return;
     }
 
-    // Save under <received-dir>/<session>/<peer-alias>-<content-id>.zip through the same private-file
-    // helpers Stage 2 used for the identity key -- never a raw OS path. Every component is sanitized
-    // so a wire-supplied label cannot escape the directory.
+    // Every part of the path is cleaned, because the label comes from the peer.
     const std::string dir = received_logs_root() + "/" + safe_component(config_.session_token);
     const std::string alias =
         safe_component((entry.member.hello_seen && !entry.member.display_name.empty())

@@ -18,8 +18,7 @@ struct release_catalog {
     std::vector<release_artifact> artifacts;
 };
 
-// Reads the deterministic MANIFEST.json emitted by tools/package_manager.py. Only the two exact SDK
-// member names become installable artifacts; arbitrary manifest paths are never interpreted as one.
+// Reads MANIFEST.json of tools/package_manager.py; only the two SDK names can be installed.
 bool parse_release_catalog(const std::string& bytes, const std::string& package_root,
                            release_catalog& out, std::string& error);
 bool catalog_artifact(const release_catalog& catalog, eos_binary_kind kind,

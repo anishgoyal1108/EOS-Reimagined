@@ -21,8 +21,7 @@ namespace {
 const u16 default_session_port_first = 55810;
 const u16 default_session_port_last = 55819;
 
-// The member id and the handshake transcript both hang off these fixed session constants, so both
-// ends derive the same id for a given key and only managers sharing the token complete a handshake.
+// Both go into the member id and the handshake, so only managers with the same token meet.
 const char* const manager_product = "eosr-manager-session";
 const char* const prologue_domain = "eosr-manager-session-prologue-v1";
 
@@ -69,8 +68,7 @@ void manager_session::set_config(const manager_session_config& config) {
 }
 
 std::string manager_session::id_of_key(const u8* public_key) const {
-    // Both ends derive a member id from the key over the same fixed session constants, so a peer's
-    // id is recomputed from the key it proved rather than believed off the wire.
+    // By the formula that every peer applies to the key.
     return derive_product_user_id(public_key, manager_product, config_.session_token,
                                   config_.app_id);
 }
@@ -102,8 +100,7 @@ bool manager_session::load_or_mint_identity() {
         if (!id.generate_ephemeral()) {
             return false; // no secure randomness; we must not run with a guessable key
         }
-        // Persist it so this manager is the same member next run. A directory it cannot create or a
-        // file it cannot write is not fatal -- the identity simply lasts for this run.
+        // If it cannot be written, the identity lasts for this run only.
         const std::size_t slash = config_.identity_key_path.find_last_of("/\\");
         const std::string dir =
             (slash == std::string::npos) ? std::string() : config_.identity_key_path.substr(0, slash);

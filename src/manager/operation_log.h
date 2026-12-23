@@ -30,8 +30,7 @@ struct operation_log_result {
     std::string detail;
 };
 
-// Writes one immutable, private JSON event. The schema intentionally has no free-form detail or
-// path field, keeping credentials, raw EOS identifiers, and packet data outside manager logs.
+// No free text and no path in the schema, so no credential or raw id gets into the log.
 operation_log_result write_operation_log(const std::string& path,
                                          const operation_log_entry& entry,
                                          transaction_filesystem& filesystem);

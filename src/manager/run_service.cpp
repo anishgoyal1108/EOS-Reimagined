@@ -342,14 +342,10 @@ const char* take_record(const std::string& line, u64 records, run_filesystem& fi
     }
     if (summary != 0) count_record(record, *summary, shutdown);
     if (output != 0) {
-        // `inst` is the raw instance label in every SDK trace record. It is not an
-        // opaque tracer label and can contain a player's real name, so support traces
-        // use one stable bundle-local pseudonym instead.
+        // The label can hold the player's real name.
         record.members["inst"] = json_string("instance#0");
         std::string sanitized_line = serialize_json(record);
-        // serialize_json is file-oriented and terminates a document. stream_trace
-        // owns the JSONL delimiter, so remove that terminator before appending exactly
-        // one newline below.
+        // serialize_json ends its text with a newline, and one is written below.
         if (!sanitized_line.empty() &&
             sanitized_line[sanitized_line.size() - 1] == '\n') {
             sanitized_line.erase(sanitized_line.size() - 1);
@@ -408,8 +404,7 @@ trace_stream_result stream_trace(const std::string& path, run_filesystem& filesy
             } else {
                 line.push_back(static_cast<char>(buffer[i]));
                 if (line.size() > max_trace_line_bytes) {
-                    // It may be the torn tail, but once it is this wide it cannot be a valid SDK
-                    // record and keeping it until EOF would defeat the line bound.
+                    // Too long for a record, whether the rest of it follows or not.
                     result.error = "trace contains an oversized record";
                     failed = true;
                     break;
@@ -565,9 +560,7 @@ json_value sanitize_owned(const json_value& source, bool source_origins = false)
             const std::string key = lower_ascii(it->first);
             if (key == "display_name" || key == "username" || key == "message" ||
                 key == "error") continue;
-            // Instance labels are operationally useful in a private run but user-selected and
-            // frequently contain the player's real name. Keep the effective-source origin under
-            // config.sources, but pseudonymize every actual label in shareable metadata.
+            // The label can hold the player's real name; where it came from may stay.
             if (key == "instance_label" && !source_origins) {
                 out.members[it->first] = json_string("instance#0");
             } else {
@@ -903,10 +896,7 @@ support_bundle_result create_support_bundle(const support_bundle_request& reques
         bundle_file_result included;
         included.name = traces[i].name;
         included.records = streamed.records;
-        // The input hash differs from the copied hash only when a torn tail was dropped. Hash the
-        // bounded output semantics explicitly by accumulating complete record bytes in stream_trace
-        // would duplicate its parser, so read the new file as a stream on the next index. For bundle
-        // reporting, hash the source when complete and mark a dropped tail in the summary.
+        // The hash of the copy, which has no torn last record.
         included.sha256 = streamed.sha256;
         result.included_trace_files.push_back(included);
         result.torn_tail_records_dropped += streamed.torn;

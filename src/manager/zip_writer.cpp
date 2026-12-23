@@ -21,13 +21,12 @@ const u32 local_file_header_sig = 0x04034b50;
 const u32 central_dir_header_sig = 0x02014b50;
 const u32 end_of_central_dir_sig = 0x06054b50;
 
-// A store-only, no-encryption archive that any 2.0 unzip reads. The DOS timestamp is a fixed valid
-// value (1980-01-01 00:00:00): store carries no data descriptor, so no general-purpose flags are set.
+// The time stamp is fixed at the start of 1980, so equal input gives equal bytes.
 const u16 version_needed = 20;
 const u16 gp_flags = 0;
 const u16 method_store = 0;
 const u16 dos_time = 0;
-const u16 dos_date = 0x0021; // 1980-01-01; a literal 0 date trips warnings in some tools
+const u16 dos_date = 0x0021; // the first day it can hold; some tools warn about a zero
 
 void put_le16(std::vector<u8>& out, u16 value) {
     out.push_back(static_cast<u8>(value & 0xff));
@@ -71,8 +70,7 @@ bool build_zip(const std::vector<zip_entry>& entries, std::vector<u8>& out) {
     }
     out.clear();
 
-    // The central directory is assembled alongside the local records so each entry's local-header
-    // offset is captured as it is written, then appended after all file data.
+    // Built beside the local records, because it needs their offsets.
     std::vector<u8> central;
 
     for (std::size_t i = 0; i < entries.size(); i++) {
@@ -165,8 +163,7 @@ bool gather_zip_entries(run_filesystem& filesystem, const std::string& root, std
         max_file_bytes = max_entry_bytes;
     }
 
-    // A frontier of directories to walk, each with its os path, forward-slash relative prefix, and
-    // depth. Bounded breadth-first so a deep or wide tree cannot run away.
+    // Folders still to be read; the depth is limited.
     struct frame {
         std::string path;
         std::string rel;

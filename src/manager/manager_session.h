@@ -19,11 +19,7 @@ class byte_reader;  // forward: the bounded wire decoder from common/byte_buffer
 
 namespace manager {
 
-// The game-launch state a member advertises to the session. Derived from signals the manager
-// already has (install state + the runtime.json launch watch). This is the enum ADR 0003 §3 names;
-// a member broadcasts its own value on change and on peer-connect, and peers display it.
-//   idle -> installed -> launching -> running -> exited
-//                              \-------------> launch_failed
+// What a member tells the others about its game.
 enum class launch_state : u8 {
     idle = 0,
     installed = 1,
@@ -33,17 +29,13 @@ enum class launch_state : u8 {
     launch_failed = 5
 };
 
-// The wire discriminator for a sealed session frame. Bounded, versioned framing over the same
-// authenticated channel the game mesh uses. The log_* slots are reserved by ADR 0003 §4 for a later
-// stage and are deliberately NOT handled here; leaving their numbers claimed keeps the enum
-// forward-compatible without implementing them now.
+// The numbers are part of the wire format.
 enum class session_msg : u8 {
     none = 0,
     hello = 1,        // on connect: display name, app id, token-proof echo, launch state
     state_update = 2, // on change: new launch state (+ optional reason code)
     keepalive = 3,    // a sealed no-op that refreshes liveness without a broadcast storm
 
-    // Reserved for stage 3 (log transfer) -- not implemented in this stage.
     log_offer = 10,
     log_accept = 11,
     log_decline = 12,
@@ -51,9 +43,7 @@ enum class session_msg : u8 {
     log_complete = 14
 };
 
-// How a manager_session is provisioned. Defaults match ADR 0003 §2: the session port range is
-// 55810-55819, distinct from the game mesh's 55789-55798 so the two planes never collide, and the
-// session token defaults to the app id under test.
+// The port range is other than the game mesh's 55789 to 55798.
 struct manager_session_config {
     std::string display_name;      // this tester's manager, shown in the roster
     std::string app_id;            // the app under test
@@ -63,12 +53,9 @@ struct manager_session_config {
     std::vector<u32> peer_addresses; // explicit IPv4 peers (host byte order) -- the "added IPs" case
     std::string identity_key_path;   // <manager-root>/manager-identity.key (per-manager, not a game key)
 
-    // ADR 0003 §5 log-sharing toggle. When false this member neither offers logs (share_log is a
-    // no-op) nor accepts them (incoming offers are declined); it still appears in the roster with its
-    // launch state. When true it may offer and receive.
+    // When false, logs are neither offered nor taken; the member still shows in the roster.
     bool log_sharing_enabled;
-    // Where received zips land: <received_logs_dir>/<session>/<peer-alias>-<content-id>.zip. Empty ->
-    // derived from the identity key's directory as "<manager-root>/received-logs".
+    // Empty means "received-logs" beside the identity key.
     std::string received_logs_dir;
 
     manager_session_config();
@@ -87,8 +74,7 @@ struct session_member {
     session_member() : state(launch_state::idle), reason_code(0), hello_seen(false) {}
 };
 
-// What the owner learns each tick. The peer_* events are roster changes; the log_* events report the
-// progress of an explicit "Share my log" transfer (ADR 0003 §4-5) so the GUI can surface it.
+// The peer events are changes of the roster; the log events tell how a shared log gets on.
 enum class session_event_type : u8 {
     peer_joined,
     peer_left,
@@ -111,12 +97,7 @@ struct session_event {
     session_event() : type(session_event_type::peer_joined), content_id(0), log_size(0) {}
 };
 
-// The manager-to-manager control plane (ADR 0003). A simpler sibling of the game's message_router
-// on a separate port range with its own message types: UDP discovery advertises where to look, a
-// Noise XX handshake proves who is actually there, and every frame after it is sealed. Nothing off
-// the wire is believed -- a member is adopted only under the id recomputed from the key it proved,
-// and the session token is bound into the handshake transcript so only managers sharing the token
-// mesh. Non-blocking throughout; the owner pumps it from tick().
+// The managers' own mesh: a member counts only by the key it proved, and only with the same token.
 class manager_session {
 public:
     manager_session();
@@ -127,8 +108,7 @@ public:
 
     void set_config(const manager_session_config& config);
 
-    // Load-or-mint the per-manager identity, bind the UDP discovery slot, open the TCP listener, and
-    // begin advertising. False if the identity cannot be established or a socket step fails.
+    // False without an identity or when a socket fails.
     bool start();
     void stop();
     bool is_running() const { return running_; }
@@ -136,8 +116,7 @@ public:
     // The id our key derives, and the one peers recompute for us. Empty before a successful start().
     const std::string& local_member_id() const { return local_member_id_; }
 
-    // Pump all non-blocking I/O: advertise if due, accept inbound TCP, drive handshakes, read/seal/
-    // open frames, expire silent peers. No blocking calls.
+    // Never blocks.
     void tick();
 
     // A snapshot of every authenticated member.
@@ -150,15 +129,11 @@ public:
     // Take the roster changes accumulated since the last call.
     std::vector<session_event> drain_events();
 
-    // Explicitly push a sanitized bundle zip to every currently-authenticated peer (ADR 0003 §4-5:
-    // per-request "Share my log", the log owner consents each time). The bytes are whatever the
-    // caller passes -- the caller is responsible for having sanitized and zipped them. Bounded: a
-    // zip over the size cap, an empty zip, or a member with sharing disabled is a no-op.
+    // The caller has cleaned and zipped the bytes. Nothing happens when they are too many, or sharing is off.
     void share_log(const std::vector<u8>& zip_bytes, const std::string& content_label);
 
 private:
-    // Our side of an in-flight push to one peer: whether it was offered, the peer's decision, how far
-    // the ordered stream has advanced, and whether it finished. Copied bytes live once in `share_`.
+    // The bytes themselves stand once, in `share_`.
     struct send_state {
         bool offered;
         bool accepted;
@@ -170,8 +145,7 @@ private:
                        content_id(0) {}
     };
 
-    // Our side of receiving a push from one peer: reassembled in order, size- and sha256-checked
-    // end-to-end before anything is written. A mismatch discards the partial and writes nothing.
+    // Written to disk only when the size and the sha256 are right.
     struct recv_state {
         bool active;
         u32 content_id;
@@ -183,8 +157,7 @@ private:
         recv_state() : active(false), content_id(0), total(0) {}
     };
 
-    // An authenticated member and its transport. `outbox` holds bytes the socket would not take yet:
-    // backpressure, not a dead peer. `channel` is the only thing that turns a message into bytes.
+    // `outbox` holds what the socket would not take yet.
     struct peer {
         platform::socket connection;
         std::vector<u8> buffer;
@@ -256,8 +229,7 @@ private:
     // Decode one opened frame from `id` and apply it (roster/state/events).
     void handle_message(const std::string& id, const std::vector<u8>& plain);
 
-    // Log transfer (ADR 0003 §4-5). Offers begin from share_log; chunks stream from pump_transfers
-    // under backpressure; the receiver reassembles and verifies before writing.
+    // The chunks go out from pump_transfers, as fast as each peer reads.
     void send_log_offer(peer& entry);
     void send_log_decision(peer& entry, bool accept, u32 content_id);
     void pump_transfers();

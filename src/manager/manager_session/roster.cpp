@@ -233,8 +233,7 @@ void manager_session::drain_peers() {
         }
     }
 
-    // Apply decoded messages after the read pass so a handler cannot invalidate the peer table
-    // underneath the traversal above.
+    // After all reads, because a handler may change the peer table.
     for (std::size_t i = 0; i < messages.size(); i++) {
         handle_message(messages[i].id, messages[i].plain);
     }

@@ -33,8 +33,7 @@ struct run_entry {
     u64 modified;
 };
 
-// A deliberately small, injectable filesystem surface. Trace input and bundle output both use
-// bounded streams; no implementation is allowed to turn a diagnostic run into one giant string.
+// Reads and writes in pieces, so no run is ever held in memory whole.
 class run_filesystem {
 public:
     virtual ~run_filesystem() {}
@@ -221,8 +220,7 @@ struct owned_tree_remove_result {
     std::string detail;
 };
 
-// Removes only a direct child of parent_directory. The entire bounded tree is preflighted before
-// mutation, and any symlink or non-file/non-directory entry rejects the operation without changes.
+// Only a direct child of parent_directory; the tree is checked first, and any link in it refuses it all.
 owned_tree_remove_result remove_owned_tree(const owned_tree_remove_request& request,
                                            run_filesystem& filesystem);
 

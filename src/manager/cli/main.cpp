@@ -242,7 +242,7 @@ int runs(const std::string& root) {
     return emit(out);
 }
 
-// --- install-and-launch: headless mirror of the GUI install_or_update + launch flow ------------
+// install-and-launch: headless mirror of the GUI install_or_update + launch flow
 
 void emit_line(const json_value& value) { std::cout << serialize_json(value) << std::endl; }
 

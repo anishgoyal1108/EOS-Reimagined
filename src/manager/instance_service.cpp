@@ -264,8 +264,7 @@ instance_provision_result provision_instance(game_state& game,
     const configuration_save_result saved =
         save_manager_configuration(save, validation.normalized, files);
     if (saved.code != configuration_save_code::saved) {
-        // The stage name did not exist before this operation and is process-unique, so a partial
-        // staging file remains ours even when its write failed.
+        // The name is new and of this process alone, so even a half-written file is ours to remove.
         bool cleanup_ok = removed_or_missing(files.remove(temporary_path));
         transaction_file_info live;
         const transaction_io_result inspected = files.inspect(config_path, live);

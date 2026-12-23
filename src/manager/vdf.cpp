@@ -153,8 +153,7 @@ private:
                 } else if (escaped == 't') {
                     out += '\t';
                 } else {
-                    // Steam paths from older tools occasionally contain a single backslash. Keep an
-                    // unknown escape verbatim so D:\Steam never silently becomes D:Steam.
+                    // Older tools write single backslashes, so an unknown escape stays as it is.
                     out += '\\';
                     out += escaped;
                 }

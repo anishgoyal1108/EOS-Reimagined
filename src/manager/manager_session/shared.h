@@ -10,8 +10,7 @@
 namespace eosr {
 namespace manager {
 
-// Announce cadence and how long a silent peer stays. The first advertisement goes out immediately;
-// the timeout is several intervals so a single lost datagram never drops a live peer.
+// The timeout is several intervals, so one lost datagram drops nobody.
 constexpr std::chrono::milliseconds advertise_interval(500);
 constexpr std::chrono::milliseconds peer_timeout(10000);
 constexpr std::chrono::milliseconds dial_timeout(5000);

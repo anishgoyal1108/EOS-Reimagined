@@ -109,9 +109,7 @@ void manager_session::drain_handshaking() {
         const stream_health health =
             failed ? stream_closed : read_stream(entry.connection, entry.buffer);
 
-        // One frame at a time, stopping the moment the handshake completes: a peer may pipeline its
-        // first sealed frame behind its last handshake message, and that frame is not a handshake
-        // message -- it stays in the buffer for the established path.
+        // Stops when the handshake is done: what follows in the buffer is the first sealed frame.
         std::string proved;
         while (!failed && !entry.channel->established()) {
             std::vector<u8> message;
@@ -143,16 +141,13 @@ void manager_session::drain_handshaking() {
             }
         }
 
-        // The advertisement said who would answer; the key says who did. If they disagree, we want
-        // no part of the connection.
+        // Somebody else than advertised answers here, so the connection goes.
         if (!failed && !proved.empty() && !entry.expected_id.empty() &&
             entry.expected_id != proved) {
             failed = true;
         }
 
-        // A closed socket cannot carry a frame, so an EOF ends it whether or not the handshake
-        // finished first -- adopting a peer that is already unreachable would announce it and then
-        // drop it on the next tick.
+        // A closed stream decides even over a valid proof, or the roster would show a peer come and go.
         if (failed || health == stream_closed) {
             handshaking_.erase(handshaking_.begin() + i);
             continue;
@@ -178,8 +173,7 @@ bool manager_session::adopt_peer(const std::string& id, socket connection,
         return false;
     }
     if (peers_.find(id) != peers_.end()) {
-        // Already connected: refuse a second connection under this id rather than displacing the
-        // live one. A genuinely dead peer is dropped when its stream next reads closed.
+        // The live connection stays; a dead one goes when its stream reads closed.
         return false;
     }
     peer& entry = peers_[id];
@@ -193,8 +187,7 @@ bool manager_session::adopt_peer(const std::string& id, socket connection,
 
     emit(session_event_type::peer_joined, entry.member);
 
-    // Tell the peer who we are and our current state, over the sealed channel. Both ends do this on
-    // connect, so a state set before the peer arrived still reaches it.
+    // Both ends do this, so a state set before the peer came still reaches it.
     send_hello(entry);
     return true;
 }

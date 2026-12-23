@@ -15,9 +15,7 @@ bool manager_session::open_discovery() {
     if (!udp_.open_udp() || !udp_.set_broadcast(true)) {
         return false;
     }
-    // Take the first free slot in the range; a slot another local manager holds is not an error, we
-    // move to the next. No SO_REUSEADDR: the slot must be exclusive so two local managers do not
-    // split the datagrams sent to one port.
+    // Without SO_REUSEADDR, or two managers would share a port and split its datagrams.
     for (u32 port = config_.session_port_first; port <= config_.session_port_last; port++) {
         if (udp_.bind(endpoint(ip_any, static_cast<u16>(port)))) {
             session_port_ = static_cast<u16>(port);
@@ -66,8 +64,7 @@ void manager_session::advertise() {
         }
     }
 
-    // A sealed keepalive keeps quiet peers alive on liveness the peer's key sealed, never on a
-    // broadcast anyone could have sent.
+    // Only a sealed frame counts as a sign of life.
     send_keepalive();
 }
 
@@ -91,8 +88,7 @@ void manager_session::handle_advertise(const u8* data, std::size_t len,
     if (peers_.find(member_id) != peers_.end() || is_connecting_to(member_id)) {
         return;
     }
-    // Both ends hear each other, so both would dial. The lower id dials, the higher accepts, leaving
-    // exactly one connection between any two managers.
+    // Both ends hear each other; the lower id dials, so there is one connection.
     if (local_member_id_ > member_id) {
         return;
     }

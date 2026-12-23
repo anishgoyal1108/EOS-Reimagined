@@ -137,8 +137,7 @@ void reset_configuration_controls(Fl_Widget*, void* value) {
     }
 }
 
-// Friendly label + one-line helper for each configuration key. The helper names the EOSR_*
-// override in parentheses; the raw eosr.json key is shown separately by the dialog.
+// The help line names the EOSR_ variable; the dialog shows the key itself.
 struct field_copy {
     const char* label;
     const char* helper;
@@ -238,8 +237,7 @@ bool configuration_dialog(manager_configuration& configuration, bool malformed,
     warning.labelcolor(muted);
     warning.labelsize(12);
 
-    // One uncluttered group at a time. Groups map onto tabs: Identity+Language -> Basic,
-    // LAN -> Network, Connection, Diagnostics and Compatibility -> the tab of the same name.
+    // One tab for each group; Identity and Language share the Basic one.
     Fl_Tabs tabs(20, 100, 720, 478);
     tabs.box(FL_FLAT_BOX);
     tabs.color(canvas);

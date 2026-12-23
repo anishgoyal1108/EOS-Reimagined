@@ -70,8 +70,7 @@ manager_configuration new_instance_configuration(const std::string& display_name
 void apply_configuration_preset(manager_configuration& target,
                                 const manager_configuration& preset);
 
-// Records hashes owned by a successful eosr.json transaction. The managed instance display name
-// is a cosmetic manager label and is intentionally independent of configuration.display_name.
+// The instance's display name belongs to the manager and is not configuration.display_name.
 void apply_saved_configuration_metadata(managed_instance& instance,
                                         const configuration_save_result& saved);
 
@@ -100,9 +99,7 @@ struct instance_provision_result {
     std::string detail;
 };
 
-// Creates <slug>/data/eosr.json completely before publishing the instance in game state. Any
-// failed create removes only paths exclusively claimed by this operation; an unexpected file is
-// retained and reported as cleanup_incomplete rather than guessed to be ours.
+// The file is complete before the instance is recorded. After a failure only our own paths are removed.
 instance_provision_result provision_instance(game_state& game,
                                              const instance_provision_request& request,
                                              run_filesystem& directories,

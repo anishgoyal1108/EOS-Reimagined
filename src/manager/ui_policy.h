@@ -92,9 +92,7 @@ enum class launch_submission_phase {
     watching
 };
 
-// A UI callback can be delivered more than once before the asynchronous install/snapshot chain
-// reaches its watch timer. This small state machine makes the external Steam submission a
-// one-shot transition even if callbacks are re-entered or an old worker wakeup is delivered.
+// A callback may come twice, but the game must be started only once.
 class launch_submission_guard {
 public:
     launch_submission_guard();

@@ -9,8 +9,7 @@
 namespace eosr {
 namespace manager {
 
-// A small incremental SHA-256 implementation used for manager ownership checks. Keeping an
-// incremental state lets platform file adapters hash large SDK files without loading them twice.
+// In pieces, so a large SDK file need not be in memory.
 class sha256_hasher {
 public:
     sha256_hasher();

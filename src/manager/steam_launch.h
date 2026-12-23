@@ -23,8 +23,7 @@ struct steam_launch_request {
     bool shell_command;
 };
 
-// Construct argv for a normal Steam URI launch. Nothing is concatenated into a shell command, and
-// the app id is bounded to the decimal u32 syntax Steam uses before it reaches the URI.
+// An argument list and never a shell command; the app id must be a decimal u32.
 bool build_steam_launch_request(steam_launch_adapter adapter, const std::string& steam_executable,
                                 const std::string& app_id, steam_launch_request& out,
                                 std::string& error);
