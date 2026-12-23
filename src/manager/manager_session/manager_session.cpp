@@ -191,7 +191,7 @@ void manager_session::tick() {
             break;
         }
         const std::size_t len = static_cast<std::size_t>(count);
-        if (len < 1 || temp[0] != datagram_discovery) {
+        if (temp[0] != datagram_discovery) {
             continue;
         }
         handle_advertise(temp + 1, len - 1, from);

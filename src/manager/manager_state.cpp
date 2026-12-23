@@ -291,7 +291,7 @@ bool manager_absolute_path(const std::string& value) {
         (value[2] == '/' || value[2] == '\\')) {
         return true;
     }
-    return value.size() >= 3 && (value[0] == '/' || value[0] == '\\') &&
+    return value.size() >= 3 && value[0] == '\\' &&
            (value[1] == '/' || value[1] == '\\');
 }
 

@@ -31,7 +31,7 @@ bool safe_leaf_name(const std::string& name) {
     }
     for (std::size_t i = 0; i < name.size(); i++) {
         const unsigned char value = static_cast<unsigned char>(name[i]);
-        if (name[i] == '/' || name[i] == '\\' || value == 0 || value < 0x20) {
+        if (name[i] == '/' || name[i] == '\\' || value < 0x20) {
             return false;
         }
     }

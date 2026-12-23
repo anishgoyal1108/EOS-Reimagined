@@ -216,7 +216,7 @@ platform_external_callback_scope::~platform_external_callback_scope() {
         // Retirement is published before Release waits on the execution gate. Retire the rest of
         // the callback batch even if this scope won the race to reacquire that gate before Release
         // could mark teardown deferred; no later delegate may observe ClientData after Release.
-        if (generation_ != 0 && generation_->retiring.load()) {
+        if (generation_->retiring.load()) {
             bool expected = false;
             if (generation_->callbacks_retired.compare_exchange_strong(expected, true)) {
                 generation_->platform->callbacks().clear();

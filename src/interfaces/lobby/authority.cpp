@@ -534,7 +534,7 @@ bool sdk_lobby::on_lobby_destroy(const net_envelope& message) {
         connected_peers_.count(message.source_id) == 0) {
         return true;
     }
-    if (entry != 0 && entry->local_state == lobby::joining) {
+    if (entry->local_state == lobby::joining) {
         // Defer any same-incarnation future-owner terminal until the signed handoff chain says
         // whether this source had authority at that revision.
         std::map<frame_result*, pending_join>::iterator pending = pending_joins_.begin();

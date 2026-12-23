@@ -135,7 +135,7 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
     }
     if (pending->second.kind == pending_mutation::updating) {
         if (code == EOS_EResult::EOS_Success) {
-            if (entry == 0 || authoritative == 0 ||
+            if (authoritative == 0 ||
                 !validate_network_lobby(*authoritative, false) ||
                 authoritative->lobby_id != pending->second.lobby_id ||
                 authoritative->incarnation != entry->infos.incarnation ||
@@ -230,14 +230,12 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
                     entry->private_member_committed_request_ids.erase(committed);
                 }
             }
-        } else if (entry != 0 && authoritative != 0) {
+        } else if (authoritative != 0) {
             install_authoritative_snapshot(*entry, *authoritative, authority, true);
         }
     } else if (code == EOS_EResult::EOS_Success) {
-        if (entry == 0 ||
-            (entry->local_state != lobby::joined && entry->local_state != lobby::quarantined) ||
-            entry->infos.owner_id != authority ||
-            entry->local_membership_epoch != pending->second.local_membership_epoch) {
+        if ((entry->local_state != lobby::joined && entry->local_state != lobby::quarantined) ||
+            entry->infos.owner_id != authority) {
             return;
         }
         erase_pending_join_ack(pending->second.lobby_id,
@@ -261,10 +259,9 @@ void sdk_lobby::complete_pending_mutation(frame_result& result, EOS_EResult code
                                entry->infos.incarnation);
         quarantined_join_cleanups_.erase(pending->second.lobby_id);
         lobbies_.erase(pending->second.lobby_id);
-    } else if (entry != 0 && authoritative != 0 &&
+    } else if (authoritative != 0 &&
                (entry->local_state == lobby::joined ||
-                entry->local_state == lobby::quarantined) &&
-               entry->local_membership_epoch == pending->second.local_membership_epoch) {
+                entry->local_state == lobby::quarantined)) {
         // A stale Leave is rejected with the current authoritative member revision. Install that
         // correction so a later Leave does not repeat the same stale request forever.
         install_authoritative_snapshot(*entry, *authoritative, authority, true);

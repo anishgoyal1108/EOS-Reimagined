@@ -330,9 +330,7 @@ void hkdf_sha256(const u8* salt, std::size_t salt_len, const u8* ikm, std::size_
         if (!block.empty()) {
             secure_wipe(block.data(), block.size());
         }
-        if (!message.empty()) {
-            secure_wipe(message.data(), message.size());
-        }
+        secure_wipe(message.data(), message.size());
     }
     // The extract key and the last chaining block are secret; the outputs belong to the caller.
     if (!prk.empty()) {

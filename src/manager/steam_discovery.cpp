@@ -50,7 +50,7 @@ bool safe_install_dir(const std::string& path) {
         std::size_t end = start;
         while (end < path.size() && path[end] != '/' && path[end] != '\\') {
             const unsigned char c = static_cast<unsigned char>(path[end]);
-            if (c == 0 || c < 0x20) {
+            if (c < 0x20) {
                 return false;
             }
             end++;

@@ -265,12 +265,11 @@ instance_provision_result provision_instance(game_state& game,
         return provision_result(instance_provision_code::directory_failed,
                                 "instance directory could not be exclusively created");
     }
-    bool cleanup_ok = true;
     if (directories.flush_parent(instance_dir) != run_io_result::ok ||
         directories.create_private_directory(instance.data_dir) != run_io_result::ok ||
         directories.flush_parent(instance.data_dir) != run_io_result::ok) {
-        cleanup_ok = removed_or_missing(directories.remove_empty_directory(instance.data_dir)) &&
-                     cleanup_ok;
+        bool cleanup_ok =
+            removed_or_missing(directories.remove_empty_directory(instance.data_dir));
         cleanup_ok = removed_or_missing(directories.remove_empty_directory(instance_dir)) &&
                      cleanup_ok;
         directories.flush_parent(instance_dir);
@@ -288,7 +287,7 @@ instance_provision_result provision_instance(game_state& game,
     if (saved.code != configuration_save_code::saved) {
         // The stage name did not exist before this operation and is process-unique, so a partial
         // staging file remains ours even when its write failed.
-        cleanup_ok = removed_or_missing(files.remove(temporary_path)) && cleanup_ok;
+        bool cleanup_ok = removed_or_missing(files.remove(temporary_path));
         transaction_file_info live;
         const transaction_io_result inspected = files.inspect(config_path, live);
         if (inspected == transaction_io_result::ok) {

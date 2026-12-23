@@ -110,7 +110,7 @@ private:
             if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '{' || c == '}') {
                 break;
             }
-            if (c == 0 || c < 0x20) {
+            if (c < 0x20) {
                 return fail("control byte in VDF token");
             }
             position_++;

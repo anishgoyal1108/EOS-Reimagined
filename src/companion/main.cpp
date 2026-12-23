@@ -268,7 +268,7 @@ bool resolve_port(const std::string& token, u16& port_out) {
         return true;
     }
     const std::vector<instance_info> instances = scan_instances();
-    if (value < 0 || static_cast<std::size_t>(value) >= instances.size()) {
+    if (static_cast<std::size_t>(value) >= instances.size()) {
         return false;
     }
     port_out = instances[static_cast<std::size_t>(value)].port;

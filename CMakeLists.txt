@@ -192,7 +192,7 @@ target_compile_definitions(eosr_core PRIVATE
 target_link_libraries(eosr_core PUBLIC eosr_mesh)
 
 # All OS-specific code now lives in eosr_mesh (sockets, net_iface, rng, paths) and reaches eosr_core
-# transitively through the public link above; message_router.cpp uses those symbols. Only the
+# transitively through the public link above; src/net/message_router uses those symbols. Only the
 # Windows API-level compile definition stays here for the sources eosr_core still compiles.
 if(WIN32)
     target_compile_definitions(eosr_core PRIVATE _WIN32_WINNT=0x0600)
