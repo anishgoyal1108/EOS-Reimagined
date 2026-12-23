@@ -2226,3 +2226,32 @@ TEST_CASE("a session call answers a version it does not know as the header says"
     fx.sessions.search_release(search);
     fx.sessions.modification_release(modification);
 }
+
+TEST_CASE("a finished session is not joined by a handle that says so") {
+    sessions_fixture fx;
+    const std::string id = fx.host("match", "Coop", 4);
+    EOS_Sessions_StartSessionOptions start = {};
+    start.ApiVersion = EOS_SESSIONS_STARTSESSION_API_LATEST;
+    start.SessionName = "match";
+    fx.sessions.start_session(&start, 0, on_simple);
+    fx.callbacks.tick();
+    EOS_Sessions_EndSessionOptions end = {};
+    end.ApiVersion = EOS_SESSIONS_ENDSESSION_API_LATEST;
+    end.SessionName = "match";
+    fx.sessions.end_session(&end, 0,
+                            reinterpret_cast<EOS_Sessions_OnEndSessionCallback>(on_simple));
+    fx.callbacks.tick();
+
+    const EOS_HSessionDetails details = own_details(fx, id);
+    EOS_Sessions_JoinSessionOptions join = {};
+    join.ApiVersion = EOS_SESSIONS_JOINSESSION_API_LATEST;
+    join.SessionName = "joined";
+    join.SessionHandle = details;
+    join.LocalUserId = fx.me();
+    fx.sessions.join_session(&join, 0,
+                             reinterpret_cast<EOS_Sessions_OnJoinSessionCallback>(on_simple));
+    CHECK(fx.sessions.pending_operation_count() == 0);
+    fx.callbacks.tick();
+    CHECK(g_simple_result == EOS_EResult::EOS_Sessions_NotAllowed);
+    fx.sessions.details_release(details);
+}
