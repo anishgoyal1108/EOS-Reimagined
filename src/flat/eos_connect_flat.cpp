@@ -9,7 +9,6 @@
 #include "common/eos_names.h"
 #include "common/ids.h"
 #include "common/types.h"
-#include "core/frame_result.h"
 #include "core/platform.h"
 #include "core/runtime.h"
 #include "core/trace_event.h"
@@ -61,16 +60,6 @@ EOS_EResult traced_external_copy(eosr::tracer& trace, eosr::trace_scope& scope,
     }
     scope.returns(value);
     return result;
-}
-
-// Queue a NotImplemented completion for a deferred async method, given its callback-info size.
-template <class Delegate>
-void stub_async(EOS_HConnect handle, void* client_data, Delegate delegate, std::size_t info_size) {
-    locked_connect connect = checked_connect(handle);
-    if (connect != 0) {
-        connect->queue_stub_result(client_data, reinterpret_cast<eosr::completion_delegate>(delegate),
-                                   info_size);
-    }
 }
 
 } // namespace
@@ -273,25 +262,29 @@ EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_
 EOS_DECLARE_FUNC(void) EOS_Connect_LinkAccount(EOS_HConnect Handle, const EOS_Connect_LinkAccountOptions* Options,
                                                void* ClientData, const EOS_Connect_OnLinkAccountCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Connect_LinkAccount", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_LinkAccountCallbackInfo));
+    eosr::stub_async(checked_connect(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Connect_LinkAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_UnlinkAccount(EOS_HConnect Handle, const EOS_Connect_UnlinkAccountOptions* Options,
                                                  void* ClientData, const EOS_Connect_OnUnlinkAccountCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Connect_UnlinkAccount", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_UnlinkAccountCallbackInfo));
+    eosr::stub_async(checked_connect(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Connect_UnlinkAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_TransferDeviceIdAccount(EOS_HConnect Handle, const EOS_Connect_TransferDeviceIdAccountOptions* Options,
                                                            void* ClientData, const EOS_Connect_OnTransferDeviceIdAccountCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Connect_TransferDeviceIdAccount", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_TransferDeviceIdAccountCallbackInfo));
+    eosr::stub_async(checked_connect(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Connect_TransferDeviceIdAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Handle, const EOS_Connect_QueryExternalAccountMappingsOptions* Options,
                                                                 void* ClientData, const EOS_Connect_OnQueryExternalAccountMappingsCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Connect_QueryExternalAccountMappings", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Connect_QueryExternalAccountMappingsCallbackInfo));
+    eosr::stub_async(checked_connect(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Connect_QueryExternalAccountMappingsCallbackInfo));
 }
 
 // --- Deferred: synchronous methods report empty/NotFound ---

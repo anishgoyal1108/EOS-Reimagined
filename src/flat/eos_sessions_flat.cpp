@@ -30,16 +30,6 @@ locked_sessions checked_sessions(EOS_HSessions handle) {
 }
 
 template <class delegate_type>
-void stub_async(EOS_HSessions handle, void* client_data, delegate_type delegate,
-                std::size_t info_size) {
-    locked_sessions sessions = checked_sessions(handle);
-    if (sessions != 0) {
-        sessions->queue_stub_result(client_data,
-                                    reinterpret_cast<eosr::completion_delegate>(delegate), info_size);
-    }
-}
-
-template <class delegate_type>
 EOS_NotificationId stub_notify(EOS_HSessions handle, void* client_data, delegate_type delegate,
                                std::size_t info_size, const char* event) {
     locked_sessions sessions = checked_sessions(handle);
@@ -518,22 +508,22 @@ EOS_DECLARE_FUNC(void) EOS_SessionDetails_Attribute_Release(EOS_SessionDetails_A
 EOS_DECLARE_FUNC(void) EOS_Sessions_SendInvite(EOS_HSessions Handle, const EOS_Sessions_SendInviteOptions* Options,
                                               void* ClientData, const EOS_Sessions_OnSendInviteCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Sessions_SendInvite", Options);
-    stub_async(Handle, ClientData, CompletionDelegate,
-               sizeof(EOS_Sessions_SendInviteCallbackInfo));
+    eosr::stub_async(checked_sessions(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Sessions_SendInviteCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Sessions_RejectInvite(EOS_HSessions Handle, const EOS_Sessions_RejectInviteOptions* Options,
                                               void* ClientData, const EOS_Sessions_OnRejectInviteCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Sessions_RejectInvite", Options);
-    stub_async(Handle, ClientData, CompletionDelegate,
-               sizeof(EOS_Sessions_RejectInviteCallbackInfo));
+    eosr::stub_async(checked_sessions(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Sessions_RejectInviteCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Sessions_QueryInvites(EOS_HSessions Handle, const EOS_Sessions_QueryInvitesOptions* Options,
                                               void* ClientData, const EOS_Sessions_OnQueryInvitesCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Sessions_QueryInvites", Options);
-    stub_async(Handle, ClientData, CompletionDelegate,
-               sizeof(EOS_Sessions_QueryInvitesCallbackInfo));
+    eosr::stub_async(checked_sessions(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Sessions_QueryInvitesCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(uint32_t) EOS_Sessions_GetInviteCount(EOS_HSessions Handle, const EOS_Sessions_GetInviteCountOptions* Options) {

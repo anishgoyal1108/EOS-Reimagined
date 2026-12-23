@@ -1,8 +1,11 @@
 #ifndef EOSR_FLAT_SHARED_H
 #define EOSR_FLAT_SHARED_H
 
+#include <cstddef>
+
 #include "common/eos_names.h"
 #include "common/types.h"
+#include "core/frame_result.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
 
@@ -41,6 +44,16 @@ inline EOS_EResult traced_out_result(trace_scope& scope, tracer& trace,
     }
     scope.returns(value);
     return result;
+}
+
+// `target` is the export's lease on its interface, null when the handle was not valid.
+template <class lease_type, class delegate_type>
+void stub_async(const lease_type& target, void* client_data, delegate_type delegate,
+                std::size_t info_size) {
+    if (target != 0) {
+        target->queue_stub_result(client_data, reinterpret_cast<completion_delegate>(delegate),
+                                  info_size);
+    }
 }
 
 } // namespace eosr

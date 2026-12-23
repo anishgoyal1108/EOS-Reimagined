@@ -4,7 +4,6 @@
 #include "eos_auth.h"
 
 #include "common/eos_names.h"
-#include "core/frame_result.h"
 #include "core/platform.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
@@ -21,15 +20,6 @@ typedef eosr::interface_lease<eosr::sdk_auth> locked_auth;
 
 locked_auth checked_auth(EOS_HAuth handle) {
     return locked_auth(handle, eosr::if_auth, resolve_auth);
-}
-
-template <class delegate_type>
-void stub_async(EOS_HAuth handle, void* client_data, delegate_type delegate, std::size_t info_size) {
-    locked_auth auth = checked_auth(handle);
-    if (auth != 0) {
-        auth->queue_stub_result(client_data, reinterpret_cast<eosr::completion_delegate>(delegate),
-                                info_size);
-    }
 }
 
 } // namespace
@@ -154,31 +144,36 @@ EOS_DECLARE_FUNC(void) EOS_Auth_IdToken_Release(EOS_Auth_IdToken* IdToken) {
 EOS_DECLARE_FUNC(void) EOS_Auth_LinkAccount(EOS_HAuth Handle, const EOS_Auth_LinkAccountOptions* Options,
                                             void* ClientData, const EOS_Auth_OnLinkAccountCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Auth_LinkAccount", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Auth_LinkAccountCallbackInfo));
+    eosr::stub_async(checked_auth(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Auth_LinkAccountCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Auth_DeletePersistentAuth(EOS_HAuth Handle, const EOS_Auth_DeletePersistentAuthOptions* Options,
                                                      void* ClientData, const EOS_Auth_OnDeletePersistentAuthCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Auth_DeletePersistentAuth", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Auth_DeletePersistentAuthCallbackInfo));
+    eosr::stub_async(checked_auth(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Auth_DeletePersistentAuthCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Auth_VerifyUserAuth(EOS_HAuth Handle, const EOS_Auth_VerifyUserAuthOptions* Options,
                                                void* ClientData, const EOS_Auth_OnVerifyUserAuthCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Auth_VerifyUserAuth", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Auth_VerifyUserAuthCallbackInfo));
+    eosr::stub_async(checked_auth(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Auth_VerifyUserAuthCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Auth_QueryIdToken(EOS_HAuth Handle, const EOS_Auth_QueryIdTokenOptions* Options,
                                              void* ClientData, const EOS_Auth_OnQueryIdTokenCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Auth_QueryIdToken", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Auth_QueryIdTokenCallbackInfo));
+    eosr::stub_async(checked_auth(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Auth_QueryIdTokenCallbackInfo));
 }
 
 EOS_DECLARE_FUNC(void) EOS_Auth_VerifyIdToken(EOS_HAuth Handle, const EOS_Auth_VerifyIdTokenOptions* Options,
                                               void* ClientData, const EOS_Auth_OnVerifyIdTokenCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Auth_VerifyIdToken", Options);
-    stub_async(Handle, ClientData, CompletionDelegate, sizeof(EOS_Auth_VerifyIdTokenCallbackInfo));
+    eosr::stub_async(checked_auth(Handle), ClientData, CompletionDelegate,
+                     sizeof(EOS_Auth_VerifyIdTokenCallbackInfo));
 }
 
 // --- Deferred: synchronous merged-account queries report empty ---
