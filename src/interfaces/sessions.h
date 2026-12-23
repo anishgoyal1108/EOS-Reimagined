@@ -191,6 +191,15 @@ private:
         std::string session_name;
     };
 
+    bool on_peer_disconnected(const net_envelope& message);
+    bool on_session_search(const net_envelope& message);
+    bool on_session_search_response(const net_envelope& message);
+    bool on_session_join_request(const net_envelope& message);
+    bool on_session_join_response(const net_envelope& message);
+    bool on_session_infos(const net_envelope& message);
+    bool on_session_destroy(const net_envelope& message);
+    bool on_session_members(const net_envelope& message);
+
     session* find_by_name(const std::string& name);
     const session* find_by_name(const std::string& name) const;
     session* find_by_id(const std::string& session_id);

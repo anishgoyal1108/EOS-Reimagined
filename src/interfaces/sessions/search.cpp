@@ -7,6 +7,7 @@
 #include "common/ids.h"
 #include "core/callback_manager.h"
 #include "core/runtime.h"
+#include "core/settings.h"
 #include "core/tracer.h"
 #include "interfaces/sessions/shared.h"
 #include "net/message_router.h"
@@ -364,6 +365,101 @@ bool sdk_sessions::session_matches(const session_infos& infos, const session_sea
             return false; // the session does not carry the key at all
         }
     }
+    return true;
+}
+
+bool sdk_sessions::on_session_search(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    session_search query;
+    if (!deserialize(reader, query) || !reader.at_end()) {
+        return true;
+    }
+    session_search_response answer;
+    answer.search_id = query.search_id;
+
+    // The one place a different game is turned away. We answer regardless, though: a searcher
+    // waits on every peer it asked, and an empty answer is what lets it stop waiting. We answer
+    // only for sessions we host -- a copy of a session we merely joined is the host's to
+    // advertise, not ours, or a searcher would see the same session from every member.
+    if (message.game_id == settings_.product_id()) {
+        std::map<std::string, session>::const_iterator it = sessions_.begin();
+        std::size_t answer_bytes = 0;
+        for (; it != sessions_.end(); ++it) {
+            if (it->second.local_state == session::hosting &&
+                session_matches(it->second.infos, query)) {
+                byte_writer row;
+                serialize(row, it->second.infos);
+                if (answer_bytes + row.data().size() > max_search_answer_bytes) {
+                    continue;
+                }
+                answer_bytes += row.data().size();
+                answer.sessions.push_back(it->second.infos);
+                if (answer.sessions.size() == query.max_results) {
+                    break;
+                }
+            }
+        }
+    }
+    global_tracer().record_search("sessions_request", message.source_id,
+                                  answer.sessions.size());
+    byte_writer writer;
+    serialize(writer, answer);
+    send_to(message.source_id, message_type::session_search_response, writer);
+    return true;
+}
+
+bool sdk_sessions::on_session_search_response(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    // Not our game's answer, so not ours to read.
+    if (message.game_id != settings_.product_id()) {
+        return true;
+    }
+    session_search_response answer;
+    if (!deserialize(reader, answer) || !reader.at_end()) {
+        return true;
+    }
+    std::map<frame_result*, void*>::iterator it = pending_finds_.begin();
+    for (; it != pending_finds_.end(); ++it) {
+        search_object* object = searches_.find(it->second);
+        if (object == 0 || !object->searching || object->query.search_id != answer.search_id) {
+            continue;
+        }
+        // Only a peer we actually asked can answer this search; an unsolicited response, with a
+        // guessed search id, is ignored rather than allowed to plant results.
+        if (object->awaiting.find(message.source_id) == object->awaiting.end()) {
+            global_tracer().record_search("sessions_unexpected_response", message.source_id,
+                                          answer.sessions.size(), true);
+            continue;
+        }
+        global_tracer().record_search("sessions_response", message.source_id,
+                                      answer.sessions.size());
+        object->awaiting.erase(message.source_id);
+        for (std::size_t s = 0; s < answer.sessions.size(); s++) {
+            if (object->results.size() >= object->max_results) {
+                break;
+            }
+            // Do not trust the responder to have filtered honestly: re-test each session
+            // against our own query, so a peer cannot return one that does not match.
+            if (session_matches(answer.sessions[s], object->query)) {
+                object->results.push_back(answer.sessions[s]);
+            }
+        }
+    }
+    requests_.answer(answer.search_id, message.source_id, answer.sessions,
+                     [&](const session_infos& infos, room_summary& room) {
+        if (infos.owner_id != message.source_id || infos.session_id.empty() ||
+            infos.session_id.size() > EOS_SESSIONMODIFICATION_MAX_SESSIONIDOVERRIDE_LENGTH ||
+            !session_matches(infos, session_search())) {
+            return false;
+        }
+        room.room_id = infos.session_id;
+        room.owner_id = infos.owner_id;
+        room.bucket_id = infos.bucket_id;
+        room.permission_level = infos.permission_level;
+        room.players = static_cast<u32>(infos.registered_players.size());
+        room.max_players = infos.max_players;
+        return true;
+    });
     return true;
 }
 

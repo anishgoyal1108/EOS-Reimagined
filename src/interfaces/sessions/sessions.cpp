@@ -10,7 +10,6 @@
 #include "core/runtime.h"
 #include "core/settings.h"
 #include "core/tracer.h"
-#include "interfaces/connect.h"
 #include "interfaces/sessions/shared.h"
 #include "net/message_router.h"
 #include "net/wire.h"
@@ -755,293 +754,117 @@ bool sdk_sessions::on_network_message(const net_envelope& message) {
         return true;
     }
 
-    // A peer that leaves takes its seat with it, in every session we know about.
-    if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
-        std::map<std::string, session>::iterator it = sessions_.begin();
-        for (; it != sessions_.end(); ++it) {
-            remove_from(it->second.infos.registered_players, message.source_id);
-            it->second.infos.open_slots = open_slots_of(it->second.infos);
+    struct message_handler {
+        message_type type;
+        bool (sdk_sessions::*handle)(const net_envelope& message);
+    };
+    static const message_handler handlers[] = {
+        {message_type::peer_disconnected, &sdk_sessions::on_peer_disconnected},
+        {message_type::session_search, &sdk_sessions::on_session_search},
+        {message_type::session_search_response, &sdk_sessions::on_session_search_response},
+        {message_type::session_join_request, &sdk_sessions::on_session_join_request},
+        {message_type::session_join_response, &sdk_sessions::on_session_join_response},
+        {message_type::session_infos, &sdk_sessions::on_session_infos},
+        {message_type::session_destroy, &sdk_sessions::on_session_destroy},
+        {message_type::session_register, &sdk_sessions::on_session_members},
+        {message_type::session_unregister, &sdk_sessions::on_session_members}
+    };
+    const message_type type = static_cast<message_type>(message.type_tag);
+    for (const message_handler& handler : handlers) {
+        if (handler.type == type) {
+            return (this->*handler.handle)(message);
         }
-        requests_.peer_gone(message.source_id);
-        return true;
     }
+    return false;
+}
 
+// A peer that leaves takes its seat with it, in every session we know about.
+bool sdk_sessions::on_peer_disconnected(const net_envelope& message) {
+    std::map<std::string, session>::iterator it = sessions_.begin();
+    for (; it != sessions_.end(); ++it) {
+        remove_from(it->second.infos.registered_players, message.source_id);
+        it->second.infos.open_slots = open_slots_of(it->second.infos);
+    }
+    requests_.peer_gone(message.source_id);
+    return true;
+}
+
+bool sdk_sessions::on_session_infos(const net_envelope& message) {
     byte_reader reader(message.payload.data(), message.payload.size());
-
-    if (message.type_tag == static_cast<u16>(message_type::session_search)) {
-        session_search query;
-        if (!deserialize(reader, query) || !reader.at_end()) {
-            return true;
-        }
-        session_search_response answer;
-        answer.search_id = query.search_id;
-
-        // The one place a different game is turned away. We answer regardless, though: a searcher
-        // waits on every peer it asked, and an empty answer is what lets it stop waiting. We answer
-        // only for sessions we host -- a copy of a session we merely joined is the host's to
-        // advertise, not ours, or a searcher would see the same session from every member.
-        if (message.game_id == settings_.product_id()) {
-            std::map<std::string, session>::const_iterator it = sessions_.begin();
-            std::size_t answer_bytes = 0;
-            for (; it != sessions_.end(); ++it) {
-                if (it->second.local_state == session::hosting &&
-                    session_matches(it->second.infos, query)) {
-                    byte_writer row;
-                    serialize(row, it->second.infos);
-                    if (answer_bytes + row.data().size() > max_search_answer_bytes) {
-                        continue;
-                    }
-                    answer_bytes += row.data().size();
-                    answer.sessions.push_back(it->second.infos);
-                    if (answer.sessions.size() == query.max_results) {
-                        break;
-                    }
-                }
-            }
-        }
-        global_tracer().record_search("sessions_request", message.source_id,
-                                      answer.sessions.size());
-        byte_writer writer;
-        serialize(writer, answer);
-        send_to(message.source_id, message_type::session_search_response, writer);
+    session_infos infos;
+    if (!deserialize(reader, infos) || !reader.at_end() || !values_fit(infos)) {
         return true;
     }
+    session* entry = find_by_id(infos.session_id);
+    // Only the host it belongs to may rewrite a session, and never one we host ourselves.
+    if (entry != 0 && entry->local_state != session::hosting &&
+        entry->infos.owner_id == message.source_id) {
+        const session::local_state_kind keep = entry->local_state;
+        const std::string keep_user = entry->local_user;
+        entry->infos = infos;
+        entry->local_state = keep;
+        entry->local_user = keep_user;
+    }
+    return true;
+}
 
-    if (message.type_tag == static_cast<u16>(message_type::session_search_response)) {
-        // Not our game's answer, so not ours to read.
-        if (message.game_id != settings_.product_id()) {
-            return true;
-        }
-        session_search_response answer;
-        if (!deserialize(reader, answer) || !reader.at_end()) {
-            return true;
-        }
-        std::map<frame_result*, void*>::iterator it = pending_finds_.begin();
-        for (; it != pending_finds_.end(); ++it) {
-            search_object* object = searches_.find(it->second);
-            if (object == 0 || !object->searching || object->query.search_id != answer.search_id) {
-                continue;
-            }
-            // Only a peer we actually asked can answer this search; an unsolicited response, with a
-            // guessed search id, is ignored rather than allowed to plant results.
-            if (object->awaiting.find(message.source_id) == object->awaiting.end()) {
-                global_tracer().record_search("sessions_unexpected_response", message.source_id,
-                                              answer.sessions.size(), true);
-                continue;
-            }
-            global_tracer().record_search("sessions_response", message.source_id,
-                                          answer.sessions.size());
-            object->awaiting.erase(message.source_id);
-            for (std::size_t s = 0; s < answer.sessions.size(); s++) {
-                if (object->results.size() >= object->max_results) {
-                    break;
-                }
-                // Do not trust the responder to have filtered honestly: re-test each session
-                // against our own query, so a peer cannot return one that does not match.
-                if (session_matches(answer.sessions[s], object->query)) {
-                    object->results.push_back(answer.sessions[s]);
-                }
-            }
-        }
-        requests_.answer(answer.search_id, message.source_id, answer.sessions,
-                         [&](const session_infos& infos, room_summary& room) {
-            if (infos.owner_id != message.source_id || infos.session_id.empty() ||
-                infos.session_id.size() > EOS_SESSIONMODIFICATION_MAX_SESSIONIDOVERRIDE_LENGTH ||
-                !session_matches(infos, session_search())) {
-                return false;
-            }
-            room.room_id = infos.session_id;
-            room.owner_id = infos.owner_id;
-            room.bucket_id = infos.bucket_id;
-            room.permission_level = infos.permission_level;
-            room.players = static_cast<u32>(infos.registered_players.size());
-            room.max_players = infos.max_players;
-            return true;
-        });
+bool sdk_sessions::on_session_destroy(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    session_destroy notice;
+    if (!deserialize(reader, notice) || !reader.at_end()) {
         return true;
     }
-
-    if (message.type_tag == static_cast<u16>(message_type::session_join_request)) {
-        session_join_request request;
-        if (!deserialize(reader, request) || !reader.at_end()) {
-            return true;
-        }
-        session* entry = find_by_id(request.session_id);
-
-        session_join_response answer;
-        answer.session_id = request.session_id;
-        answer.player_id = message.source_id;
-        if (entry == 0 || entry->local_state != session::hosting) {
-            answer.reason = static_cast<i32>(EOS_EResult::EOS_NotFound);
-        } else if (!connect_.is_known_peer(message.source_id)) {
-            // We will not seat a player we have never met.
-            answer.reason = static_cast<i32>(EOS_EResult::EOS_Sessions_NotAllowed);
-        } else if (contains(entry->infos.registered_players, message.source_id)) {
-            answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
-        } else if (entry->infos.permission_level ==
-                   static_cast<i32>(EOS_EOnlineSessionPermissionLevel::EOS_OSPF_InviteOnly)) {
-            answer.reason = static_cast<i32>(EOS_EResult::EOS_Sessions_NotAllowed);
-        } else if (entry->infos.registered_players.size() >= entry->infos.max_players) {
-            answer.reason = static_cast<i32>(EOS_EResult::EOS_Sessions_TooManyPlayers);
-        } else {
-            entry->infos.registered_players.push_back(message.source_id);
-            entry->infos.open_slots = open_slots_of(entry->infos);
-            answer.reason = static_cast<i32>(EOS_EResult::EOS_Success);
-        }
-
-        byte_writer writer;
-        serialize(writer, answer);
-        // Everyone in the session hears the verdict, so they all learn who is in.
-        send_to(message.source_id, message_type::session_join_response, writer);
-        if (entry != 0 && answer.reason == static_cast<i32>(EOS_EResult::EOS_Success)) {
-            send_to_members(*entry, message_type::session_join_response, writer, message.source_id);
-            broadcast_session(*entry);
-        }
-        return true;
-    }
-
-    if (message.type_tag == static_cast<u16>(message_type::session_join_response)) {
-        session_join_response answer;
-        if (!deserialize(reader, answer) || !reader.at_end()) {
-            return true;
-        }
-        session* entry = find_by_id(answer.session_id);
-        if (entry == 0) {
-            return true;
-        }
-        // Only the host of a session pronounces on who is in it. A verdict from anyone else -- a
-        // peer that does not own this session -- is a forgery, and is ignored rather than allowed
-        // to erase the session or push a ghost onto its roster.
-        if (message.source_id != entry->infos.owner_id) {
-            return true;
-        }
-        const EOS_EResult code = static_cast<EOS_EResult>(answer.reason);
-
-        // A verdict about someone else just updates our picture of who is in.
-        if (answer.player_id != settings_.product_user_id()) {
-            if (code == EOS_EResult::EOS_Success &&
-                !contains(entry->infos.registered_players, answer.player_id)) {
-                entry->infos.registered_players.push_back(answer.player_id);
-                entry->infos.open_slots = open_slots_of(entry->infos);
-            }
-            return true;
-        }
-
-        // A verdict about us means something only while we are waiting on a join we started. An
-        // unsolicited one -- about a session we host, or already joined -- is ignored, so it cannot
-        // tear a live session out from under the game.
-        bool waiting = false;
-        std::map<frame_result*, pending_join>::iterator it = pending_joins_.begin();
-        for (; it != pending_joins_.end(); ++it) {
-            if (it->second.session_id != answer.session_id) {
-                continue;
-            }
-            EOS_Sessions_JoinSessionCallbackInfo* info =
-                it->first->get_callback<EOS_Sessions_JoinSessionCallbackInfo>();
-            info->ResultCode = code;
-            it->first->set_done(true);
-            waiting = true;
+    std::map<std::string, session>::iterator it = sessions_.begin();
+    for (; it != sessions_.end(); ++it) {
+        if (it->second.infos.session_id == notice.session_id &&
+            it->second.local_state != session::hosting &&
+            it->second.infos.owner_id == message.source_id) {
+            sessions_.erase(it);
             break;
         }
-        if (!waiting) {
-            return true;
-        }
-        if (code == EOS_EResult::EOS_Success) {
-            entry->local_state = session::joined;
-            if (!contains(entry->infos.registered_players, settings_.product_user_id())) {
-                entry->infos.registered_players.push_back(settings_.product_user_id());
-            }
-            entry->infos.open_slots = open_slots_of(entry->infos);
-        } else if (entry->local_state == session::joining) {
-            // The host refused. Drop the session we optimistically recorded when we asked.
-            std::map<std::string, session>::iterator dead = sessions_.begin();
-            for (; dead != sessions_.end(); ++dead) {
-                if (dead->second.infos.session_id == answer.session_id) {
-                    sessions_.erase(dead);
-                    break;
-                }
-            }
-        }
+    }
+    return true;
+}
+
+bool sdk_sessions::on_session_members(const net_envelope& message) {
+    byte_reader reader(message.payload.data(), message.payload.size());
+    session_members notice;
+    if (!deserialize(reader, notice) || !reader.at_end()) {
         return true;
     }
-
-    if (message.type_tag == static_cast<u16>(message_type::session_infos)) {
-        session_infos infos;
-        if (!deserialize(reader, infos) || !reader.at_end() || !values_fit(infos)) {
-            return true;
-        }
-        session* entry = find_by_id(infos.session_id);
-        // Only the host it belongs to may rewrite a session, and never one we host ourselves.
-        if (entry != 0 && entry->local_state != session::hosting &&
-            entry->infos.owner_id == message.source_id) {
-            const session::local_state_kind keep = entry->local_state;
-            const std::string keep_user = entry->local_user;
-            entry->infos = infos;
-            entry->local_state = keep;
-            entry->local_user = keep_user;
-        }
+    session* entry = find_by_id(notice.session_id);
+    if (entry == 0) {
         return true;
     }
-
-    if (message.type_tag == static_cast<u16>(message_type::session_destroy)) {
-        session_destroy notice;
-        if (!deserialize(reader, notice) || !reader.at_end()) {
+    const bool adding = message.type_tag == static_cast<u16>(message_type::session_register);
+    const bool from_owner = message.source_id == entry->infos.owner_id;
+    // The host manages the whole roster; anyone else may only take itself out (leaving). A
+    // register from a non-host, or an unregister of anyone but the sender, is refused -- else
+    // a participant could evict the host, drop other players, or pad the roster with ghosts.
+    if (!from_owner) {
+        if (adding) {
             return true;
-        }
-        std::map<std::string, session>::iterator it = sessions_.begin();
-        for (; it != sessions_.end(); ++it) {
-            if (it->second.infos.session_id == notice.session_id &&
-                it->second.local_state != session::hosting &&
-                it->second.infos.owner_id == message.source_id) {
-                sessions_.erase(it);
-                break;
-            }
-        }
-        return true;
-    }
-
-    if (message.type_tag == static_cast<u16>(message_type::session_register) ||
-        message.type_tag == static_cast<u16>(message_type::session_unregister)) {
-        session_members notice;
-        if (!deserialize(reader, notice) || !reader.at_end()) {
-            return true;
-        }
-        session* entry = find_by_id(notice.session_id);
-        if (entry == 0) {
-            return true;
-        }
-        const bool adding = message.type_tag == static_cast<u16>(message_type::session_register);
-        const bool from_owner = message.source_id == entry->infos.owner_id;
-        // The host manages the whole roster; anyone else may only take itself out (leaving). A
-        // register from a non-host, or an unregister of anyone but the sender, is refused -- else
-        // a participant could evict the host, drop other players, or pad the roster with ghosts.
-        if (!from_owner) {
-            if (adding) {
-                return true;
-            }
-            for (std::size_t i = 0; i < notice.player_ids.size(); i++) {
-                if (notice.player_ids[i] != message.source_id) {
-                    return true;
-                }
-            }
         }
         for (std::size_t i = 0; i < notice.player_ids.size(); i++) {
-            const std::string& player = notice.player_ids[i];
-            if (adding) {
-                if (!contains(entry->infos.registered_players, player) &&
-                    entry->infos.registered_players.size() < entry->infos.max_players) {
-                    entry->infos.registered_players.push_back(player);
-                }
-            } else if (player != entry->infos.owner_id) {
-                // The host keeps its seat; it leaves by destroying the session, not unregistering.
-                remove_from(entry->infos.registered_players, player);
+            if (notice.player_ids[i] != message.source_id) {
+                return true;
             }
         }
-        entry->infos.open_slots = open_slots_of(entry->infos);
-        return true;
     }
-
-    return false;
+    for (std::size_t i = 0; i < notice.player_ids.size(); i++) {
+        const std::string& player = notice.player_ids[i];
+        if (adding) {
+            if (!contains(entry->infos.registered_players, player) &&
+                entry->infos.registered_players.size() < entry->infos.max_players) {
+                entry->infos.registered_players.push_back(player);
+            }
+        } else if (player != entry->infos.owner_id) {
+            // The host keeps its seat; it leaves by destroying the session, not unregistering.
+            remove_from(entry->infos.registered_players, player);
+        }
+    }
+    entry->infos.open_slots = open_slots_of(entry->infos);
+    return true;
 }
 
 } // namespace eosr
