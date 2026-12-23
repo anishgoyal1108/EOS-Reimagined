@@ -5,6 +5,7 @@
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include <windows.h>
 #endif
 
+#include "common/log.h"
 #include "core/callback_manager.h"
 #include "core/frame_result.h"
 
@@ -34,6 +36,14 @@ struct recorder : i_run_callback {
 };
 
 std::vector<int> g_fire_order;
+
+std::vector<std::string> g_warnings;
+
+void EOS_CALL keep_warning(const EOS_LogMessage* message) {
+    if (message->Level == EOS_ELogLevel::EOS_LOG_Warning) {
+        g_warnings.push_back(message->Message);
+    }
+}
 
 void on_a(const void*) { g_fire_order.push_back(1); }
 void on_b(const void*) { g_fire_order.push_back(2); }
@@ -1403,6 +1413,25 @@ TEST_CASE("callback retention rejects newest overflow and preserves deferred wor
     CHECK(owner.freed == 5);
     CHECK(g_bounded_allocations.load() == 0);
     mgr.unregister_callbacks(&owner);
+}
+
+TEST_CASE("a completion dropped at the limit leaves a warning") {
+    callback_manager mgr;
+    recorder owner;
+    mgr.register_callbacks(&owner);
+    mgr.set_retention_limits(1, 1);
+    g_warnings.clear();
+    logger::instance().set_level(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES,
+                                 EOS_ELogLevel::EOS_LOG_Verbose);
+    logger::instance().set_callback(keep_warning);
+    CHECK(mgr.add_callback(&owner, make_result(on_a, false)));
+    CHECK(g_warnings.empty());
+    CHECK_FALSE(mgr.add_callback(&owner, make_result(on_a, false)));
+    CHECK(g_warnings.size() == 1);
+    mgr.unregister_callbacks(&owner);
+    CHECK_FALSE(mgr.add_callback(&owner, make_result(on_a, false)));
+    CHECK(g_warnings.size() == 1);
+    logger::instance().set_callback(0);
 }
 
 TEST_CASE("queued notification retention applies bounded backpressure and recovers") {

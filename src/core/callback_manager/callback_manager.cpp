@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "common/log.h"
 #include "core/callback_manager/shared.h"
 #include "core/runtime.h"
 #include "core/tracer.h"
@@ -271,12 +272,14 @@ bool callback_manager::add_callback(i_run_callback* owner,
         result->set_trace(trace.pending_fn(), trace.pending_corr());
     }
     std::vector<managed_result> discarded;
+    bool full = false;
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         owner_state_ptr state = current_state_locked(owner);
-        if (!clearing_ && state &&
-            callbacks_live_locked(state, state->callback_generation) &&
-            retained_callbacks_ < callback_retention_limit_) {
+        const bool live = !clearing_ && state &&
+                          callbacks_live_locked(state, state->callback_generation);
+        full = live && retained_callbacks_ >= callback_retention_limit_;
+        if (live && !full) {
             managed_result item(state, state->callback_generation,
                                 EOS_INVALID_NOTIFICATIONID,
                                 notification_state_ptr(), std::move(result),
@@ -295,6 +298,10 @@ bool callback_manager::add_callback(i_run_callback* owner,
                 notification_state_ptr(), std::move(result)));
             reserve_owner_calls_locked(discarded);
         }
+    }
+    if (full) {
+        log_warn("callbacks: too many completions wait for a tick; this one is dropped and its "
+                 "delegate is never called");
     }
     if (!discarded.empty()) {
         free_reserved_results(discarded);
