@@ -97,10 +97,12 @@ EOS_EResult sdk_sessions::search_set_parameter(void* handle,
         if (object->query.parameters[i].attribute.key == parameter.attribute.key &&
             object->query.parameters[i].comparison_op == parameter.comparison_op) {
             object->query.parameters[i] = parameter;
+            warn_of_refused_pattern(parameter);
             return EOS_EResult::EOS_Success;
         }
     }
     object->query.parameters.push_back(parameter);
+    warn_of_refused_pattern(parameter);
     return EOS_EResult::EOS_Success;
 }
 

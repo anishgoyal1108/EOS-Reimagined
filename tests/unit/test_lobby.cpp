@@ -13,6 +13,7 @@
 
 #include "common/byte_buffer.h"
 #include "common/ids.h"
+#include "common/log.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
 #include "core/ui_event_store.h"
@@ -5788,6 +5789,52 @@ TEST_CASE("a lobby search tests an answer by every construct of its pattern") {
         inject_message(fx, message_type::lobby_search_response, peer, answer);
         CHECK(finish_search(fx, search).size() == (one.matches ? 1u : 0u));
     }
+}
+
+namespace {
+
+std::vector<std::string> g_warnings;
+
+void EOS_CALL keep_warning(const EOS_LogMessage* message) {
+    g_warnings.push_back(message->Message);
+}
+
+} // namespace
+
+TEST_CASE("a lobby search warns the game once of a pattern that is not supported") {
+    lobby_fixture fx;
+    host_with(fx, {string_attr("mode", "a")});
+    g_warnings.clear();
+    logger::instance().set_callback(keep_warning);
+    CHECK(answered_rows(fx, pattern_query("mode", "(a)\\1")) == 0);
+    CHECK(answered_rows(fx, pattern_query("mode", "a{1001}")) == 0);
+    CHECK(find_attribute_count(fx, string_attr("mode", "a"), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attr("mode", "(a"), EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, int64_attr("mode", 1), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+    CHECK(g_warnings.empty());
+    CHECK(find_attribute_count(fx, string_attr("mode", "secret(a"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+    REQUIRE(g_warnings.size() == 1);
+    CHECK(g_warnings[0] == "search: a pattern matches nothing, because a group is not closed");
+    EOS_Lobby_CreateLobbySearchOptions create = {};
+    create.ApiVersion = EOS_LOBBY_CREATELOBBYSEARCH_API_LATEST;
+    create.MaxResults = 10;
+    EOS_HLobbySearch search = 0;
+    REQUIRE(fx.lobby.create_lobby_search(&create, &search) == EOS_EResult::EOS_Success);
+    const auto set = [&](const char* pattern) {
+        const auto data = string_attr("mode", pattern);
+        EOS_LobbySearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_LOBBYSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &data;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_REGEXMATCH;
+        return fx.lobby.search_set_parameter(search, &parameter);
+    };
+    CHECK(set("a{1001}") == EOS_EResult::EOS_Success);
+    CHECK(set("*") == EOS_EResult::EOS_Success);
+    CHECK(set("a") == EOS_EResult::EOS_Success);
+    fx.lobby.search_release(search);
+    CHECK(g_warnings.size() == 3);
+    logger::instance().set_callback(0);
 }
 
 TEST_CASE("a lobby search for a size") {

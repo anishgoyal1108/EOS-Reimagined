@@ -4,6 +4,7 @@
 #include <limits>
 #include <string>
 
+#include "common/log.h"
 #include "interfaces/regex_match.h"
 
 namespace eosr {
@@ -105,6 +106,16 @@ bool compare_attribute(const session_attribute& mine, const session_attribute& t
         default:
             return compare_ordered<std::string>(mine.as_string, theirs.as_string, op,
                                                 unknown_op_matches, regex_steps);
+    }
+}
+
+void warn_of_refused_pattern(const search_parameter& parameter) {
+    if (parameter.comparison_op != static_cast<i32>(EOS_EComparisonOp::EOS_CO_REGEXMATCH)) {
+        return;
+    }
+    const char* const reason = regex_refusal(parameter.attribute.as_string);
+    if (reason != 0) {
+        log_warn(std::string("search: a pattern matches nothing, because ") + reason);
     }
 }
 

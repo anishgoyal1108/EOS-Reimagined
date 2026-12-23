@@ -54,7 +54,7 @@ Envelope `kSession` + `kSessionsSearch`. Sub `Session_Message_pb{ sessions_reque
     - `EOS_CO_CONTAINS` finds the value anywhere in the attribute, case included. Strings only.
     - `EOS_CO_REGEXMATCH` finds a pattern in any part of the attribute; `^...$` asks for the whole of it. Strings only, case included.
         - Taken: characters, `.`, classes such as `[a-z]` and `[^,;]`, `\d` `\w` `\s` and their opposites (ASCII), `\t` `\n` `\r` `\f` `\v`, a backslash before punctuation, `^` and `$` for the ends of the value, `*` `+` `?` `{n}` `{n,}` `{n,m}`, `|`, `(...)` and `(?:...)`. `.` and a class take a whole UTF-8 character.
-        - Refused: backreferences, lookaround, flags, `\b`, possessive repeats and named classes. Such a pattern matches nothing, as does one over 512 bytes or over 1,000 parts with its repeats written out.
+        - Refused: backreferences, lookaround, flags, `\b`, possessive repeats and named classes. Such a pattern matches nothing, as does one over 512 bytes or over 1,000 parts with its repeats written out. `SetParameter` still answers `EOS_Success` and writes one warning with the reason to the log of the game that set it.
         - The matcher is our own and never backtracks. The searches of other machines share a fixed number of steps for each tick, one for Sessions and one for Lobby; once it is used up, a pattern of theirs matches nothing until the next tick. A game's own search has as many steps for itself.
     - `EOS_CO_SIZE` matches an attribute with as many bytes as the value. Strings only.
 - Follow-ups: `SendSessionNativeInviteRequested` (overlay/native invite integration).

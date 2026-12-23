@@ -13,6 +13,7 @@
 #include "eos_sessions_types.h"
 
 #include "common/ids.h"
+#include "common/log.h"
 #include "core/callback_manager.h"
 #include "core/settings.h"
 #include "common/byte_buffer.h"
@@ -1000,6 +1001,52 @@ TEST_CASE("the session searches of other machines cannot hold a tick with patter
     CHECK(find_attribute_count(fx, string_attribute("mode", "^a"),
                                EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
     CHECK(answered_rows(fx, pattern_query("mode", "^a")) == 1);
+}
+
+namespace {
+
+std::vector<std::string> g_warnings;
+
+void EOS_CALL keep_warning(const EOS_LogMessage* message) {
+    g_warnings.push_back(message->Message);
+}
+
+} // namespace
+
+TEST_CASE("a session search warns the game once of a pattern that is not supported") {
+    sessions_fixture fx;
+    host_with(fx, "a", {string_attribute("mode", "a")});
+    g_warnings.clear();
+    logger::instance().set_callback(keep_warning);
+    CHECK(answered_rows(fx, pattern_query("mode", "(a)\\1")) == 0);
+    CHECK(answered_rows(fx, pattern_query("mode", "a{1001}")) == 0);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "a"), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 1);
+    CHECK(find_attribute_count(fx, string_attribute("mode", "(a"), EOS_EComparisonOp::EOS_CO_CONTAINS) == 0);
+    CHECK(find_attribute_count(fx, int_attribute("mode", 1), EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+    CHECK(g_warnings.empty());
+    CHECK(find_attribute_count(fx, string_attribute("mode", "secret(a"),
+                               EOS_EComparisonOp::EOS_CO_REGEXMATCH) == 0);
+    REQUIRE(g_warnings.size() == 1);
+    CHECK(g_warnings[0] == "search: a pattern matches nothing, because a group is not closed");
+    EOS_Sessions_CreateSessionSearchOptions create = {};
+    create.ApiVersion = EOS_SESSIONS_CREATESESSIONSEARCH_API_LATEST;
+    create.MaxSearchResults = 10;
+    EOS_HSessionSearch search = 0;
+    REQUIRE(fx.sessions.create_session_search(&create, &search) == EOS_EResult::EOS_Success);
+    const auto set = [&](const char* pattern) {
+        const auto data = string_attribute("mode", pattern);
+        EOS_SessionSearch_SetParameterOptions parameter = {};
+        parameter.ApiVersion = EOS_SESSIONSEARCH_SETPARAMETER_API_LATEST;
+        parameter.Parameter = &data;
+        parameter.ComparisonOp = EOS_EComparisonOp::EOS_CO_REGEXMATCH;
+        return fx.sessions.search_set_parameter(search, &parameter);
+    };
+    CHECK(set("a{1001}") == EOS_EResult::EOS_Success);
+    CHECK(set("*") == EOS_EResult::EOS_Success);
+    CHECK(set("a") == EOS_EResult::EOS_Success);
+    fx.sessions.search_release(search);
+    CHECK(g_warnings.size() == 3);
+    logger::instance().set_callback(0);
 }
 
 TEST_CASE("a session search for a size") {

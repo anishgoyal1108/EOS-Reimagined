@@ -221,14 +221,16 @@ EOS_EResult sdk_lobby::search_set_parameter(void* handle,
     }
     for (std::size_t i = 0; i < object->query.parameters.size(); i++) {
         if (object->query.parameters[i].attribute.key == parameter.attribute.key) {
-            object->query.parameters[i] = std::move(parameter);
+            object->query.parameters[i] = parameter;
+            warn_of_refused_pattern(parameter);
             return EOS_EResult::EOS_Success;
         }
     }
     if (object->query.parameters.size() >= EOS_LOBBYMODIFICATION_MAX_ATTRIBUTES) {
         return EOS_EResult::EOS_LimitExceeded;
     }
-    object->query.parameters.push_back(std::move(parameter));
+    object->query.parameters.push_back(parameter);
+    warn_of_refused_pattern(parameter);
     return EOS_EResult::EOS_Success;
 }
 

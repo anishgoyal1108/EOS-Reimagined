@@ -50,6 +50,9 @@ inline i32 minimum_op(i32 op) {
 bool compare_attribute(const session_attribute& mine, const session_attribute& theirs, i32 op,
                        bool unknown_op_matches, u64& regex_steps);
 
+// For the game that set the parameter; another machine cannot fill the log with its patterns.
+void warn_of_refused_pattern(const search_parameter& parameter);
+
 // EOS_CO_DISTANCE filters nothing: it orders the results.
 bool prefers_distance(const std::vector<search_parameter>& parameters);
 
