@@ -16,6 +16,11 @@ i32 api_version(const options_type* options) {
     return options != 0 ? options->ApiVersion : 0;
 }
 
+template <class options_type>
+bool supported_options(const options_type* options, i32 latest) {
+    return options != 0 && options->ApiVersion > 0 && options->ApiVersion <= latest;
+}
+
 // Takes the export's name, because __func__ in here would be the constructor's.
 class sync_call : public trace_scope {
 public:

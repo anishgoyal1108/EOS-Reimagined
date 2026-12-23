@@ -322,8 +322,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Platform_GetDesktopCrossplayStatus(
     if (platform == 0 || Options == 0 || OutDesktopCrossplayStatusInfo == 0) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_InvalidParameters);
     }
-    if (Options->ApiVersion <= 0 ||
-        Options->ApiVersion > EOS_PLATFORM_GETDESKTOPCROSSPLAYSTATUS_API_LATEST) {
+    if (!eosr::supported_options(Options, EOS_PLATFORM_GETDESKTOPCROSSPLAYSTATUS_API_LATEST)) {
         return eosr::traced_result(eosr_trace, EOS_EResult::EOS_IncompatibleVersion);
     }
 #if defined(_WIN32)

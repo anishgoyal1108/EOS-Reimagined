@@ -37,9 +37,8 @@ void stub_async(EOS_HLobby handle, const options_type* options, i32 latest, void
     if (lobby != 0) {
         const EOS_EResult result = options == 0
             ? EOS_EResult::EOS_InvalidParameters
-            : ((options->ApiVersion <= 0 || options->ApiVersion > latest)
-                   ? EOS_EResult::EOS_IncompatibleVersion
-                   : valid_options_result);
+            : (eosr::supported_options(options, latest) ? valid_options_result
+                                                       : EOS_EResult::EOS_IncompatibleVersion);
         lobby->queue_stub_result(client_data,
                                  reinterpret_cast<eosr::completion_delegate>(delegate), info_size,
                                  result);
@@ -51,8 +50,7 @@ EOS_NotificationId stub_notify(EOS_HLobby handle, const options_type* options, i
                                void* client_data, delegate_type delegate, std::size_t info_size,
                                const char* event) {
     locked_lobby lobby = checked_lobby(handle);
-    if (lobby == 0 || options == 0 || options->ApiVersion <= 0 ||
-        options->ApiVersion > latest) {
+    if (lobby == 0 || !eosr::supported_options(options, latest)) {
         return EOS_INVALID_NOTIFICATIONID;
     }
     return lobby->add_stub_notification(
@@ -64,14 +62,8 @@ EOS_EResult option_version_result(const options_type* options, i32 latest) {
     if (options == 0) {
         return EOS_EResult::EOS_InvalidParameters;
     }
-    return (options->ApiVersion > 0 && options->ApiVersion <= latest)
-        ? EOS_EResult::EOS_Success
-        : EOS_EResult::EOS_IncompatibleVersion;
-}
-
-template <class options_type>
-bool supported_options(const options_type* options, i32 latest) {
-    return options != 0 && options->ApiVersion > 0 && options->ApiVersion <= latest;
+    return eosr::supported_options(options, latest) ? EOS_EResult::EOS_Success
+                                                    : EOS_EResult::EOS_IncompatibleVersion;
 }
 
 bool owned_product_user_id(EOS_ProductUserId user) {
@@ -594,7 +586,7 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Lobby_GetRTCRoomName(EOS_HLobby Handle, const 
 EOS_DECLARE_FUNC(void) EOS_Lobby_HardMuteMember(EOS_HLobby Handle, const EOS_Lobby_HardMuteMemberOptions* Options, void* ClientData, const EOS_Lobby_OnHardMuteMemberCallback CompletionDelegate) {
     eosr::async_call eosr_trace(__func__, Options);
     EOS_EResult result = EOS_EResult::EOS_NotImplemented;
-    if (supported_options(Options, EOS_LOBBY_HARDMUTEMEMBER_API_LATEST) &&
+    if (eosr::supported_options(Options, EOS_LOBBY_HARDMUTEMEMBER_API_LATEST) &&
         (!owned_product_user_id(Options->LocalUserId) ||
          !owned_product_user_id(Options->TargetUserId))) {
         result = EOS_EResult::EOS_InvalidParameters;
@@ -629,13 +621,12 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_JoinLobbyById(EOS_HLobby Handle, const EOS_Lobb
 EOS_DECLARE_FUNC(void) EOS_Lobby_JoinRTCRoom(EOS_HLobby Handle, const EOS_Lobby_JoinRTCRoomOptions* Options, void* ClientData, const EOS_Lobby_OnJoinRTCRoomCallback CompletionDelegate) {
     eosr::async_call eosr_trace(__func__, Options);
     EOS_EResult result = EOS_EResult::EOS_NotImplemented;
-    if (Options != 0 && Options->ApiVersion > 0 &&
-        Options->ApiVersion <= EOS_LOBBY_JOINRTCROOM_API_LATEST &&
+    if (eosr::supported_options(Options, EOS_LOBBY_JOINRTCROOM_API_LATEST) &&
         !eosr::lobby_local_rtc_options_version_ok(Options->LocalRTCOptions)) {
         result = EOS_EResult::EOS_IncompatibleVersion;
     }
     if (result == EOS_EResult::EOS_NotImplemented &&
-        supported_options(Options, EOS_LOBBY_JOINRTCROOM_API_LATEST) &&
+        eosr::supported_options(Options, EOS_LOBBY_JOINRTCROOM_API_LATEST) &&
         !owned_product_user_id(Options->LocalUserId)) {
         result = EOS_EResult::EOS_InvalidParameters;
     }
@@ -658,7 +649,7 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_LeaveLobby(EOS_HLobby Handle, const EOS_Lobby_L
 EOS_DECLARE_FUNC(void) EOS_Lobby_LeaveRTCRoom(EOS_HLobby Handle, const EOS_Lobby_LeaveRTCRoomOptions* Options, void* ClientData, const EOS_Lobby_OnLeaveRTCRoomCallback CompletionDelegate) {
     eosr::async_call eosr_trace(__func__, Options);
     EOS_EResult result = EOS_EResult::EOS_NotImplemented;
-    if (supported_options(Options, EOS_LOBBY_LEAVERTCROOM_API_LATEST) &&
+    if (eosr::supported_options(Options, EOS_LOBBY_LEAVERTCROOM_API_LATEST) &&
         !owned_product_user_id(Options->LocalUserId)) {
         result = EOS_EResult::EOS_InvalidParameters;
     }
@@ -687,7 +678,7 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_PromoteMember(EOS_HLobby Handle, const EOS_Lobb
 EOS_DECLARE_FUNC(void) EOS_Lobby_QueryInvites(EOS_HLobby Handle, const EOS_Lobby_QueryInvitesOptions* Options, void* ClientData, const EOS_Lobby_OnQueryInvitesCallback CompletionDelegate) {
     eosr::async_call eosr_trace(__func__, Options);
     EOS_EResult result = EOS_EResult::EOS_NotImplemented;
-    if (supported_options(Options, EOS_LOBBY_QUERYINVITES_API_LATEST) &&
+    if (eosr::supported_options(Options, EOS_LOBBY_QUERYINVITES_API_LATEST) &&
         !owned_product_user_id(Options->LocalUserId)) {
         result = EOS_EResult::EOS_InvalidParameters;
     }
@@ -698,7 +689,7 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_QueryInvites(EOS_HLobby Handle, const EOS_Lobby
 EOS_DECLARE_FUNC(void) EOS_Lobby_RejectInvite(EOS_HLobby Handle, const EOS_Lobby_RejectInviteOptions* Options, void* ClientData, const EOS_Lobby_OnRejectInviteCallback CompletionDelegate) {
     eosr::async_call eosr_trace(__func__, Options);
     EOS_EResult result = EOS_EResult::EOS_NotImplemented;
-    if (supported_options(Options, EOS_LOBBY_REJECTINVITE_API_LATEST) &&
+    if (eosr::supported_options(Options, EOS_LOBBY_REJECTINVITE_API_LATEST) &&
         !owned_product_user_id(Options->LocalUserId)) {
         result = EOS_EResult::EOS_InvalidParameters;
     }
@@ -769,7 +760,7 @@ EOS_DECLARE_FUNC(void) EOS_Lobby_RemoveNotifySendLobbyNativeInviteRequested(EOS_
 EOS_DECLARE_FUNC(void) EOS_Lobby_SendInvite(EOS_HLobby Handle, const EOS_Lobby_SendInviteOptions* Options, void* ClientData, const EOS_Lobby_OnSendInviteCallback CompletionDelegate) {
     eosr::async_call eosr_trace(__func__, Options);
     EOS_EResult result = EOS_EResult::EOS_NotImplemented;
-    if (supported_options(Options, EOS_LOBBY_SENDINVITE_API_LATEST) &&
+    if (eosr::supported_options(Options, EOS_LOBBY_SENDINVITE_API_LATEST) &&
         (!owned_product_user_id(Options->LocalUserId) ||
          !owned_product_user_id(Options->TargetUserId))) {
         result = EOS_EResult::EOS_InvalidParameters;
