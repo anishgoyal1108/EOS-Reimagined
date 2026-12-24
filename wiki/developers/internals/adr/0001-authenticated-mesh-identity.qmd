@@ -2,7 +2,7 @@
 title: "ADR 0001 — Authenticated Mesh Identity"
 ---
 
-Status: **accepted, in progress** (2026-07-13). Supersedes the "self-asserted identity" limitation recorded in `progress.qmd` under the frozen foundation.
+Status: **accepted and implemented** (2026-07-13), without the `EncryptionKey` gate. The wire version has moved on since: the current one and the message formats are in [docs/protocol.md](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/docs/protocol.md).
 
 ## 1. Problem
 

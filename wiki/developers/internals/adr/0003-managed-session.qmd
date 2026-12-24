@@ -2,12 +2,12 @@
 title: "ADR 0003 — Managed Session & Collective Diagnostics"
 ---
 
-Status: **proposed** (2026-07-27).
+Status: **accepted and implemented** in `src/manager/manager_session/` (2026-07-27).
 
 ## Context
 
-The manager today is a single-machine tool: it installs the drop-in SDK into a game, provisions a
-named instance, launches, and bundles diagnostics. The next step is to make it the shared control
+Before this decision the manager was a single-machine tool: it installed the drop-in SDK into a game,
+provisioned a named instance, launched, and bundled diagnostics. The next step was to make it the shared control
 room for a LAN co-op session. Testers on the same subnet — who already exchange IPv4 addresses to
 seed peer discovery for the game mesh (`peer_seeds`) — want their *managers* to also:
 
