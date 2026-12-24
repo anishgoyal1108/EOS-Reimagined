@@ -1,92 +1,88 @@
 ---
 title: "For developers"
-description: "How the project is built — spec first, C++11 always, both platforms from one tree — and where to start hacking."
+description: "Where things are in the source, the rules of the code, and how to test a change."
+aliases:
+  - /developers/contributing.html
+  - /developers/internals/index.html
 ---
 
-EOS Reimagined is a **spec-first** reimplementation. The Epic Online Services SDK's behavior was
-reverse-engineered and written down *before* being rebuilt, so contributions start from an
-understood contract rather than folklore: read the spec page for the thing you're touching, then
-make the code match it, then prove it with tests on both platforms.
+The library exports the EOS SDK's C functions and answers them itself. The vendored headers in
+`include/eos/` are the contract. Epic's public
+[documentation](https://dev.epicgames.com/docs/epic-online-services) explains them, and the headers win where
+the two differ.
 
-## Orientation in three links
+## Source map
 
-::: {.grid}
-::: {.g-col-12 .g-col-md-4}
-::: {.feature-card}
-[🤝]{.card-icon}
-
-### [Contributing](contributing.qmd){.stretched-link}
-
-The golden rules (C++11, platform quarantine, near-zero deps), the style, and the test bar every
-change has to clear.
-:::
-:::
-
-::: {.g-col-12 .g-col-md-4}
-::: {.feature-card}
-[🔬]{.card-icon}
-
-### [Internals: the spec](internals/index.qmd){.stretched-link}
-
-The behavioral documentation — core runtime, wire protocol, mesh identity ADR, and one page per
-EOS interface.
-:::
-:::
-
-::: {.g-col-12 .g-col-md-4}
-::: {.feature-card}
-[📋]{.card-icon}
-
-### [Progress manifest](internals/progress.qmd){.stretched-link}
-
-The working ledger: what's implemented, what each milestone hardened, and the findings log.
-:::
-:::
-:::
-
-## The lay of the repository
-
-| Path | What lives there |
+| Path | What it holds |
 |---|---|
-| [`src/core/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/core) | The engine: platform/client singletons, callback manager, config, identity, tracer |
-| [`src/interfaces/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/interfaces) | One file per implemented EOS interface; Lobby and Sessions, the big ones, have a folder each |
-| [`src/flat/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/flat) | The exported flat C ABI — thin trampolines over the interfaces; `generated/` holds the shells `gen_stubs.py` writes |
-| [`src/net/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/net) | The mesh: discovery, Noise XX secure channel, message router |
-| [`src/platform/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/src/platform) | The *only* OS-specific code, behind a common header (`*_win32.cpp` / `*_linux.cpp`) |
-| [`include/eos/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/include/eos) | Vendored EOS SDK headers — the ABI contract we implement against |
-| [`tests/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/tests) | Unit, integration (loads the real artifact), trace, and export-surface suites |
-| [`tools/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/tools) | [`inspect_game.py`](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/tools/inspect_game.py) (game-compatibility census), [`gen_stubs.py`](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/tools/gen_stubs.py) (generates the honest `EOS_NotImplemented` shells), [`alpha_runner.py`](../users/tracing.qmd#alpha_runnerpy-one-safe-diagnostic-game-run) (one recoverable traced game run), and `package_release.py` (deterministic, verified alpha archives) |
-| [`wiki/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/wiki) | This site |
+| `include/eos/` | The EOS SDK headers |
+| `src/flat/` | The exported C functions, a thin layer. `generated/` holds the ones without behavior, written by `tools/gen_stubs.py`. |
+| `src/interfaces/` | The behavior of each interface. Lobby and Sessions are folders; `regex_match` and `attribute_compare` serve both searches. |
+| `src/core/` | Platform, callbacks, configuration, identity, id tokens, trace |
+| `src/net/` | Finding peers, the secure channel, the message router and the wire format |
+| `src/control/` | The local port through which the companion reaches a running game |
+| `src/companion/` | The companion program |
+| `src/manager/` | The manager: its logic, `ui/` for the window, `cli/` for the command line, `manager_session/` for the shared session |
+| `src/common/` | Types, byte buffers, cryptography wrappers, JSON writer, handles |
+| `src/platform/` | The only code that depends on the operating system |
+| `tests/` | `unit/`, `integration/` (loads the built library), `e2e/` (several processes), `manager/` |
+| `tools/` | `inspect_game.py`, `alpha_runner.py`, `gen_stubs.py`, the release packers, a tracing proxy for Epic's own DLL, a launcher for two copies of Risk of Rain 2 |
+| `third_party/` | Monocypher, and FLTK for the manager |
+| `docs/` | The [network protocol](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/docs/protocol.md) and recorded data on game compatibility |
 
-Build and test instructions live with the user docs — [Building from source](../users/building.qmd)
-— because players build too. The short version: CMake ≥ 3.16, strict C++11,
-[`scripts/test-all.sh`](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/scripts/test-all.sh)
-runs everything on both targets.
+## Rules
 
-## Reference material
+- C++11 only, without compiler extensions. Old games ship with old toolchains.
+- One source tree for Windows and Linux. Only `src/platform/` includes system headers.
+- As few dependencies as possible. A small vendored library is better than a package.
+- Simple code over clever code, and early returns over nesting. Prefer plain values and `std::unique_ptr`.
+- `snake_case`, four spaces, `const` where possible, named constants instead of bare numbers.
+- A comment is one line and says why, where the code cannot.
+- An answer is honest. A call that does nothing says so and does not report success.
 
-- **Epic's official EOS SDK documentation** — the public behavioral reference we implement
-  against: [EOS documentation](https://dev.epicgames.com/docs/epic-online-services) and the
-  [C SDK API reference](https://dev.epicgames.com/docs/api-ref). When our spec and Epic's docs
-  disagree, reality (the headers, and traced behavior of real games) wins — note it in the spec.
-- **The vendored headers** in
-  [`include/eos/`](https://github.com/anishgoyal1108/EOS-Reimagined/tree/main/include/eos) are
-  the precise ABI: struct layouts, `ApiVersion` cutoffs, result codes. The headers are the law;
-  the docs are the commentary.
-- **[The internals section](internals/index.qmd)** — our own reverse-engineered spec of how the
-  SDK (and the reference emulator) actually behaves on the wire and across ticks.
-- **[ADR 0001](internals/adr/0001-authenticated-mesh-identity.qmd)** — the identity and
-  secure-channel design every networked interface now rests on.
+## Handles
 
-## Where help is most useful
+A handle that the game gets is a number that was never used before, not a pointer to an object. A released
+handle is therefore refused and never means a newer object. Player ids are looked up in a table before
+anything is read from them.
 
-1. **Game reports.** Run the [import census](../users/tracing.qmd#inspect_gamepy-will-this-game-even-load)
-   against games you own — and play them with `EOSR_TRACE=lifecycle` — then attach the output to
-   an issue. Which stubbed families real games actually touch is literally the prioritization
-   data for what gets built next.
-2. **Upgrade a stub into behavior.** Pick a family from
-   [present but not functional](../users/roadmap.qmd#present-but-not-functional), read its spec
-   page, implement it over the mesh or local state, and bring tests.
-3. **Adversarial review.** Reading a merged interface against its spec and trying to break it is
-   a first-class contribution here; the [manifest](internals/progress.qmd) shows the kind of
-   findings that culture keeps producing.
+A call takes the platform's lock until it returns, so a game may call from any thread. Callbacks run
+only inside `EOS_Platform_Tick`, and never inside the call that started the work. The lock is open while a callback runs.
+
+## Test a change
+
+```sh
+./scripts/test-all.sh
+```
+
+This builds and tests the library, the companion and the manager for Linux, and then for Windows with
+MinGW-w64 under Wine if both are installed. One system alone:
+
+```sh
+cmake -S . -B build
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+```
+
+A build with `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"` finds memory errors. A change in behavior
+needs a test that fails without it. A new or changed stub is made in `tools/gen_stubs.py`, never in
+`src/flat/generated/`.
+
+On GitHub, the workflows for tests (CI), releases and this wiki are started by hand.
+
+## Contribute
+
+Pull requests and issues are welcome: another game, a wrong answer, a better page. The most useful report is
+a run of a game you own, see [Adding a game](../users/adding-a-game.qmd). Contributions are released under
+the GPL-3.0. Work for piracy or cheating is not accepted.
+
+## Reference
+
+- [Interfaces and exports](internals/interfaces.qmd)
+- [Network protocol](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/docs/protocol.md) (in the repository)
+- [Run files and trace format](internals/alpha-tracing.qmd)
+- [Companion](internals/companion-client.qmd) and [manager](internals/manager.qmd)
+- Decisions: [0001 identity](internals/adr/0001-authenticated-mesh-identity.qmd),
+  [0002 bootstrap descriptor](internals/adr/0002-bootstrap-descriptor.qmd),
+  [0003 managed session](internals/adr/0003-managed-session.qmd)
+- [The emulator that was studied](internals/protocol.qmd)

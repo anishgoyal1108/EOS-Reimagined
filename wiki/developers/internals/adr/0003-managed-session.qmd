@@ -101,7 +101,7 @@ no auto-collection, no host-pull. A receiver may decline. Chunks are bounded and
 ### 5. Collective diagnostics: sanitize → zip → transfer
 
 Sharing a log reuses the existing deny-by-default bundle path
-(`create_support_bundle`, [manager.qmd](../manager.qmd#diagnostic-runs-and-bundles)): it already
+(`create_support_bundle`, [manager.qmd](../manager.qmd#launch-and-runs)): it already
 strips `profile.key`, absolute user paths, `display_name`, and rewrites the instance label to
 `instance#0`. The bundle directory is then packed into a **zip** by a small strict-C++11 zip writer
 (store + CRC32 is sufficient; deflate optional later) and streamed over the session. Receivers save

@@ -14,7 +14,7 @@ covers the part that genuinely needs a **second machine on the same subnet**.
   builds from dirty/divergent trees produce different `emulator_build` strings (and different DLL
   bytes). Commit first, then build both machines' artifacts from that revision.
 - Firewall allows **UDP 55789–55798** (discovery + P2P) and **inbound LAN TCP** to the game
-  process (the authenticated mesh uses an ephemeral TCP port). See `wiki/users/networking.qmd`.
+  process (the authenticated mesh uses an ephemeral TCP port). See `wiki/users/getting-started.qmd`.
 - Both instances use the **same `discovery_ports`** (default `[55789, 55798]`) — a different range
   forks the mesh.
 

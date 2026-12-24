@@ -22,5 +22,5 @@ python3 tools/alpha_runner.py restore --sdk "/path/to/Game/.../EOSSDK-Win64-Ship
 ```
 
 Every player must use the same game version and EOS Reimagined build on the same LAN. Start with the
-game's own host and server/lobby browser. Overlay-only invitations remain unavailable until the planned
-external companion is implemented.
+game's own host and server/lobby browser. If the game can be joined only through an overlay invitation, use
+the companion, a separate command-line program that is built from source: https://anishgoyal1108.github.io/EOS-Reimagined/users/games.html

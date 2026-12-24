@@ -1,118 +1,124 @@
 ---
-title: "Getting started"
-description: "Drop EOS Reimagined into a game and get two copies talking over the LAN."
+title: "Install"
+description: "Get the library, put it into the game's folder, open the firewall, and take it out again."
+aliases:
+  - /users/building.html
 ---
 
-EOS Reimagined is a **drop-in replacement** for the EOS SDK's shared library. Running it is a
-matter of putting our library where the game already looks for Epic's, then letting the game's own
-menus do what they always did.
+Every player needs the same game, in the same version, with the same build of EOS Reimagined.
 
-::: {.callout-important}
-## Before you start: the working assumptions
-
-- **Everyone plays on the same LAN.** Peers find each other with a UDP broadcast — same Wi‑Fi
-  network or wired subnet. There is no matchmaking server and no Internet traversal yet. Two
-  copies on a single machine also work, and are the easiest way to try it.
-- **Everyone runs the same game with EOS Reimagined dropped in.** A different game — or the real
-  SDK talking to Epic — will not mesh with you, by design.
-- **Know what's real and what's stubbed.** The multiplayer and social core is live. Everything
-  else — voice, achievements, commerce, anti-cheat — is exported as an *honest stub*: the game
-  loads and runs, but those features answer `EOS_NotImplemented` and stay absent. Check the
-  [roadmap](roadmap.qmd), and see [Troubleshooting](troubleshooting.qmd) for how to census a
-  specific game before an evening's commitment.
-- **You own your copies of the game.** This project exists to keep games playable, not to crack
-  them — see [Scope & non-goals](scope.qmd).
+::: {.callout-warning}
+Do not put this library into a game that uses anti-cheat, such as Easy Anti-Cheat. The changed file can
+get your account banned, and this project offers no way around that.
 :::
 
-## 1. Get the right artifact for the game — not the machine
+## Choose the file
 
-A game loads the EOS SDK as a shared library, and it keeps loading the same *kind* of library
-wherever it runs:
+| The game | The file |
+|---|---|
+| Windows game, on Windows or under Proton or Wine | `EOSSDK-Win64-Shipping.dll` |
+| Native Linux game | `libEOSSDK-Linux-Shipping.so` |
 
-| The game is… | It loads | You want |
-|---|---|---|
-| A native **Linux** title | `libEOSSDK-Linux-Shipping.so` | the Linux `.so` |
-| A **Windows** title on Windows | `EOSSDK-Win64-Shipping.dll` | the Windows `.dll` |
-| A **Windows** title under **Proton/Wine** | still the Windows `EOSSDK-Win64-Shipping.dll` | the Windows `.dll` (not the `.so`!) |
+A Windows game under Proton still loads the Windows file. Take the files from the project's
+[releases](https://github.com/anishgoyal1108/EOS-Reimagined/releases) if there is one, or
+[build them](#build).
 
-Both artifacts build from the same source tree — see [Building from source](building.qmd), or
-grab them from a CI run's artifacts if one is available.
+## Put it in by hand
 
-::: {.callout-tip}
-## Alpha testers: let the runner do the replacement
-
-[`tools/alpha_runner.py`](tracing.qmd#alpha_runnerpy-one-safe-diagnostic-game-run) backs up, verifies,
-stages, traces, restores, and makes a sanitized support bundle in one workflow. It is safer and far
-more useful for debugging than a manual copy. The steps below remain the plain installation path.
-:::
-
-## 2. Back up the original
-
-Find the game's existing `EOSSDK-Win64-Shipping.dll` / `libEOSSDK-Linux-Shipping.so` (usually
-near the game executable, sometimes under a path like
-`<game>/EOSSDK/Bin/`) and rename it — e.g. add a `.orig` suffix — so you can restore Epic's
-library when you're done.
-
-## 3. Drop ours in under the same filename
-
-Copy the built library into the same folder, under the exact filename the game shipped Epic's
-with. That's the whole install.
+1. Close the game.
+2. Find the file of that name in the game's folder. Unity games keep it in `<Game>_Data/Plugins/x86_64/`.
+3. Rename it, for example to `EOSSDK-Win64-Shipping.dll.orig`. This is Epic's original, and you need it to
+   go back.
+4. Copy ours into the same folder under the original name.
+5. Start the game.
 
 ```sh
-# Example: a native Linux game
-cd "/path/to/Game/"
+cd "/path/to/Game"
 mv libEOSSDK-Linux-Shipping.so libEOSSDK-Linux-Shipping.so.orig
-cp ~/EOS-Reimagined/build/libEOSSDK-Linux-Shipping.so .
+cp /path/to/EOS-Reimagined/build/libEOSSDK-Linux-Shipping.so .
 ```
 
-## 4. Give each player an identity
+To take it out, delete our file and give the original its name back. Steam's "Verify integrity of game
+files" also restores it.
 
-There is nothing to sign up for. On first run the library mints a **profile key** and saves it in
-your user data directory; your player identity is derived from that key, and it persists across
-runs. The default display name is `Player` — give yourself a real one by creating a small
-[`eosr.json`](configuration.qmd) in your data directory, or with an environment variable:
+Other players see you as `Player` until you set `display_name` in the
+[configuration](configuration.qmd) or start the game with `EOSR_DISPLAY_NAME`:
 
 ```sh
 EOSR_DISPLAY_NAME="Alice" ./the-game
 ```
 
-Several copies of the game on one machine each claim their **own profile slot** automatically, so
-couch co-op is several distinct players rather than one confused one. To pin a copy's identity
-and data to a specific directory (useful for launchers and isolated instances), set
-`EOSR_DATA_DIR`. Details in [Identity & profiles](identity-and-profiles.qmd).
+In Steam this goes into the game's launch options as `EOSR_DISPLAY_NAME="Alice" %command%` on Linux.
 
-## 5. Launch the game and use its own menus
+## Put it in with the manager
 
-Host a game, or open the game's server/lobby browser, exactly as you would online. Peers running
-EOS Reimagined on the same LAN discover each other, complete an authenticated handshake, and show
-up to be joined.
+The manager is a window that does the same for Steam games and keeps a checked copy of the original. It is
+`EOSReimaginedManager.exe` on Windows and `eos-reimagined-manager` on Linux. Keep its `artifacts` folder and
+`MANIFEST.json` beside it. The window has not been tried on a real Windows machine yet.
 
-::: {.callout-tip}
-## Quick sanity test: two copies, one machine
+1. Close the game, start the manager and choose **Discover Steam**, or **Add game folder** for a game it
+   does not find.
+2. Choose the game and the EOS file to replace.
+3. Enter your network display name, read the review and choose **Install**.
+4. Choose **Launch**. The manager waits up to 45 seconds for a sign that the game loaded the library.
 
-1. Install the library into the game (steps above).
-2. Start the game twice — two windows. Each instance automatically takes its own discovery port
-   and its own profile slot, so they are two different players.
-3. In window one, host / create a lobby from the game's menus.
-4. In window two, open the game's browser — the hosted game should appear within a few seconds.
+**Restore** puts the original back. It changes nothing if the file is no longer the one that the manager
+installed; then use Steam's "Verify integrity of game files".
 
-If you want the two instances fully isolated (separate saves, names, and configs), point each at
-its own data directory instead:
+## Open the firewall {#firewall}
+
+| Direction | Port | For |
+|---|---|---|
+| In and out | UDP 55789 to 55798 | Finding players, and game data |
+| In, from the local network | TCP, a free port that changes with each start | Connections between players |
+
+The simplest rule allows the game itself on private networks. Windows asks for it at the first start. To
+open one fixed TCP port instead, set [`mesh_port`](configuration.qmd#ports).
+
+```sh
+# ufw, for a network 192.168.1.0/24
+sudo ufw allow proto udp from 192.168.1.0/24 to any port 55789:55798
+sudo ufw allow proto tcp from 192.168.1.0/24
+```
+
+## Try it on one machine
+
+Start the game twice and host in one copy. Each copy takes its own port and its own player identity, up to
+ten. Some games refuse to start twice. To give each copy its own name and settings, give it its own
+[data folder](configuration.qmd#data-folder):
 
 ```sh
 EOSR_DATA_DIR=~/eosr/p1 EOSR_DISPLAY_NAME=Alice ./the-game &
 EOSR_DATA_DIR=~/eosr/p2 EOSR_DISPLAY_NAME=Bob   ./the-game &
 ```
-:::
 
-## If something doesn't work
+## Build from source {#build}
 
-- The game **exits instantly** or never reaches a menu → you're probably running an old build
-  that didn't export the full EOS surface yet. See
-  [Troubleshooting](troubleshooting.qmd#the-game-wont-launch) — rebuilding usually fixes it, and
-  there's a tool that names exactly what's missing.
-- The game runs but **a feature does nothing** (voice, achievements, DLC) → that family is an
-  honest stub today; see [the roadmap](roadmap.qmd#present-but-not-functional).
-- Peers **don't see each other** → same subnet? Firewall allowing UDP 55789–55798? Same game and
-  build on both machines? Walk through [Networking & firewalls](networking.qmd).
-- Anything else → turn on [tracing](tracing.qmd) and read what the library actually did.
+You need CMake 3.16 or newer and a C++ compiler. Everything else is in the repository.
+
+```sh
+# Linux file
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target eos_shared --parallel
+# result: build/libEOSSDK-Linux-Shipping.so
+```
+
+```sh
+# Windows file, built on Linux with MinGW-w64
+cmake -S . -B build-win -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake
+cmake --build build-win --target eos_shared --parallel
+# result: build-win/EOSSDK-Win64-Shipping.dll
+```
+
+On Windows, use Visual Studio 2022. An earlier version built with it and passed the tests. The current
+version has not been built with it yet, and no game has been run with such a build.
+
+```sh
+cmake -S . -B build -A x64
+cmake --build build --config Release --target eos_shared --parallel
+# result: build/Release/EOSSDK-Win64-Shipping.dll
+```
+
+`--target eosr_companion` in place of `eos_shared` builds the [companion](games.qmd#companion).
+`-DBUILD_MANAGER=ON` at the first command and `--target eosr_manager` at the second build the manager, which needs the development packages of X11, Xft and fontconfig on Linux.

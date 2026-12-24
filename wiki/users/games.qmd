@@ -1,0 +1,78 @@
+---
+title: "Per-game setup"
+description: "What is known for each game, and how to join a player when the game relies on Epic's overlay."
+---
+
+::: {.callout-warning}
+Do not put this library into a game that uses anti-cheat.
+:::
+
+## Risk of Rain 2
+
+Steam app 632360, a Unity game for Windows. On Linux it runs under Proton and needs the Windows file too.
+
+**What has been seen.** One copy under Proton loaded an earlier build, logged in, and created and
+updated a lobby without an error. The game asks for 613 EOS functions and all of them are present. A game between two
+machines has not been recorded yet.
+
+### Set it up
+
+1. [Install](getting-started.qmd) the Windows file on both machines, in
+   `Risk of Rain 2_Data/Plugins/x86_64/`. Use the same build on both.
+2. Give each player a different `display_name`. Leave `discovery_ports` alone, or set the same range on both.
+3. [Open the firewall](getting-started.qmd#firewall) on both machines. If they are not on one local network,
+   list each other's addresses in [`peer_seeds`](configuration.qmd#peer-seeds).
+4. If both machines use the same Steam account, put one of them into Steam's offline mode first. Steam
+   does not run one game twice on one account. Two accounts that both own the game need nothing.
+5. Start the game from the desktop on both machines, with cross-play on. Without cross-play the game uses Steam's own
+   network and never calls the EOS library.
+
+### Play
+
+1. On one machine, open a lobby from the multiplayer menu.
+2. On the other, join it with the [companion](#companion) below. The game's invite button opens Epic's
+   overlay, which does not exist here. Whether its lobby browser lists our lobbies has not been seen yet.
+
+The game keeps a new lobby closed to searches until the host sets it to public. The companion also finds a
+lobby that is not public, unless it is by invitation only.
+
+Downloadable content is checked by Steam. EOS Reimagined has no part in it.
+
+## Joining with the companion {#companion}
+
+Some games let you join only through Epic's overlay. The companion is a small command-line program that does
+that step: it tells your running game that you accepted to join a player. It is `EOSReimaginedCompanion.exe` on
+Windows and `eosr-companion` on Linux. The Linux program also works with a game under Proton. The release
+archives do not contain it, so [build it](getting-started.qmd#build) with the target `eosr_companion`.
+
+Run it on the machine of the player who wants to join, while the game is running:
+
+```sh
+eosr-companion instances        # your running games, with their ports
+eosr-companion rooms 55830      # rooms of the players that this game is connected to
+eosr-companion join 55830 ID    # join a room by the id that "rooms" printed
+```
+
+| Command | What it does |
+|---|---|
+| `instances` | Lists the games on this machine. On Windows this takes about 20 seconds when no game is running. |
+| `list <port>` | Lists the connected players. |
+| `rooms <port>` | Lists their lobbies and sessions, with players and seats. |
+| `join <port> <id>` | Joins a player from `list` or a room from `rooms`. |
+| `add-peer <port> <address:port>` | Connects to a player's address until the game ends. |
+| `remove-peer <port> <id>` | Disconnects a player and keeps them out until the game ends. |
+
+`join` prints one of these answers:
+
+| Answer | Meaning |
+|---|---|
+| `accepted` | The game was told to join. |
+| `no room open to you at that peer` | The player hosts nothing, or only rooms by invitation. |
+| `the room is full` | The game was not told anything. |
+| `the peer did not answer` | Five seconds passed, or the player left. |
+| `the game does not listen for joins` | The game cannot be joined this way, or is not at its menu yet. |
+
+## Other games
+
+No other game has been tried with a result that we can state here. See
+[Adding a game](adding-a-game.qmd) for how to find out.

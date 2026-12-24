@@ -1,7 +1,7 @@
 # Portable authenticated mesh protocol
 
 This page describes the protocol emitted by the portable implementation in `src/net`. It is not the
-recovered protobuf protocol documented under `wiki/developers/internals/protocol.qmd`.
+protobuf protocol of the emulator that was studied, which `wiki/developers/internals/protocol.qmd` describes.
 The current portable wire version is 5; it is bound into the authenticated handshake, so another
 version cannot silently downgrade or exchange application frames.
 

@@ -1,0 +1,66 @@
+---
+title: "Adding a game"
+description: "Check what a game asks of EOS, run it once with a trace, and report what happened."
+---
+
+There is no per-game code in the library. Adding a game means finding out what it uses, running it, and
+fixing what differs. Use a copy of a game that you own and that has no anti-cheat.
+
+The two tools below need Python 3 and are in the repository and in the release archives.
+
+## 1. See what the game asks for
+
+`inspect_game.py` reads the game's files. It starts nothing and changes nothing in the game.
+
+```sh
+python3 tools/inspect_game.py "/path/to/Game" \
+  --our-library build-win/EOSSDK-Win64-Shipping.dll --out inspection.json
+```
+
+`LOADER-FATAL` counts functions without which the game does not start. It must be 0, and no line
+`pinvoke_required` may follow it; anything else is a bug here. `inspection.json` lists every EOS function
+that the game's files name. The part after `EOS_` is the family; compare the families with the
+[interfaces page](../developers/internals/interfaces.qmd). A game that uses Lobby or Sessions with P2P can
+work. A game that needs voice, store or custom invites to reach its multiplayer cannot yet.
+
+## 2. Run it once with a trace
+
+`alpha_runner.py` keeps and checks a copy of the original, puts our file in, waits while you play, and
+puts the original back.
+
+```sh
+python3 tools/alpha_runner.py run "/path/to/Game" \
+  --artifact build-win/EOSSDK-Win64-Shipping.dll --manual
+```
+
+It prints the launch options to enter in Steam and waits. Start the game, host, join, leave the game, then
+press Enter. For a game that you start without a launcher, leave out `--manual` and add the command after
+`--`. If the run was cut off, put the original back with:
+
+```sh
+python3 tools/alpha_runner.py restore \
+  --sdk "/path/to/Game/Game_Data/Plugins/x86_64/EOSSDK-Win64-Shipping.dll"
+```
+
+## 3. Read the trace
+
+The run's folder is printed at the end and is inside `<Game>/.eosr-alpha/` unless you choose another. Look
+into `trace.jsonl` for calls that failed, and for the last call before the game stopped going on:
+
+- A call that answers `EOS_NotImplemented` is a missing feature. It matters only if the game stops there.
+- `EOS_InvalidParameters` or `EOS_IncompatibleVersion` for a call that the game makes in normal play is
+  likely a fault of ours.
+- Two players who do not meet are covered in
+  [Troubleshooting](troubleshooting.qmd#peers-dont-see-each-other).
+
+The records are described in [Run files and trace format](../developers/internals/alpha-tracing.qmd).
+
+## 4. Report it
+
+Open an [issue](https://github.com/anishgoyal1108/EOS-Reimagined/issues/new) with the game, its version and
+store, the system, what you did and what happened. Attach the folder whose name ends in `-bundle`. It holds
+`summary.json` and the trace, without your display name, the paths of your machine or your profile key.
+Look through it before you send it.
+
+A fix comes with a test that fails without it, see [For developers](../developers/index.qmd). When a game
+works, its steps go to [Per-game setup](games.qmd).
