@@ -123,6 +123,8 @@ public:
 
     // Once per tick.
     void cb_run_frame();
+    // For a frame that a log callback left for good; what it had read and not told yet is lost.
+    void finish_abandoned_frame();
 
 private:
     struct listener_registration {

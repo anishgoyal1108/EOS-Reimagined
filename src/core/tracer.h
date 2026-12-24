@@ -73,7 +73,7 @@ public:
                         const trace_result_code& result, const std::vector<trace_field>& payload);
     void record_notify(const std::string& event, const std::string& action,
                        const std::string& token, const std::vector<trace_field>& fields);
-    // `source` is the event or the function whose handler never returned.
+    // `source` is the event or the function whose handler never returned, or "log".
     void record_abandoned(const std::string& source);
     void record_search(const char* reason, const std::string& peer, std::size_t count,
                        bool failure = false);

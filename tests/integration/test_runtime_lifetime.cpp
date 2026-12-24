@@ -243,9 +243,13 @@ void EOS_CALL leave_while_released(const EOS_Connect_LoginCallbackInfo* info) {
 }
 
 std::vector<std::string> g_log;
+bool g_leave_log = false;
 
 void EOS_CALL keep_log(const EOS_LogMessage* message) {
     g_log.push_back(message->Message);
+    if (g_leave_log) {
+        eosr_tests::leave_call();
+    }
 }
 
 // The library's log for one case.
@@ -253,6 +257,7 @@ class kept_log {
 public:
     explicit kept_log(runtime_session& session) : session_(session) {
         g_log.clear();
+        g_leave_log = false;
         session_.api.set_log_callback(keep_log);
         session_.api.set_log_level(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES,
                                    EOS_ELogLevel::EOS_LOG_Warning);
@@ -672,6 +677,25 @@ TEST_CASE("Release on another thread does not wait for a handler that never retu
     REQUIRE(eosr_tests::ends_on_another_thread(
         [&]() { session.api.release(session.platform); }));
     session.platform = 0;
+}
+
+TEST_CASE("a log callback that leaves over the line about a handler costs nothing more") {
+    runtime_session session("runtime-abandoned-log");
+    kept_log log(session);
+    EOS_Connect_LoginOptions login = session.login_options();
+    int left = 0;
+    int later = 0;
+    session.api.login(session.connect, &login, &left, leave_login);
+    session.api.login(session.connect, &login, &later, count_login);
+    CHECK_FALSE(tick_returns(session));
+    g_leave_log = true;
+    CHECK_FALSE(tick_returns(session));
+    CHECK(log.abandoned() == 1);
+    CHECK(tick_returns(session));
+    CHECK(later == 1);
+    CHECK(log.abandoned() == 1);
+    CHECK(eosr_tests::ends_on_another_thread(
+        [&]() { session.api.logged_in_count(session.connect); }));
 }
 
 TEST_CASE("the trace has one line for a handler that never returned") {

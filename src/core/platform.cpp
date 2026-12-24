@@ -208,6 +208,7 @@ std::string sdk_platform::finish_abandoned_tick() {
     if (tick_depth_ == 0) {
         return std::string();
     }
+    network_.finish_abandoned_frame();
     const std::string handler = cb_manager_.finish_abandoned_tick();
     tick_depth_ = 0;
     return handler;

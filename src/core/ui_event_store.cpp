@@ -59,18 +59,16 @@ const ui_event_store::entry* ui_event_store::find(EOS_UI_EventId id, route_kind 
 }
 
 bool ui_event_store::acknowledge(EOS_UI_EventId id, EOS_EResult result) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (id == 0) {
-        return false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // The id is dropped but never reissued, so a second acknowledge of the same id finds nothing.
+        if (id == 0 || entries_.erase(id) == 0) {
+            return false;
+        }
     }
-    std::map<EOS_UI_EventId, entry>::iterator it = entries_.find(id);
-    if (it == entries_.end()) {
-        return false;
-    }
-    // The id is dropped but never reissued, so a second acknowledge of the same id finds nothing.
+    // Without the lock, because the game's log callback may call EOS or never return.
     log_info("ui_event_store: acknowledged event, result=" +
              std::to_string(static_cast<int>(result)));
-    entries_.erase(it);
     return true;
 }
 

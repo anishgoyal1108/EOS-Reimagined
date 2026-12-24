@@ -1,12 +1,15 @@
 #include "doctest.h"
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "abandoned_call.h"
+#include "common/log.h"
 #include "core/callback_manager.h"
 #include "core/platform.h"
 #include "core/runtime.h"
+#include "core/ui_event_store.h"
 
 using namespace eosr;
 using eosr_tests::ends_on_another_thread;
@@ -14,6 +17,22 @@ using eosr_tests::leave_call;
 using eosr_tests::returns;
 
 namespace {
+
+struct log_that_leaves {
+    log_that_leaves() {
+        logger::instance().set_level(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES,
+                                     EOS_ELogLevel::EOS_LOG_Info);
+        logger::instance().set_callback(leave);
+    }
+
+    ~log_that_leaves() {
+        logger::instance().set_callback(0);
+        logger::instance().set_level(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES,
+                                     EOS_ELogLevel::EOS_LOG_Warning);
+    }
+
+    static void EOS_CALL leave(const EOS_LogMessage*) { leave_call(); }
+};
 
 struct live_platform {
     explicit live_platform(const char* product) {
@@ -41,13 +60,21 @@ struct live_platform {
 };
 
 struct counting_owner : i_run_callback {
-    counting_owner() : freed(0) {}
+    counting_owner() : frames(0), freed(0), log_in_frame(false) {}
 
-    bool cb_run_frame() { return false; }
+    bool cb_run_frame() {
+        ++frames;
+        if (log_in_frame) {
+            log_warn("a line of the frame");
+        }
+        return false;
+    }
     bool run_callbacks(frame_result&) { return true; }
     void free_callback(frame_result&) { ++freed; }
 
+    int frames;
     int freed;
+    bool log_in_frame;
 };
 
 // Below everything a tick from the same height reaches.
@@ -79,6 +106,21 @@ std::unique_ptr<frame_result> result_for(completion_delegate handler) {
     result->set_done(true);
     return result;
 }
+
+struct logging_listener : i_run_network {
+    logging_listener() : calls(0), logs(true) {}
+
+    bool on_network_message(const net_envelope&) {
+        ++calls;
+        if (logs) {
+            log_warn("a line of the listener");
+        }
+        return false;
+    }
+
+    int calls;
+    bool logs;
+};
 
 } // namespace
 
@@ -144,4 +186,82 @@ TEST_CASE("a tick that was unwound past its catches is finished by the next call
     const std::vector<int> expected = {0, 1};
     CHECK(g_order == expected);
     CHECK(ends_on_another_thread([]() { platform_destroy(); }));
+}
+
+TEST_CASE("a log callback that leaves inside a tick gives the platform back to every thread") {
+    live_platform live("abandoned-log-in-tick");
+    callback_manager& callbacks = live.platform->callbacks();
+    counting_owner owner;
+    callbacks.register_frame(&owner);
+    owner.log_in_frame = true;
+    {
+        log_that_leaves log;
+        CHECK_FALSE(live.tick());
+    }
+    owner.log_in_frame = false;
+    CHECK(live.tick());
+    CHECK(owner.frames == 2);
+    CHECK(ends_on_another_thread([]() { platform_lease lease = platform_acquire_current(); }));
+    CHECK(ends_on_another_thread([&]() { callbacks.unregister_frame(&owner); }));
+}
+
+TEST_CASE("a log callback that leaves inside a network listener does not end the network") {
+    live_platform live("abandoned-log-in-listener");
+    message_router& network = live.platform->network();
+    REQUIRE(network.is_running());
+    logging_listener listener;
+    network.register_listener(message_type::emu_infos_response, &listener);
+    net_envelope message;
+    message.type_tag = static_cast<u16>(message_type::emu_infos_response);
+    message.source_id = network.product_user_id();
+    message.game_id = live.platform->settings().product_id();
+    message.dest_id = network.product_user_id();
+
+    REQUIRE(network.send_to_self(message));
+    {
+        log_that_leaves log;
+        for (int tick = 0; tick < 200 && listener.calls == 0; ++tick) {
+            live.tick();
+        }
+    }
+    REQUIRE(listener.calls == 1);
+    listener.logs = false;
+    REQUIRE(network.send_to_self(message));
+    for (int tick = 0; tick < 200 && listener.calls == 1; ++tick) {
+        CHECK(live.tick());
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(listener.calls == 2);
+    CHECK(ends_on_another_thread([&]() {
+        network.unregister_listener(message_type::emu_infos_response, &listener);
+    }));
+}
+
+TEST_CASE("a log callback that leaves over an acknowledged event keeps no lock") {
+    std::shared_ptr<ui_event_store> events(new ui_event_store());
+    const EOS_UI_EventId id = events->mint(0, lobby_infos());
+    {
+        log_that_leaves log;
+        CHECK_FALSE(returns([&]() {
+            events->acknowledge(id, EOS_EResult::EOS_Success);
+        }));
+    }
+    CHECK(ends_on_another_thread([events]() { events->live_count(); }));
+}
+
+TEST_CASE("a log callback that leaves over a dropped completion keeps no owner busy") {
+    std::shared_ptr<callback_manager> callbacks(new callback_manager());
+    std::shared_ptr<counting_owner> owner(new counting_owner());
+    callbacks->register_callbacks(owner.get());
+    callbacks->set_retention_limits(0, 0);
+    {
+        log_that_leaves log;
+        CHECK_FALSE(returns([&]() {
+            callbacks->add_callback(owner.get(), result_for(note_order<1>));
+        }));
+    }
+    CHECK(owner->freed == 1);
+    CHECK(ends_on_another_thread([callbacks, owner]() {
+        callbacks->unregister_callbacks(owner.get());
+    }));
 }

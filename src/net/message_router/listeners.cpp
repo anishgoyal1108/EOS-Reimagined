@@ -95,6 +95,30 @@ void message_router::finish_listener_call(
     }
 }
 
+void message_router::finish_abandoned_frame() {
+    active_listener_calls = 0;
+    draining_peers_ = false;
+    // The rest of the batch went with the frame, so nothing is left for a disconnect to wait for.
+    cached_peer_messages_.clear();
+    std::map<std::string, pending_peer_drop>::iterator drop = pending_peer_drops_.begin();
+    while (drop != pending_peer_drops_.end()) {
+        if (drop->second.retired) {
+            pending_peer_drops_.erase(drop++);
+        } else {
+            ++drop;
+        }
+    }
+    std::lock_guard<std::mutex> lock(listeners_mutex_);
+    std::map<message_type, std::vector<listener_registration_ptr> >::iterator bucket =
+        listeners_.begin();
+    for (; bucket != listeners_.end(); ++bucket) {
+        for (std::size_t i = 0; i < bucket->second.size(); ++i) {
+            bucket->second[i]->active_calls = 0;
+            bucket->second[i]->idle.notify_all();
+        }
+    }
+}
+
 void message_router::retire_all_listeners() {
     std::vector<listener_registration_ptr> registrations;
     std::unique_lock<std::mutex> lock(listeners_mutex_);

@@ -288,9 +288,9 @@ void message_router::drain_handshaking() {
         }
 
         // Somebody else than advertised answers here, so the connection goes.
-        if (!failed && !proved.empty() && !entry.expected_id.empty() &&
-            entry.expected_id != proved) {
-            log_warn("net: the peer that answered is not the one that was advertised");
+        const bool impostor = !failed && !proved.empty() && !entry.expected_id.empty() &&
+                              entry.expected_id != proved;
+        if (impostor) {
             failed = true;
             failure_reason = "identity_mismatch";
         }
@@ -303,6 +303,10 @@ void message_router::drain_handshaking() {
             }
             record_connect_failure(entry.expected_id, entry.remote, entry.direct, failure_reason);
             handshaking_.erase(handshaking_.begin() + i);
+            // Once the entry is gone, or a log callback that never returns would meet it in every tick.
+            if (impostor) {
+                log_warn("net: the peer that answered is not the one that was advertised");
+            }
             continue;
         }
         if (proved.empty()) {

@@ -11,7 +11,9 @@
 #include <thread>
 #include <vector>
 
+#include "abandoned_call.h"
 #include "common/byte_buffer.h"
+#include "common/log.h"
 #include "core/callback_manager.h"
 #include "core/config.h"
 #include "core/i_run_network.h"
@@ -1428,6 +1430,48 @@ TEST_CASE("datagrams nobody can use do not hide the advertisement behind them") 
 
     router.cb_run_frame();
     CHECK(router.dialing_peer_count() == 1);
+    platform::net_shutdown();
+}
+
+namespace {
+
+int g_left_log_lines;
+
+void EOS_CALL leave_log(const EOS_LogMessage*) {
+    ++g_left_log_lines;
+    eosr_tests::leave_call();
+}
+
+} // namespace
+
+TEST_CASE("a log callback that leaves over a peer of the wrong id meets that peer once") {
+    REQUIRE(platform::net_init());
+    message_router router;
+    message_router other;
+    REQUIRE(start_router(router, 56330, 0x51));
+    REQUIRE(start_router(other, 56340, 0x53));
+    platform::socket stranger;
+    REQUIRE(stranger.open_udp());
+    const std::vector<u8> datagram =
+        test::advertisement_of("zzzz", "test-game", other.mesh_port());
+    REQUIRE(stranger.send_to(datagram.data(), datagram.size(),
+                             platform::endpoint(platform::ip_loopback, router.discovery_port())) ==
+            static_cast<int>(datagram.size()));
+
+    g_left_log_lines = 0;
+    logger::instance().set_callback(leave_log);
+    int frames_after = 0;
+    for (int frame = 0; frame < 1000 && frames_after < 20; ++frame) {
+        eosr_tests::returns([&]() { router.cb_run_frame(); });
+        eosr_tests::returns([&]() { other.cb_run_frame(); });
+        frames_after += g_left_log_lines != 0 ? 1 : 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    logger::instance().set_callback(0);
+    CHECK(g_left_log_lines == 1);
+    CHECK(router.peer_count() == 0);
+    router.stop();
+    other.stop();
     platform::net_shutdown();
 }
 

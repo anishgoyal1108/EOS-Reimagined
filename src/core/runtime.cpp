@@ -85,6 +85,7 @@ void finish_abandoned_tick(const void* here) {
     if (generation == 0 || std::less<const void*>()(here, tick_frame)) {
         return;
     }
+    const bool gate_held = tick_execution_gate != 0;
     tick_execution_gate = 0;
     tick_generation = 0;
     tick_frame = 0;
@@ -92,6 +93,9 @@ void finish_abandoned_tick(const void* here) {
     std::string handler;
     {
         std::lock_guard<std::recursive_mutex> gate(generation->execution_gate);
+        if (gate_held) {
+            generation->execution_gate.unlock(); // for the lease of the tick, which never will
+        }
         handler = generation->platform->finish_abandoned_tick();
         if (generation->deferred_teardown.load()) {
             std::shared_ptr<platform_generation> retired;
@@ -107,8 +111,9 @@ void finish_abandoned_tick(const void* here) {
         generation->active_external_callbacks = 0;
         generation->external_callbacks_idle.notify_all();
     }
+    global_tracer().record_abandoned(handler.empty() ? "log" : handler);
+    // Last, because the game's log callback may not return either.
     if (!handler.empty()) {
-        global_tracer().record_abandoned(handler);
         log_warn("callbacks: a handler of the game never returned, probably because it threw an "
                  "exception (" + handler + "); its tick was finished without it");
     }

@@ -299,14 +299,15 @@ bool callback_manager::add_callback(i_run_callback* owner,
             reserve_owner_calls_locked(discarded);
         }
     }
-    if (full) {
-        log_warn("callbacks: too many completions wait for a tick; this one is dropped and its "
-                 "delegate is never called");
-    }
     if (!discarded.empty()) {
         free_reserved_results(discarded);
     } else {
         free_rejected_result(owner, std::move(result));
+    }
+    // Last, because a log callback that never returns would leave the owner busy for good.
+    if (full) {
+        log_warn("callbacks: too many completions wait for a tick; this one is dropped and its "
+                 "delegate is never called");
     }
     return false;
 }
