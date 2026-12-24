@@ -37,7 +37,11 @@ struct log_that_leaves {
 struct live_platform {
     explicit live_platform(const char* product) {
         platform_destroy();
-        platform = platform_create();
+        {
+            // The tick that is left keeps its reference to the platform.
+            const eosr_tests::lost_on_purpose memory;
+            platform = platform_create();
+        }
         REQUIRE((platform != 0));
         EOS_Platform_Options options = {};
         options.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;

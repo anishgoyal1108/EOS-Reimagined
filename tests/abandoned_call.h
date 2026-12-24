@@ -8,7 +8,21 @@
 #include <memory>
 #include <thread>
 
+#if defined(__SANITIZE_ADDRESS__) && !defined(_MSC_VER)
+#include <sanitizer/lsan_interface.h>
+#endif
+
 namespace eosr_tests {
+
+// What is allocated while one of these lives may be lost with a call that is left.
+struct lost_on_purpose {
+#if defined(__SANITIZE_ADDRESS__) && !defined(_MSC_VER)
+    lost_on_purpose() { __lsan_disable(); }
+    ~lost_on_purpose() { __lsan_enable(); }
+#else
+    lost_on_purpose() {}
+#endif
+};
 
 inline std::jmp_buf& way_out() {
     static std::jmp_buf state;
@@ -22,6 +36,7 @@ inline std::jmp_buf& way_out() {
 
 template <class Call>
 bool returns(Call call) {
+    const lost_on_purpose memory;
     if (setjmp(way_out()) != 0) {
         return false;
     }
