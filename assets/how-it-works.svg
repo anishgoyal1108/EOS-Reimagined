@@ -25,7 +25,7 @@
     <text x="36" y="42" font-size="19" font-weight="700" fill="#E6EDF3">How a call travels</text>
     <text x="36" y="64" font-size="12.5" fill="#93A4BA">the route through the library, and the protocol between the peers</text>
 
-    <!-- ================== machine A ================== -->
+    <!-- machine A -->
     <rect x="60" y="95" width="250" height="58" rx="10" fill="#1B2740" stroke="#34435E"/>
     <text x="185" y="120" text-anchor="middle" font-size="15" font-weight="700" fill="#E6EDF3">Game — player 1</text>
     <text x="185" y="140" text-anchor="middle" font-size="11.5" fill="#93A4BA">unmodified, linked against the EOS SDK</text>
@@ -66,7 +66,7 @@
     <text x="185" y="444" text-anchor="middle" font-size="10.5" font-style="italic" fill="#7C8DA6">what Epic's backend would answer,</text>
     <text x="185" y="459" text-anchor="middle" font-size="10.5" font-style="italic" fill="#7C8DA6">we answer here, locally</text>
 
-    <!-- ================== machine B ================== -->
+    <!-- machine B -->
     <rect x="650" y="95" width="250" height="58" rx="10" fill="#1B2740" stroke="#34435E"/>
     <text x="775" y="120" text-anchor="middle" font-size="15" font-weight="700" fill="#E6EDF3">Game — player 2</text>
     <text x="775" y="140" text-anchor="middle" font-size="11.5" fill="#93A4BA">unmodified, linked against the EOS SDK</text>
@@ -107,7 +107,7 @@
     <text x="775" y="444" text-anchor="middle" font-size="10.5" font-style="italic" fill="#7C8DA6">what Epic's backend would answer,</text>
     <text x="775" y="459" text-anchor="middle" font-size="10.5" font-style="italic" fill="#7C8DA6">we answer here, locally</text>
 
-    <!-- ================== the wire ================== -->
+    <!-- the wire -->
     <rect x="338" y="200" width="284" height="260" rx="12" fill="#94A3B8" fill-opacity="0.05" stroke="#3B4C68" stroke-dasharray="6 6"/>
     <text x="480" y="224" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="3" fill="#9AAAC0">LOCAL NETWORK</text>
     <text x="480" y="240" text-anchor="middle" font-size="10.5" fill="#7C8DA6">no internet · no Epic servers</text>
@@ -124,7 +124,7 @@
     <line x1="329" y1="400" x2="631" y2="400" stroke="#A78BFA" stroke-width="2.4" marker-start="url(#m-violet)" marker-end="url(#m-violet)"/>
     <text x="480" y="417" text-anchor="middle" font-size="10.5" fill="#93A4BA">EOS_P2P packets + acks</text>
 
-    <!-- ================== numbered path ================== -->
+    <!-- numbered path -->
     <g font-size="12" font-weight="700" text-anchor="middle">
       <circle cx="170" cy="171" r="11" fill="#2DD4BF"/>
       <text x="170" y="175.5" fill="#062A33">1</text>

@@ -2,7 +2,7 @@
 title: "ADR 0003 — Managed Session & Collective Diagnostics"
 ---
 
-Status: **accepted and implemented** in `src/manager/manager_session/` (2026-07-27).
+Status: **accepted and implemented** in `src/manager/manager_session/`.
 
 ## Context
 
@@ -72,10 +72,10 @@ roster entry carries: display name, the game under test (app id), a **launch sta
 Launch states, derived from signals the manager already has (install state + the `runtime.json`
 trace-dir watch used for launch detection):
 
-```
-idle → installed → launching → running → exited
-                          └──────────→ launch_failed
-```
+- `idle` becomes `installed`.
+- `installed` becomes `launching`.
+- `launching` becomes `running`, or `launch_failed` if the game never started the library.
+- `running` becomes `exited`.
 
 `running` is proven by a fresh `runtime.json` with `sdk_initialized`; `launch_failed` is a launch
 attempt with no `runtime.json` within the bounded window; `exited` is the game process ending. A

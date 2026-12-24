@@ -2,7 +2,7 @@
 title: "ADR 0002 — Steam-safe Bootstrap Descriptor"
 ---
 
-Status: **accepted** (2026-07-15).
+Status: **accepted and implemented**.
 
 ## Context
 
