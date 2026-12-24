@@ -1,15 +1,26 @@
 #include "core/trace_sink.h"
 
+#include <algorithm>
+#include <numeric>
 #include <string>
+#include <utility>
 
 #include "common/log.h"
 #include "platform/paths.h"
 
 namespace eosr {
 
+namespace {
+
+// A failed rotation is tried again after this part of the file size, not at every line.
+const u64 rotation_tries = 16;
+
+} // namespace
+
 trace_sink::trace_sink()
     : level_(trace_level::off), max_bytes_(0), max_rotated_files_(0), meta_(0), current_bytes_(0),
-      active_(false), disabled_(false), closed_(false) {}
+      rotate_at_(0), rotation_delayed_(false), dropped_files_(0), dropped_bytes_(0), active_(false),
+      disabled_(false), closed_(false) {}
 
 trace_sink::~trace_sink() {
     close();
@@ -39,7 +50,11 @@ bool trace_sink::open_locked(const std::string& run_dir, trace_level level, u64 
     meta_ = meta;
     buffer_.clear();
     current_bytes_ = 0;
-    rotated_sizes_.clear();
+    rotate_at_ = max_bytes;
+    rotation_delayed_ = false;
+    rotated_sizes_.assign(max_rotated_files, 0);
+    dropped_files_ = 0;
+    dropped_bytes_ = 0;
     active_ = false;
     disabled_ = false;
     closed_ = false;
@@ -111,19 +126,23 @@ void trace_sink::write_line_locked(const std::string& line) {
     if (add > max_bytes_) {
         return; // never write a line larger than a whole file could hold
     }
-    if (current_bytes_ + add > max_bytes_) {
-        rotate_locked();
+    if (current_bytes_ + add > rotate_at_) {
+        rotate_locked(add);
         if (disabled_) {
             return;
         }
         // The cap is too small for this line beside the rotate record.
-        if (current_bytes_ + add > max_bytes_) {
+        if (current_bytes_ + add > rotate_at_) {
             return;
         }
     }
+    append_locked(line);
+}
+
+void trace_sink::append_locked(const std::string& line) {
     buffer_ += line;
     buffer_ += '\n';
-    current_bytes_ += add;
+    current_bytes_ += static_cast<u64>(line.size()) + 1;
 }
 
 void trace_sink::emit_meta_locked(const std::string& event, const std::vector<trace_field>& fields) {
@@ -136,55 +155,103 @@ void trace_sink::emit_meta_locked(const std::string& event, const std::vector<tr
     }
 }
 
-void trace_sink::rotate_locked() {
+u64 trace_sink::total_bytes_locked() const {
+    return std::accumulate(rotated_sizes_.begin(), rotated_sizes_.end(), current_bytes_);
+}
+
+bool trace_sink::remove_oldest_locked() {
+    for (std::size_t i = rotated_sizes_.size(); i > 0; i--) {
+        if (rotated_sizes_[i - 1] != 0 && platform::remove_file(numbered_path(static_cast<u32>(i)))) {
+            dropped_files_++;
+            dropped_bytes_ += rotated_sizes_[i - 1];
+            rotated_sizes_[i - 1] = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
+const char* trace_sink::move_files_locked() {
+    const std::string base = run_dir_ + "/trace.jsonl";
+    if (max_rotated_files_ == 0) {
+        if (!platform::remove_file(base)) {
+            return "remove_failed";
+        }
+        dropped_files_++;
+        dropped_bytes_ += current_bytes_;
+        current_bytes_ = 0;
+        return 0;
+    }
+    if (std::count(rotated_sizes_.begin(), rotated_sizes_.end(), 0u) == 0 && !remove_oldest_locked()) {
+        return "remove_failed";
+    }
+    // Up to the lowest free number, from the highest down, so no rename clobbers another.
+    std::size_t free = static_cast<std::size_t>(
+        std::find(rotated_sizes_.begin(), rotated_sizes_.end(), 0u) - rotated_sizes_.begin());
+    for (; free > 0; free--) {
+        const std::string from = numbered_path(static_cast<u32>(free));
+        if (!platform::rename_file(from, numbered_path(static_cast<u32>(free + 1)))) {
+            std::string unused;
+            if (platform::read_file_capped(from, 0, unused) != platform::file_read::missing) {
+                return "rename_failed";
+            }
+            rotated_sizes_[free - 1] = 0; // somebody has taken this one away
+        }
+        std::swap(rotated_sizes_[free - 1], rotated_sizes_[free]);
+    }
+    if (!platform::rename_file(base, numbered_path(1))) {
+        return "rename_failed";
+    }
+    std::swap(rotated_sizes_[0], current_bytes_);
+    return 0;
+}
+
+void trace_sink::rotate_locked(u64 needed) {
     flush_locked(); // the current file must hold all its lines before it is renamed
     if (disabled_) {
         return;
     }
-    const std::string base = run_dir_ + "/trace.jsonl";
-    u32 dropped_files = 0;
-    u64 dropped_bytes = 0;
+    const char* failure = move_files_locked();
 
-    if (max_rotated_files_ == 0) {
-        // No history is kept: the current file is discarded outright.
-        dropped_files = 1;
-        dropped_bytes = current_bytes_;
-        if (!platform::remove_file(base)) {
-            disable_locked("trace sink disabled after a remove failure during rotation");
-            return;
-        }
-    } else {
-        if (rotated_sizes_.size() >= max_rotated_files_) {
-            // At capacity: drop the oldest, which is the highest-numbered file.
-            dropped_files = 1;
-            dropped_bytes = rotated_sizes_.back();
-            if (!platform::remove_file(numbered_path(static_cast<u32>(rotated_sizes_.size())))) {
-                disable_locked("trace sink disabled after a remove failure during rotation");
-                return;
-            }
-            rotated_sizes_.pop_back();
-        }
-        // Shift trace.k -> trace.k+1 from the highest number down, so no rename clobbers another.
-        for (u32 k = static_cast<u32>(rotated_sizes_.size()); k >= 1; k--) {
-            if (!platform::rename_file(numbered_path(k), numbered_path(k + 1))) {
-                disable_locked("trace sink disabled after a rename failure during rotation");
-                return;
-            }
-        }
-        if (!platform::rename_file(base, numbered_path(1))) {
-            disable_locked("trace sink disabled after a rename failure during rotation");
-            return;
-        }
-        rotated_sizes_.insert(rotated_sizes_.begin(), current_bytes_);
+    // Without old files there is no room to grow into, so that setting gets one file more.
+    const u64 limit = max_bytes_ * std::max<u64>(static_cast<u64>(max_rotated_files_) + 1, 2);
+    const u64 step = max_bytes_ / rotation_tries;
+    // One step until the next try, and one for the sink's own records.
+    const u64 wanted = needed + 2 * step;
+    while (total_bytes_locked() + wanted > limit && remove_oldest_locked()) {
     }
 
-    current_bytes_ = 0;
-    buffer_.clear();
-    // current_bytes_ is 0 here, so this cannot start another rotation.
     std::vector<trace_field> fields;
-    fields.push_back(make_field(field_id::dropped_files, tv_uint(dropped_files)));
-    fields.push_back(make_field(field_id::dropped_bytes, tv_uint(dropped_bytes)));
-    emit_meta_locked("rotate", fields);
+    if (failure == 0) {
+        // An old file that has grown leaves the new one less room.
+        rotate_at_ = std::min(max_bytes_, limit - total_bytes_locked());
+        rotation_delayed_ = false;
+        fields.push_back(make_field(field_id::dropped_files, tv_uint(dropped_files_)));
+        fields.push_back(make_field(field_id::dropped_bytes, tv_uint(dropped_bytes_)));
+        dropped_files_ = 0;
+        dropped_bytes_ = 0;
+        emit_meta_locked("rotate", fields);
+        return;
+    }
+    if (total_bytes_locked() + wanted > limit) {
+        fields.push_back(make_field(field_id::reason, tv_enum("disk_limit")));
+        const std::string last = serialize_meta(meta_->next_envelope(), "stopped", fields);
+        if (total_bytes_locked() + last.size() + 1 <= limit) {
+            append_locked(last);
+            flush_locked();
+        }
+        disable_locked("trace sink disabled: its files cannot be renamed or removed and have "
+                       "reached their limit");
+        return;
+    }
+    rotate_at_ = current_bytes_ + needed + step;
+    if (!rotation_delayed_) {
+        rotation_delayed_ = true;
+        pending_diagnostic_ = "trace: a file cannot be renamed or removed, maybe because another "
+                              "program has it open; trace.jsonl grows past trace_max_bytes until it can";
+        fields.push_back(make_field(field_id::reason, tv_enum(failure)));
+        emit_meta_locked("rotate_delayed", fields);
+    }
 }
 
 void trace_sink::write(trace_level record_level, const std::string& line) {

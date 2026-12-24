@@ -89,7 +89,7 @@ Whole seconds. A value outside the range is ignored.
 |---|---|---|---|
 | `trace_level` | `EOSR_TRACE` | `"off"` | `off`, `errors`, `lifecycle` or `full`. See [Troubleshooting](troubleshooting.qmd#trace). |
 | `trace_dir` | `EOSR_TRACE_DIR` | `"traces"` | Where traces go. A relative path starts in the data folder; `~` is not expanded. |
-| `trace_max_bytes` | `EOSR_TRACE_MAX_BYTES` | `67108864` | Size at which a new trace file starts. Held between 65536 and 1073741824. |
+| `trace_max_bytes` | `EOSR_TRACE_MAX_BYTES` | `67108864` | Size at which a new trace file starts; later if another program has a file open. Held between 65536 and 1073741824. |
 | `trace_max_rotated_files` | `EOSR_TRACE_MAX_ROTATED` | `8` | How many full trace files are kept. Held between 0 and 64. |
 | `log_level` | `EOSR_LOG_LEVEL` | `"off"` | `off`, `fatal`, `err`, `warn`, `info`, `debug` or `trace`. The log goes only to the game, which may ignore it. Use the trace instead. |
 

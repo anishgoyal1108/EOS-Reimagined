@@ -50,7 +50,13 @@ private:
                      u32 max_rotated_files, trace_meta_source* meta, dir_mode mode);
     void write_line_locked(const std::string& line);
     void flush_locked();
-    void rotate_locked();
+    // `needed` is the size of the line that waits for room.
+    void rotate_locked(u64 needed);
+    // Null when trace.jsonl has made way, else what failed; a later call goes on from there.
+    const char* move_files_locked();
+    bool remove_oldest_locked();
+    u64 total_bytes_locked() const;
+    void append_locked(const std::string& line);
     void emit_meta_locked(const std::string& event, const std::vector<trace_field>& fields);
     void disable_locked(const char* reason);
     // Only without the mutex: the game's log callback may call back into the sink.
@@ -65,7 +71,11 @@ private:
     trace_meta_source* meta_;
     std::string buffer_;         // whole lines not yet flushed
     u64 current_bytes_;          // bytes in trace.jsonl, flushed plus buffered
-    std::vector<u64> rotated_sizes_;  // sizes of trace.1.jsonl .. trace.N.jsonl, newest first
+    u64 rotate_at_;              // size of trace.jsonl at which the next rotation is tried
+    bool rotation_delayed_;      // a file could not be moved; trace.jsonl grows meanwhile
+    std::vector<u64> rotated_sizes_;  // sizes of trace.1.jsonl .. trace.N.jsonl, 0 where there is none
+    u32 dropped_files_;          // since the last rotate record
+    u64 dropped_bytes_;
     std::string pending_diagnostic_;  // set under the lock, delivered to the logger after releasing it
     bool active_;
     bool disabled_;
