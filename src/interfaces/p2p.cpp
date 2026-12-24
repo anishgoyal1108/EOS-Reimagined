@@ -669,7 +669,9 @@ EOS_EResult sdk_p2p::receive_packet(const EOS_P2P_ReceivePacketOptions* options,
         const std::size_t copied = (it->data.size() < options->MaxDataSizeBytes)
                                        ? it->data.size()
                                        : static_cast<std::size_t>(options->MaxDataSizeBytes);
-        std::memcpy(out_data, it->data.data(), copied);
+        if (copied != 0) {
+            std::memcpy(out_data, it->data.data(), copied);
+        }
         *out_bytes_written = static_cast<u32>(copied);
         *out_peer = id_registry::instance().get_product_user_id(it->peer);
         write_socket_id(out_socket, it->socket);
