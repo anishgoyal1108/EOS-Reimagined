@@ -1219,6 +1219,29 @@ TEST_CASE("the close at the end of the grace time is made again too") {
     CHECK(pair.b.events == "c");
 }
 
+TEST_CASE("a packet sent before the game hears of a close opens no connection") {
+    open_pair pair(100);
+    pair.a.lose(pair.b);
+    pair.a.sent.clear();
+    for (int i = 0; i < 5000 && pair.a.sent.empty(); i++) {
+        pair.a.frame();
+        std::this_thread::sleep_for(ms(1));
+    }
+    REQUIRE(pair.a.sent.size() == 1); // the close, one frame before its event
+    REQUIRE(pair.a.events == "i");
+    CHECK(pair.a.send(pair.b, "late", false) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.send(pair.b, "later", true, true) == EOS_EResult::EOS_Success);
+    CHECK(pair.a.sent.size() == 1);
+    pair.a.frame();
+    CHECK(pair.a.events == "ic");
+    CHECK(pair.a.reason == EOS_EConnectionClosedReason::EOS_CCR_ConnectionClosed);
+    CHECK(pair.a.close(pair.b) == EOS_EResult::EOS_Success);
+    pair.a.frame();
+    CHECK(pair.a.events == "ic");
+    CHECK(pair.a.send(pair.b, "anew") == EOS_EResult::EOS_Success);
+    CHECK(pair.a.sent.size() == 2);
+}
+
 TEST_CASE("a close nobody takes is given up after the grace time, a connection opened anew is not") {
     for (int way = 0; way < 2; way++) {
         CAPTURE(way);

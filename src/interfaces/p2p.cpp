@@ -362,6 +362,10 @@ EOS_EResult sdk_p2p::send_packet(const EOS_P2P_SendPacketOptions* options) {
     if (disable_auto_accept && (none || request_waits)) {
         return EOS_EResult::EOS_NoConnection;
     }
+    if (none && close_is_unheard(key)) {
+        // Lost with the connection; a new one would close a second time when the game answers the event.
+        return EOS_EResult::EOS_Success;
+    }
     if (request_waits) {
         accept_request(key, it->second);
     }
@@ -464,6 +468,18 @@ void sdk_p2p::forget_request(const connection_key& key) {
             return;
         }
     }
+}
+
+bool sdk_p2p::close_is_unheard(const connection_key& key) const {
+    for (std::size_t i = 0; i < pending_events_.size(); i++) {
+        const pending_event& event = pending_events_[i];
+        if (event.type == pending_event::closed && event.peer == key.peer &&
+            event.socket == key.socket &&
+            event.reason != EOS_EConnectionClosedReason::EOS_CCR_ClosedByLocalUser) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void sdk_p2p::report_closed(const connection_key& key, const connection& entry,

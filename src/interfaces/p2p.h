@@ -183,6 +183,8 @@ private:
     void establish(const connection_key& key, connection& entry);
     // Takes back a request the game has not heard yet, so it cannot accept one that is gone.
     void forget_request(const connection_key& key);
+    // A connection that ended by itself, and the event about it still waits for the next frame.
+    bool close_is_unheard(const connection_key& key) const;
     // Only a connection the game accepted is reported closed.
     void report_closed(const connection_key& key, const connection& entry,
                        EOS_EConnectionClosedReason reason);
