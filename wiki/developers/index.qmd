@@ -26,7 +26,7 @@ the two differ.
 | `src/common/` | Types, byte buffers, cryptography wrappers, JSON writer, handles |
 | `src/platform/` | The only code that depends on the operating system |
 | `tests/` | `unit/`, `integration/` (loads the built library), `e2e/` (several processes), `manager/` |
-| `tools/` | `inspect_game.py`, `alpha_runner.py`, `gen_stubs.py`, the release packers, a tracing proxy for Epic's own DLL, a launcher for two copies of Risk of Rain 2 |
+| `tools/` | `inspect_game.py`, `alpha_runner.py`, `gen_stubs.py`, the release packers, a tracing proxy for Epic's own DLL |
 | `third_party/` | Monocypher, and FLTK for the manager |
 | `docs/` | The [network protocol](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/docs/protocol.md) and recorded data on game compatibility |
 
