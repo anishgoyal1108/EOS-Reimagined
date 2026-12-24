@@ -111,8 +111,8 @@ cmake --build build-win --target eos_shared --parallel
 # result: build-win/EOSSDK-Win64-Shipping.dll
 ```
 
-On Windows, use Visual Studio 2022. An earlier version built with it and passed the tests. The current
-version has not been built with it yet, and no game has been run with such a build.
+On Windows, use Visual Studio 2022. The library builds with it and passes the tests. No game has
+been run with such a build yet.
 
 ```sh
 cmake -S . -B build -A x64

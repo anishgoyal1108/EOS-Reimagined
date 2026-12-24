@@ -11,18 +11,20 @@ Do not put this library into a game that uses anti-cheat.
 
 Steam app 632360, a Unity game for Windows. On Linux it runs under Proton and needs the Windows file too.
 
-**What has been seen.** One copy under Proton loaded an earlier build, logged in, and created and
-updated a lobby without an error. The game asks for 613 EOS functions and all of them are present. A game between two
-machines has not been recorded yet.
+**What has been seen.** Version 1.5.1 was played between Linux with Proton and Windows in a virtual machine, on one
+local network. Each of them hosted in turn, the other joined with the companion, and a match ran for five minutes.
+Leaving and joining again worked too. The game asks for 613 EOS functions and all of them are present.
 
 ### Set it up
 
 1. [Install](getting-started.qmd) the Windows file on both machines, in
-   `Risk of Rain 2_Data/Plugins/x86_64/`. Use the same build on both.
+   `Risk of Rain 2_Data/Plugins/x86_64/`. Use the same build on both. The game itself must have
+   the same version on both, or it leaves the lobby again right after joining.
 2. Give each player a different `display_name`. Leave `discovery_ports` alone, or set the same range on both.
 3. [Open the firewall](getting-started.qmd#firewall) on both machines. If they are not on one local network,
    list each other's addresses in [`peer_seeds`](configuration.qmd#peer-seeds).
-4. If both machines use the same Steam account, put one of them into Steam's offline mode first. Steam
+4. If both machines use the same Steam account, put one of them into Steam's offline mode first. Sign in
+   there before you go offline, because the game does not start without a signed-in Steam. Steam
    does not run one game twice on one account. Two accounts that both own the game need nothing.
 5. Start the game from the desktop on both machines, with cross-play on. Without cross-play the game uses Steam's own
    network and never calls the EOS library.
@@ -55,7 +57,7 @@ eosr-companion join 55830 ID    # join a room by the id that "rooms" printed
 
 | Command | What it does |
 |---|---|
-| `instances` | Lists the games on this machine. On Windows this takes about 20 seconds when no game is running. |
+| `instances` | Lists the games on this machine. On Windows this takes about 20 seconds. |
 | `list <port>` | Lists the connected players. |
 | `rooms <port>` | Lists their lobbies and sessions, with players and seats. |
 | `join <port> <id>` | Joins a player from `list` or a room from `rooms`. |

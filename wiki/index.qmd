@@ -25,8 +25,8 @@ It builds as `EOSSDK-Win64-Shipping.dll` for Windows games, also under Proton an
 ## State
 
 This is alpha software. What is listed as implemented passes the project's automated tests, which also run
-several copies of the built library against each other on one machine. A whole game between two machines
-has not been recorded yet.
+several copies of the built library against each other on one machine. One game, Risk of Rain 2, has
+been played between a Linux and a Windows machine.
 
 | Part of the SDK | State |
 |---|---|
