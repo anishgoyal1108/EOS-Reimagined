@@ -11,9 +11,11 @@ Do not put this library into a game that uses anti-cheat.
 
 Steam app 632360, a Unity game for Windows. On Linux it runs under Proton and needs the Windows file too.
 
-**What has been seen.** Version 1.5.1 was played between Linux with Proton and Windows in a virtual machine, on one
-local network. Each of them hosted in turn, the other joined with the companion, and a match ran for five minutes.
-Leaving and joining again worked too. The game asks for 613 EOS functions and all of them are present.
+**What has been seen.** Version 1.5.1 was played between Linux with Proton and a Windows virtual machine on the same
+PC. Each of them hosted in turn, the other joined with the companion, and a match ran for five minutes.
+Leaving and joining again worked too. [Two copies on one PC](getting-started.qmd#try-it-on-one-machine) also played a match, under
+Proton and on Windows, there also with the network card disabled. The game asks for 613 EOS functions and
+all of them are present.
 
 ### Set it up
 
@@ -40,12 +42,54 @@ lobby that is not public, unless it is by invitation only.
 
 Downloadable content is checked by Steam. EOS Reimagined has no part in it.
 
+## Escape the Backrooms
+
+Steam app 1943950, an Unreal game for Windows. It needs the Windows file under Proton too.
+
+**What has been seen.** Version 1.6.0 was played between Linux with Proton and a Windows virtual machine on the same
+PC. Each of them hosted in turn. The other joined from the game's own server list, by room code or with
+the companion, and a match ran for five minutes. All of this used the settings below. **The game's normal way in,
+which asks Steam first, was not seen:** offline it says "You are currently offline" and never calls EOS.
+
+1. Close the game. On both machines [put the Windows file](getting-started.qmd#by-hand) into
+   `EscapeTheBackrooms/Binaries/Win64/`, inside the game's folder.
+2. Start the game once and close it, so that it writes its settings folder. Then add these lines to the end of
+   `Engine.ini` on both machines:
+
+   ```ini
+   [OnlineSubsystem]
+   DefaultPlatformService=EOS
+   NativePlatformService=Null
+
+   [/Script/OnlineSubsystemEOS.EOSSettings]
+   bUseEAS=True
+   ```
+
+   On Windows the file is `%LOCALAPPDATA%\EscapeTheBackrooms\Saved\Config\WindowsNoEditor\Engine.ini`. Under Proton
+   that is the folder `steamapps/compatdata/1943950/pfx/drive_c/users/steamuser/AppData/Local/` of your Steam
+   library, and from there on the same.
+3. Enter these start options in Steam, with **another `NAME` for each player**:
+
+   ```
+   -AUTH_TYPE=developer -AUTH_LOGIN=localhost:6300 -AUTH_PASSWORD=NAME
+   ```
+
+   They choose Unreal's login for developers. Nothing runs at that address, and nothing has to: our library answers.
+4. [Open the firewall](getting-started.qmd#firewall), start the game on both machines and host. A private lobby is not in
+   the server list; join it by its room code.
+
+If the game says "You are currently offline" or "Failed to search servers", Windows itself may believe that it has no
+internet: the game asks Windows before it logs in. The second message also appears when there is no lobby.
+
+When the owner of a lobby quits, the other game notices it after 30 seconds. That is a timer of the game.
+
 ## Joining with the companion {#companion}
 
 Some games let you join only through Epic's overlay. The companion is a small command-line program that does
 that step: it tells your running game that you accepted to join a player. It is `EOSReimaginedCompanion.exe` on
-Windows and `eosr-companion` on Linux. The Linux program also works with a game under Proton. The release
-archives do not contain it, so [build it](getting-started.qmd#build) with the target `eosr_companion`.
+Windows and `eosr-companion` on Linux. The Linux program also works with a game under Proton. The
+[release](https://github.com/anishgoyal1108/EOS-Reimagined/releases) has it as a file of its own, not inside the
+archives. If yours does not have it, [build it](getting-started.qmd#build).
 
 Run it on the machine of the player who wants to join, while the game is running:
 
@@ -76,5 +120,4 @@ eosr-companion join 55830 ID    # join a room by the id that "rooms" printed
 
 ## Other games
 
-No other game has been tried with a result that we can state here. See
-[Adding a game](adding-a-game.qmd) for how to find out.
+No other game has been played. See [Adding a game](adding-a-game.qmd) for how to find out.

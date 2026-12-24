@@ -36,6 +36,7 @@ website:
       - users/games.qmd
       - users/configuration.qmd
       - users/troubleshooting.qmd
+      - users/known-limits.qmd
       - users/adding-a-game.qmd
       - section: "For developers"
         contents:

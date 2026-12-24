@@ -1,0 +1,62 @@
+---
+title: "Known limits"
+description: "What has not been seen working, what does not work, and what differs from Epic's own SDK."
+---
+
+## Not seen
+
+- **Two separate computers.** Everything was played on one PC: Linux, and Windows in a virtual machine on it.
+- **More than two players** in a real game. The automated tests connect more copies of the library.
+- **A network that loses packets** during play, or a computer that sleeps.
+- **Epic's own servers.** Nothing was compared with them. Where the headers of the SDK leave a question open, the
+  answer here is our reading. This matters most for the rarer [search operators](../developers/internals/interfaces.qmd#searches).
+- **Escape the Backrooms with its Steam login.** It was played only with the
+  [settings](games.qmd#escape-the-backrooms) that leave Steam out.
+- **The manager's window on a real Windows machine.**
+
+## Does not work
+
+- Voice, invitations and an overlay. Join with the [companion](games.qmd#companion) where a game has no list of its own.
+- The Internet. There is no way through a router and no relay, and only IPv4 is used.
+- Achievements, stats, cloud saves and the store, see [interfaces](../developers/internals/interfaces.qmd#not-implemented).
+
+## Same build for everyone
+
+Use the same build on all machines. A search between an older and a newer build may miss lobbies or sessions, because the
+older one does not know every search operator and drops values that are too long for it.
+
+## Players
+
+- When a player's game ends without a goodbye, the others are told at once that the connection is interrupted, and after
+  30 seconds that it is closed.
+- `SendPacket` answers success also after the other side has closed. The SDK's header describes it so: success means that
+  the packet was accepted, and a send opens a new connection.
+- An external account id here is the product user id, not the id of an Epic, Steam or console account.
+- A player who finds a session also receives the ids of the players in it.
+- A session for friends only (join via presence) is open to every player who knows of it. The
+  companion's request to join cannot be told from another. For lobbies it can.
+- A host with hundreds of sessions that hold large attributes can stutter while many players search at once. One lobby or
+  session, as games host them, is far from that.
+
+## A game that fails inside a callback
+
+If the game's code throws an error in a callback and never returns, the library finishes that tick without it and goes
+on. In some cases it cannot tell, or not at once:
+
+1. If the game's next tick comes from much deeper in its code, nothing is sent and no callback fires until the game calls the
+   library from the usual place.
+2. The same holds if the next tick comes from another thread, until the first thread calls the library again.
+3. A game that puts a callback to sleep in one fiber and ticks in another fiber of the same thread is taken for one that
+   failed. We know of no game that does.
+4. If the game's log callback fails during an ordinary call and not during a tick, other threads wait for ever.
+5. If the log callback fails at the line "platform released", no new platform can be created.
+6. A companion that connects at the moment when a log callback fails may have to connect again.
+7. Each such failure loses a little memory. The amount was not measured.
+
+The warning is always in the [trace](troubleshooting.qmd#trace). It is in the game's log only if the game
+wants our log lines and does not set a stricter level; Risk of Rain 2 does not show it.
+
+## Tools
+
+- On Windows the companion's `instances` takes about 20 seconds. Windows waits two seconds for each port that nobody uses.
+- If another program locks a part of `trace.jsonl` while the game writes to it, the trace ends there. The game goes on.

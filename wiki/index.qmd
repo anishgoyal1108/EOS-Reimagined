@@ -19,14 +19,16 @@ It builds as `EOSSDK-Win64-Shipping.dll` for Windows games, also under Proton an
 - [Per-game setup](users/games.qmd)
 - [Configuration](users/configuration.qmd)
 - [Troubleshooting](users/troubleshooting.qmd)
+- [Known limits](users/known-limits.qmd)
 - [Adding a game](users/adding-a-game.qmd)
 - [For developers](developers/index.qmd)
 
 ## State
 
 This is alpha software. What is listed as implemented passes the project's automated tests, which also run
-several copies of the built library against each other on one machine. One game, Risk of Rain 2, has
-been played between a Linux and a Windows machine.
+several copies of the built library against each other on one machine. Two games, Risk of Rain 2 and Escape
+the Backrooms, have been played between Linux and a Windows virtual machine on the same PC. The
+[known limits](users/known-limits.qmd) say what has not been seen or does not work.
 
 | Part of the SDK | State |
 |---|---|

@@ -23,6 +23,21 @@ that the game's files name. The part after `EOS_` is the family; compare the fam
 [interfaces page](../developers/internals/interfaces.qmd). A game that uses Lobby or Sessions with P2P can
 work. A game that needs voice, store or custom invites to reach its multiplayer cannot yet.
 
+**Unity games built with IL2CPP** have a `GameAssembly.dll` in their folder, and the tool prints `imported EOS` with zeros
+only. That does not mean that the game does without EOS. Such a game looks its functions up while it runs, so no
+import table names them. The names are in `inspection.json` under `eos_symbol_strings` of `GameAssembly.dll`. They
+are those of the whole EOS plugin, also of functions that the game never calls. One that we lack matters only
+when the game calls it, so go on with the trace below.
+
+**Unreal games** load the file when they first need it, so their functions are counted as `delayed`. The file
+lies beside the game's program, mostly in `<Game>/Binaries/Win64/`. Which online service the game uses, and in what order,
+is set in `Engine.ini`; the player's own copy of it is in
+`%LOCALAPPDATA%\<Game>\Saved\Config\`, in the folder `WindowsNoEditor` or `Windows`.
+
+**Games that want the store's login first** ask Steam before they call EOS. If Steam is offline or refuses, they stop there
+and the trace has no login. Look for a setting that leaves the store out;
+[Escape the Backrooms](games.qmd#escape-the-backrooms) shows one for Unreal. Do not go around a check of who owns the game.
+
 ## 2. Run it once with a trace
 
 `alpha_runner.py` keeps and checks a copy of the original, puts our file in, waits while you play, and

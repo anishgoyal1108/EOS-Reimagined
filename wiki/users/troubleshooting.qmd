@@ -30,6 +30,9 @@ Windows may warn about the file because it is not signed.
 4. Is [`discovery_ports`](configuration.qmd#ports) the same on both, and `enable_lan` not `false`?
 5. Are there more than ten copies on one machine? The eleventh finds no free port.
 
+Two copies on one PC need no network at all, not even a network card. A disabled or missing card once kept them apart on
+Windows, and that is mended in this version. A pulled cable was never the cause, because Windows still lists the card.
+
 If all of that is right, turn on the trace on both machines and look for these events in this order:
 
 | Event | If it is missing |

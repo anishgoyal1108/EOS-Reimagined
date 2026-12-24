@@ -23,10 +23,11 @@ A Windows game under Proton still loads the Windows file. Take the files from th
 [releases](https://github.com/anishgoyal1108/EOS-Reimagined/releases) if there is one, or
 [build them](#build).
 
-## Put it in by hand
+## Put it in by hand {#by-hand}
 
 1. Close the game.
-2. Find the file of that name in the game's folder. Unity games keep it in `<Game>_Data/Plugins/x86_64/`.
+2. Find the file of that name in the game's folder. Unity games keep it in `<Game>_Data/Plugins/x86_64/`,
+   Unreal games mostly beside the program in `<Game>/Binaries/Win64/`.
 3. Rename it, for example to `EOSSDK-Win64-Shipping.dll.orig`. This is Epic's original, and you need it to
    go back.
 4. Copy ours into the same folder under the original name.
@@ -81,15 +82,42 @@ sudo ufw allow proto udp from 192.168.1.0/24 to any port 55789:55798
 sudo ufw allow proto tcp from 192.168.1.0/24
 ```
 
-## Try it on one machine
+## Two copies on one PC {#try-it-on-one-machine}
 
 Start the game twice and host in one copy. Each copy takes its own port and its own player identity, up to
 ten. Some games refuse to start twice. To give each copy its own name and settings, give it its own
-[data folder](configuration.qmd#data-folder):
+[data folder](configuration.qmd#data-folder).
+
+A native Linux game:
 
 ```sh
 EOSR_DATA_DIR=~/eosr/p1 EOSR_DISPLAY_NAME=Alice ./the-game &
 EOSR_DATA_DIR=~/eosr/p2 EOSR_DISPLAY_NAME=Bob   ./the-game &
+```
+
+A Windows game in Steam on Linux: save this as `~/eosr/two.sh`, make it executable with `chmod +x ~/eosr/two.sh`, and
+enter `~/eosr/two.sh %command%` as the game's launch option. Steam then starts both copies in one Proton prefix.
+
+```sh
+#!/bin/bash
+mkdir -p ~/eosr/p1 ~/eosr/p2
+second=("${@/#waitforexitandrun/run}")
+second=("${second[@]/#--verb=waitforexitandrun/--verb=run}")
+EOSR_DATA_DIR="Z:$HOME/eosr/p1" EOSR_DISPLAY_NAME=Alice "$@" &
+sleep 15
+EOSR_DATA_DIR="Z:$HOME/eosr/p2" EOSR_DISPLAY_NAME=Bob "${second[@]}" &
+wait
+```
+
+A Steam game on Windows: start Steam, then the game's program twice from a command prompt in the game's folder.
+`SteamAppId` is the number in the game's address in the Steam store; 632360 is Risk of Rain 2.
+
+```bat
+set SteamAppId=632360
+set EOSR_DATA_DIR=C:\eosr\p1
+start "" "Risk of Rain 2.exe"
+set EOSR_DATA_DIR=C:\eosr\p2
+start "" "Risk of Rain 2.exe"
 ```
 
 ## Build from source {#build}

@@ -18,11 +18,9 @@ covers the part that genuinely needs a **second machine on the same subnet**.
 - Both instances use the **same `discovery_ports`** (default `[55789, 55798]`) — a different range
   forks the mesh.
 
-## Machine A — Linux + Flatpak Steam + Proton (already staged)
+## Machine A — Linux + Flatpak Steam + Proton
 
-RoR2's `EOSSDK-Win64-Shipping.dll` is already replaced with our build and an `alphatester`
-instance is provisioned (`trace_level: full`, `log_level: trace`, discovery `55789–55798`). To
-(re)install and launch headlessly:
+To install and launch headlessly:
 
 ```sh
 # from the repo root; artifact path MUST be absolute
@@ -34,7 +32,7 @@ Mute audio for the run (optional): start `mute_new_streams.sh` (mutes only the g
 before launch. Restore Epic's original when done (game closed):
 
 ```sh
-REC="$HOME/.local/share/eos-reimagined-manager/games/6a5fa70658f0688fd6278b20ecf1eedb/targets/<target-id>.json"
+REC="$HOME/.local/share/eos-reimagined-manager/games/<game-id>/targets/<target-id>.json"
 ./build-mgr/eosr-manager-cli restore "$REC"
 ```
 
