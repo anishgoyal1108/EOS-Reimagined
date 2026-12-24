@@ -36,7 +36,7 @@ SAFE_SCALAR_FIELDS = {
 }
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 HISTORICAL_MANAGED_REFERENCE_PROVENANCE = {
-    "source_install_kind": "historical_disqualified_repack",
+    "source_install_kind": "earlier_unverified_copy",
     "source_ror2_module_sha256":
         "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
     "current_official_build_applicability": "not_established",
@@ -990,8 +990,8 @@ def main() -> int:
             "Local order and correlation IDs prove only within-capture ordering and callback deferral.",
             "Compact mode omits the event timeline; input trace hashes, per-API direction counts, "
             "safe facts, and correlation proof totals remain recorded.",
-            "historical_managed_reference and its adjacent provenance describe only the disqualified "
-            "historical repack scan; applicability to the official build is not established.",
+            "historical_managed_reference and its adjacent provenance describe only the earlier "
+            "scan of an unverified copy; applicability to the official build is not established.",
             *retained_notes,
         ]
         args.output.parent.mkdir(parents=True, exist_ok=True)

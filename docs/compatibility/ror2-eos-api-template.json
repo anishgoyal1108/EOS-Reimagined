@@ -4,8 +4,7 @@
   "emulator_source": {
     "repository": "https://github.com/anishgoyal1108/EOS-Reimagined",
     "ref": "main",
-    "commit": "46e4b4fcc4ea9aab8f91e3a27333fffb5f904f97",
-    "checked_date": "2026-07-17"
+    "commit": "46e4b4fcc4ea9aab8f91e3a27333fffb5f904f97"
   },
   "capture": {
     "status": "not_run",
@@ -26,8 +25,6 @@
   },
   "static_analysis": {
     "status": "completed_read_only_official_install",
-    "generated_utc": "2026-07-18T02:46:20Z",
-    "generated_utc_scope": "Fresh metadata/PE census of the launcher-verified official Steam build.",
     "runtime_evidence": false,
     "source_install_runtime_eligible": true,
     "source_install_reason": "Official Steam app 632360 build 21587608, verified by its installed app manifest; this subsection records static inspection only.",
@@ -56,7 +53,6 @@
     },
     "static_module_import_census": {
       "status": "completed_read_only_official_install",
-      "generated_utc": "2026-07-18T02:46:20Z",
       "runtime_evidence": false,
       "source_install_kind": "official_steam",
       "module_candidates": 161,
@@ -260,7 +256,7 @@
         "v"
       ],
       "p2p_socket_name": "RoR2EOS",
-      "source_install_kind": "historical_disqualified_repack",
+      "source_install_kind": "earlier_unverified_copy",
       "runtime_evidence": false,
       "current_official_build_applicability": "not_established",
       "official_high_level_rescan_retained": false,
@@ -275,12 +271,12 @@
     ],
     "source_install_kind": "official_steam",
     "game_build_id": "21587608",
-    "historical_disqualified_source": {
+    "earlier_unverified_source": {
       "status": "completed_read_only",
       "runtime_evidence": false,
       "superseded_for_current_compatibility_claims": true,
       "source_install_runtime_eligible": false,
-      "source_install_reason": "FitGirl/RUNE repack with a substituted Steam API; no official-launcher manifest was present. No game or shipped library was executed.",
+      "source_install_reason": "Unverified copy; no official-launcher manifest was present. No game or shipped library was executed.",
       "official_launcher_manifest_found": false,
       "game_executable_sha256": "931B6D8F111DCEBBE102733B3FF85023335E404356E7A88C5816962D556B7878",
       "ror2_managed_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
@@ -303,7 +299,6 @@
       },
       "static_module_import_census": {
         "status": "completed_read_only",
-        "generated_utc": "2026-07-17T20:54:50Z",
         "runtime_evidence": false,
         "module_candidates": 165,
         "modules_scanned": 165,
@@ -331,8 +326,8 @@
         "artifact_retained": false,
         "artifact_note": "The current ror2-eos-import-census.json is the fresh official-install census; this nested object preserves only the superseded historical aggregate and digest."
       },
-      "limitation": "This earlier repack-derived snapshot remains historical static evidence only and is not a source for the official runtime or current compatibility claims.",
-      "source_install_kind": "historical_disqualified_repack",
+      "limitation": "This earlier snapshot of an unverified copy remains historical static evidence only and is not a source for the official runtime or current compatibility claims.",
+      "source_install_kind": "earlier_unverified_copy",
       "managed_metadata_location": "static_analysis.managed_metadata"
     }
   },
@@ -461,7 +456,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -478,7 +473,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -495,7 +490,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -512,7 +507,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -529,7 +524,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -546,7 +541,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -563,7 +558,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -580,7 +575,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -607,7 +602,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -624,7 +619,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -641,7 +636,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -658,7 +653,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -675,7 +670,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -692,7 +687,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -709,7 +704,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -726,7 +721,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -743,7 +738,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -760,7 +755,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -777,7 +772,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -794,7 +789,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -811,7 +806,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -828,7 +823,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -845,7 +840,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -862,7 +857,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -879,7 +874,7 @@
       "imported": null,
       "historical_managed_reference": false,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -896,7 +891,7 @@
       "imported": null,
       "historical_managed_reference": false,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -913,7 +908,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -940,7 +935,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -957,7 +952,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -974,7 +969,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -991,7 +986,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1008,7 +1003,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1025,7 +1020,7 @@
       "imported": null,
       "historical_managed_reference": false,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1042,7 +1037,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1059,7 +1054,7 @@
       "imported": null,
       "historical_managed_reference": false,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1076,7 +1071,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1093,7 +1088,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1110,7 +1105,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1127,7 +1122,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1224,7 +1219,7 @@
       "imported": null,
       "historical_managed_reference": true,
       "historical_managed_reference_provenance": {
-        "source_install_kind": "historical_disqualified_repack",
+        "source_install_kind": "earlier_unverified_copy",
         "source_ror2_module_sha256": "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
         "current_official_build_applicability": "not_established",
         "runtime_evidence": false
@@ -1333,7 +1328,7 @@
   },
   "notes": [
     "Per-API imported and delay_imported fields describe only an attached native PE import inventory. Official managed ImplMap requirements are recorded separately in static_analysis.static_module_import_census and ror2-eos-import-census.json.",
-    "historical_managed_reference and its adjacent provenance describe only the disqualified historical repack scan; applicability to the official build is not established.",
+    "historical_managed_reference and its adjacent provenance describe only the earlier scan of an unverified copy; applicability to the official build is not established.",
     "Attribute keys and types may be recorded, but attribute values are always redacted."
   ],
   "artifact_kind": "compatibility_template",

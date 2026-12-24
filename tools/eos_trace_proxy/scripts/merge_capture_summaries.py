@@ -15,7 +15,7 @@ import sys
 CAPTURE_LABEL = re.compile(r"[A-Za-z0-9._-]{1,64}")
 SHA256 = re.compile(r"[0-9a-fA-F]{64}")
 HISTORICAL_MANAGED_REFERENCE_PROVENANCE = {
-    "source_install_kind": "historical_disqualified_repack",
+    "source_install_kind": "earlier_unverified_copy",
     "source_ror2_module_sha256":
         "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
     "current_official_build_applicability": "not_established",
@@ -136,8 +136,8 @@ def make_immutable_template(source: dict) -> dict:
         "Per-API imported and delay_imported fields describe only an attached native PE import "
         "inventory. Official managed ImplMap requirements are recorded separately in "
         "static_analysis.static_module_import_census and ror2-eos-import-census.json.",
-        "historical_managed_reference and its adjacent provenance describe only the disqualified "
-        "historical repack scan; applicability to the official build is not established.",
+        "historical_managed_reference and its adjacent provenance describe only the earlier "
+        "scan of an unverified copy; applicability to the official build is not established.",
         "Attribute keys and types may be recorded, but attribute values are always redacted.",
     ]
     return result
@@ -233,12 +233,12 @@ def apply_official_import_census(result: dict, census_path: pathlib.Path) -> Non
     validate_digest(ror2_managed.get("sha256"), "official RoR2.dll hash")
 
     static = result.setdefault("static_analysis", {})
-    historical = static.get("historical_disqualified_source")
+    historical = static.get("earlier_unverified_source")
     if not isinstance(historical, dict):
         historical = None
         prior_reason = static.get("source_install_reason")
         if (static.get("source_install_runtime_eligible") is False and
-                isinstance(prior_reason, str) and "repack" in prior_reason.lower()):
+                isinstance(prior_reason, str) and "unverified copy" in prior_reason.lower()):
             historical = {
                 "status": static.get("status"),
                 "runtime_evidence": False,
@@ -253,11 +253,11 @@ def apply_official_import_census(result: dict, census_path: pathlib.Path) -> Non
                 "static_module_import_census": copy.deepcopy(
                     static.get("static_module_import_census", {})),
                 "limitation": (
-                    "This earlier repack-derived snapshot remains historical static evidence only and "
+                    "This earlier snapshot of an unverified copy remains historical static evidence only and "
                     "is not a source for the official runtime or current compatibility claims."),
             }
     if historical is not None:
-        historical["source_install_kind"] = "historical_disqualified_repack"
+        historical["source_install_kind"] = "earlier_unverified_copy"
         historical_census = historical.get("static_module_import_census")
         if isinstance(historical_census, dict):
             historical_census["exact_inventory_file"] = None
@@ -285,7 +285,7 @@ def apply_official_import_census(result: dict, census_path: pathlib.Path) -> Non
         "eos_managed_sha256": str(eos_managed["sha256"]).upper(),
     })
     if historical is not None:
-        static["historical_disqualified_source"] = historical
+        static["earlier_unverified_source"] = historical
     static.pop("reported_game_version", None)
 
     static["native_sdk"] = {
@@ -344,7 +344,7 @@ def apply_official_import_census(result: dict, census_path: pathlib.Path) -> Non
     }
     managed_metadata = static.get("managed_metadata")
     if isinstance(managed_metadata, dict):
-        managed_metadata["source_install_kind"] = "historical_disqualified_repack"
+        managed_metadata["source_install_kind"] = "earlier_unverified_copy"
         managed_metadata["runtime_evidence"] = False
         managed_metadata["current_official_build_applicability"] = "not_established"
         managed_metadata["official_high_level_rescan_retained"] = False
@@ -363,7 +363,7 @@ def apply_official_import_census(result: dict, census_path: pathlib.Path) -> Non
     limitations = static.get("limitations", [])
     static["limitations"] = [
         limitation for limitation in limitations
-        if isinstance(limitation, str) and "repack" not in limitation.lower()
+        if isinstance(limitation, str) and "unverified copy" not in limitation.lower()
     ]
 
 
@@ -435,7 +435,7 @@ def apply_lobby_permission_observations(result: dict) -> None:
         superseded_historical_value = inherited_permission_level
     if (superseded_historical_value is None and
             managed_metadata.get("source_install_kind") ==
-            "historical_disqualified_repack"):
+            "earlier_unverified_copy"):
         superseded_historical_value = 0
     defaults["permission_level"] = 1
     defaults["permission_level_name"] = permission_names[1]
@@ -781,8 +781,8 @@ def main() -> int:
             "lobby or that another process could join it.",
             "All observed CreateLobby v9 calls used JoinViaPresence (1); run01 later issued the "
             "separate SetPermissionLevel(PublicAdvertised=0) modification.",
-            "historical_managed_reference and its adjacent provenance describe only the disqualified "
-            "historical repack scan; applicability to the official build is not established.",
+            "historical_managed_reference and its adjacent provenance describe only the earlier "
+            "scan of an unverified copy; applicability to the official build is not established.",
             *retained_notes,
         ]
 

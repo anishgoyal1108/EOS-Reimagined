@@ -121,10 +121,10 @@ if(BUILD_TESTING)
         target_compile_definitions(eos_trace_legacy_layout_probe PRIVATE EOS_MONOLITHIC=1 WIN32_LEAN_AND_MEAN NOMINMAX)
         add_dependencies(eos_trace_legacy_layout_probe eos_trace_proxy eos_trace_fake_original)
 
-        add_executable(eos_trace_m6_evidence_probe tests/m6_evidence_probe.cpp)
-        target_include_directories(eos_trace_m6_evidence_probe PRIVATE "${EOS_TRACE_HEADERS}/..")
-        target_compile_definitions(eos_trace_m6_evidence_probe PRIVATE EOS_MONOLITHIC=1 WIN32_LEAN_AND_MEAN NOMINMAX)
-        add_dependencies(eos_trace_m6_evidence_probe eos_trace_proxy eos_trace_fake_original)
+        add_executable(eos_trace_correlation_probe tests/correlation_probe.cpp)
+        target_include_directories(eos_trace_correlation_probe PRIVATE "${EOS_TRACE_HEADERS}/..")
+        target_compile_definitions(eos_trace_correlation_probe PRIVATE EOS_MONOLITHIC=1 WIN32_LEAN_AND_MEAN NOMINMAX)
+        add_dependencies(eos_trace_correlation_probe eos_trace_proxy eos_trace_fake_original)
 
         add_test(NAME eos_trace_proxy_export_shape
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/tests/test_proxy_image.py"
@@ -140,9 +140,9 @@ if(BUILD_TESTING)
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/tests/test_paired_runtime.py"
                 --probe "$<TARGET_FILE:eos_trace_copy_error_probe>"
                 --proxy "$<TARGET_FILE:eos_trace_proxy>")
-        add_test(NAME eos_trace_proxy_m6_evidence
-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/tests/test_m6_evidence.py"
-                --probe "$<TARGET_FILE:eos_trace_m6_evidence_probe>"
+        add_test(NAME eos_trace_proxy_correlation_fields
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/tests/test_correlation_fields.py"
+                --probe "$<TARGET_FILE:eos_trace_correlation_probe>"
                 --proxy "$<TARGET_FILE:eos_trace_proxy>")
     else()
         # Only reads the DLL and never loads it.

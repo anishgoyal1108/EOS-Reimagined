@@ -250,8 +250,8 @@ def main() -> int:
         assert rejected_hash.returncode == 2 and "not a SHA-256 digest" in rejected_hash.stderr
 
         checked_summaries = [
-            template.parent / "evidence" / "ror2-m1-runtime-01.json",
-            template.parent / "evidence" / "ror2-m1-runtime-02.json",
+            template.parent / "evidence" / "ror2-runtime-01.json",
+            template.parent / "evidence" / "ror2-runtime-02.json",
         ]
         if all(path.is_file() for path in checked_summaries):
             checked_output = root / "checked-regenerated.json"
@@ -271,8 +271,8 @@ def main() -> int:
             static = checked["static_analysis"]
             recorded_census = static["static_module_import_census"]
             assert static["source_install_kind"] == "official_steam"
-            assert static["historical_disqualified_source"]["source_install_kind"] == (
-                "historical_disqualified_repack")
+            assert static["earlier_unverified_source"]["source_install_kind"] == (
+                "earlier_unverified_copy")
             assert recorded_census["module_candidates"] == 161
             assert recorded_census["modules_touching_eos"] == 4
             assert recorded_census["exact_inventory_sha256"] == hashlib.sha256(
@@ -280,7 +280,7 @@ def main() -> int:
             assert recorded_census["emulator_release_sha256"] == (
                 "595D9B877936D34517D3BB88AF26604EDA7A956E95E26653DB3937D37A792ABF")
             managed = static["managed_metadata"]
-            assert managed["source_install_kind"] == "historical_disqualified_repack"
+            assert managed["source_install_kind"] == "earlier_unverified_copy"
             assert managed["current_official_build_applicability"] == "not_established"
             checked_defaults = managed["create_defaults"]
             assert checked_defaults["permission_level"] == 1
@@ -298,7 +298,7 @@ def main() -> int:
             for entry in checked["apis"].values():
                 if "historical_managed_reference" in entry:
                     assert entry["historical_managed_reference_provenance"][
-                        "source_install_kind"] == "historical_disqualified_repack"
+                        "source_install_kind"] == "earlier_unverified_copy"
                     assert entry["historical_managed_reference_provenance"][
                         "current_official_build_applicability"] == "not_established"
             expected_template_hash = hashlib.sha256(template.read_bytes()).hexdigest().upper()
@@ -309,7 +309,7 @@ def main() -> int:
                 }
             observed_permissions = checked["runtime_evidence"]["lobby_permission_observations"]
             assert observed_permissions["later_modification_calls"][0]["capture_id"] == (
-                "m1-runtime-01")
+                "runtime-01")
             assert observed_permissions["later_modification_calls"][0]["permission_level"] == 0
 
         emitted_template = root / "emitted-template.json"

@@ -84,7 +84,7 @@ def main() -> int:
                               if "historical_managed_reference" in entry]
         assert historical_entries
         assert all(entry["historical_managed_reference_provenance"] == {
-            "source_install_kind": "historical_disqualified_repack",
+            "source_install_kind": "earlier_unverified_copy",
             "source_ror2_module_sha256":
                 "588266C417D7C6DA7D6F0ACBFAEA0DB94213765E8BCA99E4DCAA47873CDAC3FE",
             "current_official_build_applicability": "not_established",
@@ -105,7 +105,7 @@ def main() -> int:
         assert "must-not-survive" not in rendered and '"safe"' not in rendered
         assert "must-not-survive" not in output.read_text(encoding="utf-8")
 
-        run_id = "capture-20260717"
+        run_id = "capture-one"
         namespace = "identity#" + "b" * 32
         lobby = "lobby#" + "c" * 32
         host_user = "puid#" + "d" * 32

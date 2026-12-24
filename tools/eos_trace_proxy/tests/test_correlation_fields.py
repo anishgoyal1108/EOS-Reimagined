@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the M6-safe correlation fields with the inert two-process fixture."""
+"""Verify the privacy-safe correlation fields with the inert two-process fixture."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def main() -> int:
     args = parser.parse_args()
 
     identity_key = "abcdef0123456789" * 4
-    run_id = "m6-evidence-smoke"
+    run_id = "correlation-smoke"
     traces: dict[str, list[dict[str, object]]] = {}
     with tempfile.TemporaryDirectory() as directory:
         root = pathlib.Path(directory)

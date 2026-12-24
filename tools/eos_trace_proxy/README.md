@@ -1,4 +1,4 @@
-# EOS API trace proxy (Phase 1 diagnostic tool)
+# EOS API trace proxy
 
 This isolated Windows x64 tool builds a proxy named `EOSSDK-Win64-Shipping.dll`. It forwards the genuine EOS SDK ABI to a DLL named `EOSSDKOriginal.dll` and records calls to every named export in the selected export inventory as JSON Lines. Lobby-family calls additionally record structured inputs, synchronous results, asynchronous completions, and notification delivery. It does not emulate EOS, alter return values, launch a game, or contact a service itself.
 
@@ -48,7 +48,7 @@ the same safe run label and fresh 256-bit identity key, and give each a distinct
 $bytes = [byte[]]::new(32)
 [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
 $env:EOS_TRACE_PROXY_IDENTITY_KEY = [Convert]::ToHexString($bytes).ToLowerInvariant()
-$env:EOS_TRACE_PROXY_RUN_ID = 'ror2-lobby-20260717-01'
+$env:EOS_TRACE_PROXY_RUN_ID = 'ror2-lobby-01'
 $env:EOS_TRACE_PROXY_INSTANCE_ID = 'host' # use 'client' in the other process
 ```
 
@@ -67,7 +67,7 @@ If any pairing setting is absent or invalid, the proxy marks `pairing_ready:fals
 process-scoped fallback pseudonyms, and the summarizer refuses to treat multiple such traces as a
 pair.
 
-### M6 correlation fields
+### Correlation fields
 
 Search calls carry a privacy-safe `search_handle`. A successful result copy binds that search and
 index to a privacy-safe `details_handle`; successful `EOS_LobbyDetails_CopyInfo` then binds the
