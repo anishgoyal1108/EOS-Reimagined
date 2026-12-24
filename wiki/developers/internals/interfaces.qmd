@@ -34,6 +34,8 @@ deployment ids.
 - After `QueryProductUserIdMappings` succeeded, the copy calls find that player. Risk of Rain 2 relies on
   this. The query looks again when its callback fires: a player who left since makes it `EOS_NotFound`, and a
   logout makes it `EOS_InvalidUser`. A player who leaves after the callback is no longer found.
+- `QueryExternalAccountMappings` answers by the same rules for these account ids. An id of a store or
+  console, or of a player who is not connected, is `EOS_NotFound`.
 - An id token is a JWT signed with the profile key by
   [XEdDSA](https://signal.org/docs/specifications/xeddsa/), `XEd25519` in its `alg` field. `VerifyIdToken`
   needs no network and no login. It computes the player from the key in the token and checks the signature
@@ -80,7 +82,7 @@ These calls of the interfaces above answer `EOS_NotImplemented`, or find nothing
 
 | Interface | Calls |
 |---|---|
-| Connect | `LinkAccount`, `UnlinkAccount`, `TransferDeviceIdAccount`, `QueryExternalAccountMappings` |
+| Connect | `LinkAccount`, `UnlinkAccount`, `TransferDeviceIdAccount` |
 | Auth | `LinkAccount`, `DeletePersistentAuth`, `VerifyUserAuth`, `QueryIdToken`, `VerifyIdToken` |
 | Sessions | Everything about invitations |
 | Lobby | Everything about invitations, `GetConnectString`, `ParseConnectString`, `HardMuteMember`, `JoinRTCRoom`, `LeaveRTCRoom` |

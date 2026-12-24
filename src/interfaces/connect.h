@@ -61,6 +61,9 @@ public:
                                         EOS_Connect_OnQueryProductUserIdMappingsCallback delegate);
     EOS_EResult get_product_user_id_mapping(const EOS_Connect_GetProductUserIdMappingOptions* options,
                                             char* out_buffer, i32* in_out_buffer_length) const;
+    void query_external_account_mappings(
+        const EOS_Connect_QueryExternalAccountMappingsOptions* options, void* client_data,
+        EOS_Connect_OnQueryExternalAccountMappingsCallback delegate);
     EOS_ProductUserId external_account_mapping(
         const EOS_Connect_GetExternalAccountMappingsOptions* options) const;
     u32 product_user_external_account_count(
@@ -128,6 +131,10 @@ private:
     EOS_EResult copy_external_account(EOS_ProductUserId target,
                                       EOS_Connect_ExternalAccountInfo** out) const;
     EOS_EResult mapping_result(const std::vector<EOS_ProductUserId>& targets) const;
+    template<class Info>
+    void refresh_result(Info& info, const std::vector<EOS_ProductUserId>& targets) const;
+    // The player whose external account has this id, 0 when we know none.
+    EOS_ProductUserId player_of_account(const std::string& account_id) const;
     // Queue a completion whose callback info holds nothing but the result and the client data.
     bool queue_result(EOS_EResult code, void* client_data, completion_delegate delegate,
                       std::size_t info_size);

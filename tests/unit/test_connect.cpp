@@ -71,6 +71,11 @@ void EOS_CALL on_query(const EOS_Connect_QueryProductUserIdMappingsCallbackInfo*
     g_query_result = info->ResultCode;
 }
 
+void EOS_CALL on_external_query(const EOS_Connect_QueryExternalAccountMappingsCallbackInfo* info) {
+    g_query_count++;
+    g_query_result = info->ResultCode;
+}
+
 // For the removal-during-firing regression: the first notification removes the second.
 sdk_connect* g_remover_connect = 0;
 EOS_NotificationId g_remover_target = 0;
@@ -826,6 +831,98 @@ TEST_CASE("a reverse mapping finds a known player without a query") {
     CHECK(fx.connect.external_account_mapping(&reverse) == self);
     reverse.TargetExternalUserId = "fedcba9876543210fedcba9876543210";
     CHECK((fx.connect.external_account_mapping(&reverse) == 0));
+}
+
+TEST_CASE("an external account query finds the players that the reverse mapping finds") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+    const std::string peer = "0123456789abcdef0123456789abcdef";
+    REQUIRE(fx.connect.on_network_message(announcement_of(peer)));
+
+    const char* ids[2] = {self->id_str.c_str(), peer.c_str()};
+    EOS_Connect_QueryExternalAccountMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYEXTERNALACCOUNTMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    query.ExternalAccountIds = ids;
+    query.ExternalAccountIdCount = 2;
+    const auto ask = [&](const EOS_Connect_QueryExternalAccountMappingsOptions* options) {
+        reset_captures();
+        fx.connect.query_external_account_mappings(options, 0, on_external_query);
+        CHECK(g_query_count == 0);
+        fx.callbacks.tick();
+        CHECK(g_query_count == 1);
+        return g_query_result;
+    };
+    CHECK(ask(&query) == EOS_EResult::EOS_Success);
+
+    query.AccountIdType = EOS_EExternalAccountType::EOS_EAT_STEAM;
+    CHECK(ask(&query) == EOS_EResult::EOS_NotFound);
+    query.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    ids[1] = "fedcba9876543210fedcba9876543210";
+    CHECK(ask(&query) == EOS_EResult::EOS_NotFound);
+    ids[1] = 0;
+    CHECK(ask(&query) == EOS_EResult::EOS_InvalidParameters);
+    ids[1] = peer.c_str();
+
+    query.ExternalAccountIdCount = 0;
+    CHECK(ask(&query) == EOS_EResult::EOS_InvalidParameters);
+    const std::vector<const char*> many(129, peer.c_str());
+    query.ExternalAccountIds = const_cast<const char**>(many.data());
+    query.ExternalAccountIdCount = 129;
+    CHECK(ask(&query) == EOS_EResult::EOS_InvalidParameters);
+    query.ExternalAccountIdCount = 128;
+    CHECK(ask(&query) == EOS_EResult::EOS_Success);
+    query.ExternalAccountIds = 0;
+    CHECK(ask(&query) == EOS_EResult::EOS_InvalidParameters);
+    query.ExternalAccountIds = ids;
+    query.ExternalAccountIdCount = 2;
+
+    query.ApiVersion = EOS_CONNECT_QUERYEXTERNALACCOUNTMAPPINGS_API_LATEST + 1;
+    CHECK(ask(&query) == EOS_EResult::EOS_IncompatibleVersion);
+    query.ApiVersion = EOS_CONNECT_QUERYEXTERNALACCOUNTMAPPINGS_API_LATEST;
+    query.LocalUserId = id_registry::instance().get_product_user_id(peer);
+    CHECK(ask(&query) == EOS_EResult::EOS_InvalidUser);
+    query.LocalUserId = 0;
+    CHECK(ask(&query) == EOS_EResult::EOS_InvalidParameters);
+    CHECK(ask(0) == EOS_EResult::EOS_InvalidParameters);
+}
+
+TEST_CASE("an external account query looks again when its callback fires") {
+    connect_fixture fx;
+    fx.do_login(0);
+    fx.callbacks.tick();
+    EOS_ProductUserId self = fx.connect.logged_in_user_by_index(0);
+    const std::string peer = "0123456789abcdef0123456789abcdef";
+    REQUIRE(fx.connect.on_network_message(announcement_of(peer)));
+
+    const char* id = peer.c_str();
+    EOS_Connect_QueryExternalAccountMappingsOptions query = {};
+    query.ApiVersion = EOS_CONNECT_QUERYEXTERNALACCOUNTMAPPINGS_API_LATEST;
+    query.LocalUserId = self;
+    query.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    query.ExternalAccountIds = &id;
+    query.ExternalAccountIdCount = 1;
+    fx.connect.query_external_account_mappings(&query, 0, on_external_query);
+    net_envelope left;
+    left.type_tag = static_cast<u16>(message_type::peer_disconnected);
+    left.source_id = peer;
+    REQUIRE(fx.connect.on_network_message(left));
+    fx.callbacks.tick();
+    REQUIRE(g_query_count == 1);
+    CHECK(g_query_result == EOS_EResult::EOS_NotFound);
+
+    REQUIRE(fx.connect.on_network_message(announcement_of(peer)));
+    fx.connect.query_external_account_mappings(&query, 0, on_external_query);
+    EOS_Connect_LogoutOptions logout = {};
+    logout.ApiVersion = EOS_CONNECT_LOGOUT_API_LATEST;
+    logout.LocalUserId = self;
+    fx.connect.logout(&logout, 0, on_logout);
+    fx.callbacks.tick();
+    REQUIRE(g_query_count == 2);
+    CHECK(g_query_result == EOS_EResult::EOS_InvalidUser);
 }
 
 TEST_CASE("a peer announcement with trailing bytes is rejected") {

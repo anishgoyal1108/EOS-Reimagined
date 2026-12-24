@@ -34,6 +34,12 @@ void EOS_CALL on_query(const EOS_Connect_QueryProductUserIdMappingsCallbackInfo*
     g_query_client_data = info->ClientData;
 }
 
+void EOS_CALL on_external_query(const EOS_Connect_QueryExternalAccountMappingsCallbackInfo* info) {
+    g_query_fired = true;
+    g_query_result = info->ResultCode;
+    g_query_client_data = info->ClientData;
+}
+
 } // namespace
 
 #define RESOLVE(var, api_name) \
@@ -59,6 +65,8 @@ TEST_CASE("Connect mapping flat ABI answers without a query and owns copy result
     RESOLVE(fn_copy_id, EOS_Connect_CopyProductUserExternalAccountByAccountId);
     RESOLVE(fn_copy_info, EOS_Connect_CopyProductUserInfo);
     RESOLVE(fn_mapping, EOS_Connect_GetProductUserIdMapping);
+    RESOLVE(fn_query_external, EOS_Connect_QueryExternalAccountMappings);
+    RESOLVE(fn_external, EOS_Connect_GetExternalAccountMapping);
     RESOLVE(fn_release_info, EOS_Connect_ExternalAccountInfo_Release);
     RESOLVE(fn_puid_from_string, EOS_ProductUserId_FromString);
     RESOLVE(fn_puid_to_string, EOS_ProductUserId_ToString);
@@ -169,6 +177,31 @@ TEST_CASE("Connect mapping flat ABI answers without a query and owns copy result
     CHECK(fn_mapping(connect, &mapping, mapping_buffer, &mapping_length) ==
           EOS_EResult::EOS_Success);
     CHECK(std::string(mapping_buffer) == account_id);
+
+    g_query_fired = false;
+    g_query_result = EOS_EResult::EOS_UnexpectedError;
+    g_query_client_data = 0;
+    const char* external_id = account_id.c_str();
+    EOS_Connect_QueryExternalAccountMappingsOptions query_external = {};
+    query_external.ApiVersion = EOS_CONNECT_QUERYEXTERNALACCOUNTMAPPINGS_API_LATEST;
+    query_external.LocalUserId = g_login_user;
+    query_external.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    query_external.ExternalAccountIds = &external_id;
+    query_external.ExternalAccountIdCount = 1;
+    fn_query_external(connect, &query_external, &query_context, on_external_query);
+    CHECK_FALSE(g_query_fired);
+    for (int i = 0; i < 8 && !g_query_fired; ++i) {
+        fn_tick(platform);
+    }
+    REQUIRE(g_query_fired);
+    CHECK(g_query_result == EOS_EResult::EOS_Success);
+    CHECK((g_query_client_data == &query_context));
+    EOS_Connect_GetExternalAccountMappingsOptions external = {};
+    external.ApiVersion = EOS_CONNECT_GETEXTERNALACCOUNTMAPPING_API_LATEST;
+    external.LocalUserId = g_login_user;
+    external.AccountIdType = EOS_EExternalAccountType::EOS_EAT_EPIC;
+    external.TargetExternalUserId = external_id;
+    CHECK((fn_external(connect, &external) == target));
 
     EOS_Connect_CopyProductUserExternalAccountByAccountTypeOptions by_type = {};
     by_type.ApiVersion = EOS_CONNECT_COPYPRODUCTUSEREXTERNALACCOUNTBYACCOUNTTYPE_API_LATEST;

@@ -240,6 +240,15 @@ EOS_DECLARE_FUNC(EOS_EResult) EOS_Connect_CopyIdToken(
     return eosr::traced_result(eosr_trace, connect->copy_id_token(Options, OutIdToken));
 }
 
+EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Handle, const EOS_Connect_QueryExternalAccountMappingsOptions* Options,
+                                                                void* ClientData, const EOS_Connect_OnQueryExternalAccountMappingsCallback CompletionDelegate) {
+    eosr::async_call eosr_trace("EOS_Connect_QueryExternalAccountMappings", Options);
+    locked_connect connect = checked_connect(Handle);
+    if (connect != 0) {
+        connect->query_external_account_mappings(Options, ClientData, CompletionDelegate);
+    }
+}
+
 EOS_DECLARE_FUNC(void) EOS_Connect_VerifyIdToken(EOS_HConnect Handle, const EOS_Connect_VerifyIdTokenOptions* Options,
                                                  void* ClientData, const EOS_Connect_OnVerifyIdTokenCallback CompletionDelegate) {
     eosr::async_call eosr_trace("EOS_Connect_VerifyIdToken", Options);
@@ -270,13 +279,6 @@ EOS_DECLARE_FUNC(void) EOS_Connect_TransferDeviceIdAccount(EOS_HConnect Handle, 
     eosr::async_call eosr_trace("EOS_Connect_TransferDeviceIdAccount", Options);
     eosr::stub_async(checked_connect(Handle), ClientData, CompletionDelegate,
                      sizeof(EOS_Connect_TransferDeviceIdAccountCallbackInfo));
-}
-
-EOS_DECLARE_FUNC(void) EOS_Connect_QueryExternalAccountMappings(EOS_HConnect Handle, const EOS_Connect_QueryExternalAccountMappingsOptions* Options,
-                                                                void* ClientData, const EOS_Connect_OnQueryExternalAccountMappingsCallback CompletionDelegate) {
-    eosr::async_call eosr_trace("EOS_Connect_QueryExternalAccountMappings", Options);
-    eosr::stub_async(checked_connect(Handle), ClientData, CompletionDelegate,
-                     sizeof(EOS_Connect_QueryExternalAccountMappingsCallbackInfo));
 }
 
 // Deferred: synchronous methods report empty/NotFound
