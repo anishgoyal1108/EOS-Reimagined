@@ -189,7 +189,7 @@ TEST_CASE("every meshed peer is a friend, learned from its key-derived id") {
     CHECK((fx.friends.get_friend_at_index(&at) == 0));
 }
 
-TEST_CASE("a peer join and leave fire the friends-update notification on the tick") {
+TEST_CASE("a peer that leaves stays a friend and becomes one only once") {
     friends_fixture fx;
     const EOS_NotificationId note = fx.listen_updates(on_friends_update);
     REQUIRE(note != EOS_INVALID_NOTIFICATIONID);
@@ -202,12 +202,17 @@ TEST_CASE("a peer join and leave fire the friends-update notification on the tic
     CHECK(g_update_cur == EOS_EFriendsStatus::EOS_FS_Friends);
     CHECK(g_update_target == peer_a_epic);
 
-    fx.leaves(peer_a_puid);
-    CHECK(fx.count() == 0);
-    fx.callbacks.tick();
-    CHECK(g_update_count == 2);
-    CHECK(g_update_prev == EOS_EFriendsStatus::EOS_FS_Friends);
-    CHECK(g_update_cur == EOS_EFriendsStatus::EOS_FS_NotFriends);
+    // A game may crash on losing the same friend twice, so going offline is no friends update.
+    for (int restart = 0; restart < 2; restart++) {
+        fx.leaves(peer_a_puid);
+        fx.callbacks.tick();
+        CHECK(fx.count() == 1);
+        CHECK(fx.status(fx.id(peer_a_epic)) == EOS_EFriendsStatus::EOS_FS_Friends);
+        fx.meets(peer_a_puid, peer_a_epic);
+        fx.callbacks.tick();
+        CHECK(fx.count() == 1);
+    }
+    CHECK(g_update_count == 1);
 
     fx.friends.remove_notify_friends_update(note);
 }

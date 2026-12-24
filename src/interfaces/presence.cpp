@@ -769,13 +769,17 @@ bool sdk_presence::on_network_message(const net_envelope& message) {
         return true;
     }
 
-    // Its accounts are free again, and the game no longer sees the friend as present.
+    // A friend who left is offline, and nothing of what it said before holds any longer.
     if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
         peer_epic_.erase(message.source_id);
         std::map<std::string, std::string>::iterator owner = epic_owner_.begin();
         while (owner != epic_owner_.end()) {
             if (owner->second == message.source_id) {
-                presences_.erase(owner->first);
+                presence_info offline;
+                offline.epic_id = owner->first;
+                offline.status = static_cast<i32>(EOS_Presence_EStatus::EOS_PS_Offline);
+                presences_[owner->first] = offline;
+                fire_presence_changed(owner->first);
                 epic_owner_.erase(owner++);
             } else {
                 ++owner;

@@ -2191,7 +2191,7 @@ void EOS_CALL on_e2e_friends_update(const EOS_Friends_OnFriendsUpdateInfo* info)
 
 } // namespace
 
-TEST_CASE("two instances become friends over the mesh with names and part on hangup") {
+TEST_CASE("two instances become friends over the mesh with names and stay friends on hangup") {
     REQUIRE(platform::net_init());
     g_e2e_updates = 0;
     g_e2e_update_cur = EOS_EFriendsStatus::EOS_FS_NotFriends;
@@ -2240,22 +2240,22 @@ TEST_CASE("two instances become friends over the mesh with names and part on han
 
     const int updates_before_hangup = g_e2e_updates;
     bob.stop();
-    for (int i = 0; i < 400 && alice.friend_count() != 0; i++) {
+    // His info is no longer resolvable, which shows that the hangup was heard.
+    EOS_EResult info_result = EOS_EResult::EOS_Success;
+    EOS_UserInfo* gone = 0;
+    for (int i = 0; i < 400 && info_result == EOS_EResult::EOS_Success; i++) {
         alice.net.cb_run_frame();
         alice.cb.tick();
+        info_result = alice.userinfo.copy_user_info(&copy, &gone);
+        release_user_info(gone);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    CHECK(alice.friend_count() == 0);
-    CHECK(alice.friends.get_status(&gs) == EOS_EFriendsStatus::EOS_FS_NotFriends);
-    // The reverse FriendsUpdate fired, naming Bob dropping to NotFriends.
-    CHECK(g_e2e_updates > updates_before_hangup);
-    CHECK(g_e2e_update_cur == EOS_EFriendsStatus::EOS_FS_NotFriends);
-    CHECK(g_e2e_update_target == bob_epic);
-
-    // And his info is no longer resolvable.
-    EOS_UserInfo* gone = reinterpret_cast<EOS_UserInfo*>(1);
-    CHECK(alice.userinfo.copy_user_info(&copy, &gone) == EOS_EResult::EOS_NotFound);
+    CHECK(info_result == EOS_EResult::EOS_NotFound);
     CHECK((gone == 0));
+    alice.cb.tick();
+    CHECK(alice.friend_count() == 1);
+    CHECK(alice.friends.get_status(&gs) == EOS_EFriendsStatus::EOS_FS_Friends);
+    CHECK(g_e2e_updates == updates_before_hangup);
 
     alice.friends.remove_notify_friends_update(note);
     alice.stop();

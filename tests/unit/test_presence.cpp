@@ -658,6 +658,60 @@ TEST_CASE("an identical presence re-broadcast does not fire the change notificat
     CHECK(g_change_count == 2);
 }
 
+TEST_CASE("a peer that leaves is offline until it is back") {
+    presence_fixture fx;
+    g_change_count = 0;
+    fx.presence.add_notify_on_presence_changed(0, count_presence_changed);
+    const std::string friend_id(32, 'e');
+    const std::string owner(32, '1');
+    presence_info info = remote_presence(friend_id, 1);
+    info.join_info = "room";
+    const auto status = [&]() {
+        EOS_Presence_CopyPresenceOptions options = {};
+        options.ApiVersion = EOS_PRESENCE_COPYPRESENCE_API_LATEST;
+        options.LocalUserId = fx.me();
+        options.TargetUserId = id_registry::instance().get_epic_account_id(friend_id);
+        EOS_Presence_Info* copy = 0;
+        REQUIRE(fx.presence.copy_presence(&options, &copy) == EOS_EResult::EOS_Success);
+        const EOS_Presence_EStatus result = copy->Status;
+        release_presence_info(copy);
+        return result;
+    };
+    const auto join_info = [&]() {
+        EOS_Presence_GetJoinInfoOptions options = {};
+        options.ApiVersion = EOS_PRESENCE_GETJOININFO_API_LATEST;
+        options.LocalUserId = fx.me();
+        options.TargetUserId = id_registry::instance().get_epic_account_id(friend_id);
+        char buffer[EOS_PRESENCEMODIFICATION_JOININFO_MAX_LENGTH + 1] = {};
+        i32 length = sizeof(buffer);
+        fx.presence.get_join_info(&options, buffer, &length);
+        return std::string(buffer);
+    };
+
+    fx.meets(owner, friend_id);
+    fx.presence.on_network_message(presence_envelope(fx.settings, owner, info));
+    fx.callbacks.tick();
+    CHECK(g_change_count == 1);
+    CHECK(status() == EOS_Presence_EStatus::EOS_PS_Online);
+    CHECK(join_info() == "room");
+
+    net_envelope left;
+    left.type_tag = static_cast<u16>(message_type::peer_disconnected);
+    left.source_id = owner;
+    left.game_id = fx.settings.product_id();
+    fx.presence.on_network_message(left);
+    fx.callbacks.tick();
+    CHECK(g_change_count == 2);
+    CHECK(status() == EOS_Presence_EStatus::EOS_PS_Offline);
+    CHECK(join_info().empty());
+
+    fx.meets(owner, friend_id);
+    fx.presence.on_network_message(presence_envelope(fx.settings, owner, info));
+    fx.callbacks.tick();
+    CHECK(g_change_count == 3);
+    CHECK(status() == EOS_Presence_EStatus::EOS_PS_Online);
+}
+
 TEST_CASE("a query for an account we already know resolves from cache, not a timeout") {
     presence_fixture fx;
     const std::string friend_id(32, 'e');

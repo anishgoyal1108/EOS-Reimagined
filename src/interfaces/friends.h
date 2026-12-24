@@ -1,7 +1,6 @@
 #ifndef EOSR_INTERFACES_FRIENDS_H
 #define EOSR_INTERFACES_FRIENDS_H
 
-#include <map>
 #include <string>
 #include <vector>
 
@@ -20,7 +19,7 @@ class callback_manager;
 class message_router;
 struct net_envelope;
 
-// The friends list is the roster of peers: on a LAN everyone on the mesh can be played with.
+// The friends list is every peer met: on a LAN everyone on the mesh can be played with.
 class sdk_friends : public i_run_callback, public i_run_network {
 public:
     sdk_friends(sdk_settings& settings, callback_manager& callbacks, message_router& network);
@@ -70,13 +69,6 @@ public:
     bool on_network_message(const net_envelope& message) override;
 
 private:
-    // A friend list change we owe the registered notifications, delivered on the next tick.
-    struct friends_update {
-        std::string target_epic;
-        EOS_EFriendsStatus previous;
-        EOS_EFriendsStatus current;
-    };
-
     // Whether `id` names the local logged-in user -- the only account whose friends we hold.
     bool is_local_user(EOS_EpicAccountId id) const;
     bool is_friend(const std::string& epic_id) const;
@@ -90,11 +82,10 @@ private:
     callback_manager& callbacks_;
     message_router& network_;
 
-    // Meshed peers, each a friend, as Epic account ids in the order they joined. Self is never here.
+    // Every peer met, never ourselves. One that leaves stays: a game may crash on losing a friend twice.
     std::vector<std::string> friends_;
-    // A disconnect names only the product user id, and this finds the friend to drop.
-    std::map<std::string, std::string> friend_by_peer_;
-    std::vector<friends_update> pending_updates_;
+    // New friends that the next tick tells the registered notifications of.
+    std::vector<std::string> pending_updates_;
     bool registered_;
 };
 

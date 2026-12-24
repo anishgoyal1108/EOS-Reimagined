@@ -67,7 +67,7 @@ git log --diff-filter=D --name-only -- wiki/developers/internals
 |---|---|
 | Auth | Reads Steam and GOG tickets to get an account id. One user at a time. |
 | Connect | Holds the list of players and tells the other interfaces who came and went. |
-| Friends | Every connected player is a friend. No messages of its own. |
+| Friends | Every player met is a friend, also after leaving. No messages of its own. |
 | UserInfo | Names come with the emulator info and with presence. |
 | Presence | Sent to all players when it changes, and on request. |
 | Sessions, Lobby | A search is a question to every player, and the host answers. A join waits about 5 seconds. |

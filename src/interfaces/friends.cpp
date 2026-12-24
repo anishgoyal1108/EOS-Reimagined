@@ -39,7 +39,6 @@ void sdk_friends::emu_init() {
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
     network_.register_listener(message_type::peer_connected, this);
-    network_.register_listener(message_type::peer_disconnected, this);
     registered_ = true;
 }
 
@@ -48,11 +47,9 @@ void sdk_friends::emu_deinit() {
         return;
     }
     network_.unregister_listener(message_type::peer_connected, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
     friends_.clear();
-    friend_by_peer_.clear();
     pending_updates_.clear();
     registered_ = false;
 }
@@ -260,11 +257,10 @@ bool sdk_friends::cb_run_frame() {
     if (pending_updates_.empty()) {
         return false;
     }
-    std::vector<friends_update> updates;
+    std::vector<std::string> updates;
     updates.swap(pending_updates_);
     const EOS_EpicAccountId self = epic_from(settings_.epic_account_id());
     for (std::size_t i = 0; i < updates.size(); i++) {
-        const friends_update& change = updates[i];
         // Copies, so a delegate may remove any notification.
         const std::vector<EOS_NotificationId> ids =
             callbacks_.notification_ids(this, cb_friends_update);
@@ -276,9 +272,9 @@ bool sdk_friends::cb_run_frame() {
             EOS_Friends_OnFriendsUpdateInfo* info =
                 note->get_callback<EOS_Friends_OnFriendsUpdateInfo>();
             info->LocalUserId = self;
-            info->TargetUserId = epic_from(change.target_epic);
-            info->PreviousStatus = change.previous;
-            info->CurrentStatus = change.current;
+            info->TargetUserId = epic_from(updates[i]);
+            info->PreviousStatus = EOS_EFriendsStatus::EOS_FS_NotFriends;
+            info->CurrentStatus = EOS_EFriendsStatus::EOS_FS_Friends;
             callbacks_.queue_notification(this, ids[n], std::move(note));
         }
     }
@@ -303,33 +299,7 @@ bool sdk_friends::on_network_message(const net_envelope& message) {
             return true;
         }
         friends_.push_back(epic);
-        friend_by_peer_[message.source_id] = epic;
-        friends_update change;
-        change.target_epic = epic;
-        change.previous = EOS_EFriendsStatus::EOS_FS_NotFriends;
-        change.current = EOS_EFriendsStatus::EOS_FS_Friends;
-        pending_updates_.push_back(change);
-        return true;
-    }
-    if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
-        // A disconnect names only the product user id.
-        std::map<std::string, std::string>::iterator it = friend_by_peer_.find(message.source_id);
-        if (it == friend_by_peer_.end()) {
-            return true;
-        }
-        const std::string epic = it->second;
-        friend_by_peer_.erase(it);
-        for (std::size_t i = 0; i < friends_.size(); i++) {
-            if (friends_[i] == epic) {
-                friends_.erase(friends_.begin() + i);
-                break;
-            }
-        }
-        friends_update change;
-        change.target_epic = epic;
-        change.previous = EOS_EFriendsStatus::EOS_FS_Friends;
-        change.current = EOS_EFriendsStatus::EOS_FS_NotFriends;
-        pending_updates_.push_back(change);
+        pending_updates_.push_back(epic);
         return true;
     }
     return false;

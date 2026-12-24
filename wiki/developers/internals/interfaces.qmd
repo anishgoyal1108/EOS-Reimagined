@@ -62,7 +62,8 @@ room's name and no voice.
 
 **Presence.** Status, rich text and data go to every connected player when they change.
 
-**Friends.** Every connected player is a friend. There are no blocked users.
+**Friends.** Every player this game has met is a friend. A player who leaves stays one and is offline.
+There are no blocked users.
 
 **UserInfo.** Names of the connected players, and the local player's name and language from the
 [configuration](../../users/configuration.qmd).
