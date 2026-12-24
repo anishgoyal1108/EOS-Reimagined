@@ -1,9 +1,8 @@
 # Two-machine Lobby SDK harness
 
-Status: **execution pending**. The file protocol and validator pass all 19 automated simulated-file
-tests, but this repository does not claim a successful run on two physical Windows PCs. This
-harness exercises the public EOS SDK surface through `lobby_node.exe`; it never launches Risk of
-Rain 2 and does not replace the required trace from a legitimate, launcher-verified game install.
+This harness drives the public EOS SDK surface through `lobby_node.exe` on two Windows PCs. It never starts
+Risk of Rain 2 and proves nothing about the game. Its file protocol and validator have automated tests with
+simulated files; a run on two physical PCs has not been made.
 
 ## Purpose
 

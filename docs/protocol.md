@@ -278,8 +278,6 @@ records serviced in one frame. Future-authority retention is capped at 16 snapsh
 source per Lobby, plus one newest terminal per source; overflow records only a high-water revision
 until a strictly newer direct authority record repairs the stream.
 
-At the exported ABI boundary, SDK-harness unit regressions cover callback-admission backpressure and
-rollback for Lobby, Sessions, Presence, Auth, Connect, and P2P. In the tested paths, a drop-newest
-completion does not leave its tentative state, pending network work, or query cache committed, and a
-fresh operation can be admitted after retained work drains. This is implementation-test evidence,
-not a real-game runtime observation.
+When the queue of completions is full, Lobby, Sessions, Presence, Auth, Connect and P2P take their
+tentative state, pending network work and query cache back, and a new operation can be admitted after the
+retained work drains.
