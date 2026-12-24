@@ -70,6 +70,8 @@ public:
 
     // Nested calls are a no-op. Interface hooks and game delegates run without mutex_ held.
     void tick();
+    // Finishes a tick that a function of the game left for good; returns the handler's name, or empty.
+    std::string finish_abandoned_tick();
 
 private:
     struct callback_info_head {
@@ -218,10 +220,11 @@ private:
     bool take_next_locked(std::size_t& callbacks_remaining, std::size_t& notifications_remaining,
                           bool& prefer_notification, bool& process_notification,
                           managed_result& item, bool& live);
-    void deliver_notification(managed_result& item, const owner_state_ptr& call_owner, bool live,
+    void deliver_notification(managed_result& item, bool live,
                               std::exception_ptr& callback_exception);
-    void deliver_callback(managed_result& item, const owner_state_ptr& call_owner, bool live,
-                          std::exception_ptr& callback_exception);
+    void deliver_callback(managed_result& item, bool live, std::exception_ptr& callback_exception);
+    void finish_delivery();
+    void finish_tick();
     void merge_next_tick_locked(std::vector<managed_result>& discarded);
     void requeue_undelivered_locked(std::vector<managed_result>& discarded);
 
@@ -234,6 +237,9 @@ private:
         notifications_;
     std::deque<managed_result> queued_notifications_;
     std::deque<managed_result> notifications_in_flight_;
+    // What tick() is calling. Not its locals, which are gone when a function of the game never returns.
+    managed_result delivering_;
+    owner_state_ptr calling_owner_;
     std::chrono::milliseconds max_tick_budget_;
     std::size_t callback_retention_limit_;
     std::size_t notification_retention_limit_;

@@ -51,6 +51,10 @@ another port was taken.
 A player who sends nothing for 30 seconds is removed. A game in a long loading screen sends nothing: raise
 [`peer_timeout_seconds`](configuration.qmd#timeouts) on both machines.
 
+The log line "a handler of the game never returned" means that the game's own code failed inside a callback,
+often when a player left. The library goes on, but what the game was doing there may stay half done. The line
+appears from log level `warn` on, and in the trace it is `callback_abandoned`.
+
 ## Two copies are one player
 
 They use the same profile key. Give each copy its own `EOSR_DATA_DIR`. If you copied a whole data folder to

@@ -1,6 +1,8 @@
 #ifndef EOSR_CORE_PLATFORM_H
 #define EOSR_CORE_PLATFORM_H
 
+#include <string>
+
 #include "eos_types.h"
 
 #include "control/control_broker.h"
@@ -82,6 +84,8 @@ public:
 
     // A no-op until the platform is created.
     void tick();
+    // Finishes a tick that a function of the game left for good; returns the handler's name, or empty.
+    std::string finish_abandoned_tick();
 
     // Null before creation. The game gets a token for it, not this pointer.
     void* interface_handle(interface_id id);

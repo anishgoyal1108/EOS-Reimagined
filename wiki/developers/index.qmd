@@ -48,6 +48,7 @@ anything is read from them.
 
 A call takes the platform's lock until it returns, so a game may call from any thread. Callbacks run
 only inside `EOS_Platform_Tick`, and never inside the call that started the work. The lock is open while a callback runs.
+If a callback throws past the library and never returns, the next call from the same thread finishes that tick.
 
 ## Test a change
 

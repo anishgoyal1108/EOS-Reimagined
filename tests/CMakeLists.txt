@@ -6,6 +6,7 @@ add_executable(unit_tests
     unit/main.cpp
     unit/test_frame_result.cpp
     unit/test_callback_manager.cpp
+    unit/test_abandoned_callback.cpp
     unit/test_ids.cpp
     unit/test_handle_store.cpp
     unit/test_json_writer.cpp
@@ -56,6 +57,7 @@ if(WIN32)
     target_sources(unit_tests PRIVATE unit/test_socket_win32.cpp)
 endif()
 target_link_libraries(unit_tests PRIVATE eosr_core doctest)
+target_include_directories(unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Absolute, so the keys that these tests write stay in the build tree.
 target_compile_definitions(unit_tests PRIVATE
@@ -120,6 +122,7 @@ else()
     target_link_libraries(integration_tests PRIVATE ${CMAKE_DL_LIBS})
 endif()
 target_include_directories(integration_tests PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/include/eos
 )

@@ -539,6 +539,15 @@ void tracer::on_profile(const std::string& product_user_id) {
     sink_.write(trace_level::lifecycle, serialize_meta(next_envelope(), "profile", fields));
 }
 
+void tracer::record_abandoned(const std::string& source) {
+    if (!enabled()) {
+        return;
+    }
+    std::vector<trace_field> fields;
+    fields.push_back(make_field(field_id::source, tv_enum(source)));
+    sink_.write(trace_level::errors, serialize_meta(next_envelope(), "callback_abandoned", fields));
+}
+
 void tracer::flush() {
     sink_.flush();
 }

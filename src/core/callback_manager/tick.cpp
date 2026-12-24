@@ -38,6 +38,7 @@ std::exception_ptr callback_manager::run_frame_owners(
                 continue;
             }
             reserve_owner_call_locked(entry.owner);
+            calling_owner_ = entry.owner;
         }
         try {
             entry.owner->owner->cb_run_frame();
@@ -46,6 +47,7 @@ std::exception_ptr callback_manager::run_frame_owners(
             callback_exception = std::current_exception();
         }
         finish_owner_call(entry.owner);
+        calling_owner_.reset();
         if (callback_exception) {
             break;
         }
@@ -138,8 +140,20 @@ bool callback_manager::take_next_locked(
     return true;
 }
 
-void callback_manager::deliver_notification(managed_result& item, const owner_state_ptr& call_owner,
-                                            bool live, std::exception_ptr& callback_exception) {
+void callback_manager::finish_delivery() {
+    if (delivering_.result) {
+        release_retention(delivering_);
+        calling_owner_->owner->free_callback(*delivering_.result);
+        delivering_.result.reset();
+    }
+    finish_notification_call(delivering_.notification);
+    finish_owner_call(calling_owner_);
+    delivering_ = managed_result();
+    calling_owner_.reset();
+}
+
+void callback_manager::deliver_notification(managed_result& item, bool live,
+                                            std::exception_ptr& callback_exception) {
     if (live) {
         try {
             platform_external_callback_scope external_callback;
@@ -150,20 +164,16 @@ void callback_manager::deliver_notification(managed_result& item, const owner_st
             callback_exception = std::current_exception();
         }
     }
-    release_retention(item);
-    call_owner->owner->free_callback(*item.result);
-    item.result.reset();
-    finish_notification_call(item.notification);
-    finish_owner_call(call_owner);
+    finish_delivery();
 }
 
-void callback_manager::deliver_callback(managed_result& item, const owner_state_ptr& call_owner,
-                                        bool live, std::exception_ptr& callback_exception) {
+void callback_manager::deliver_callback(managed_result& item, bool live,
+                                        std::exception_ptr& callback_exception) {
     bool deliver = false;
     if (live) {
         deliver = item.result->callback_ok_timeout() && item.result->done();
         if (!deliver && item.result->callback_ok_timeout()) {
-            deliver = call_owner->owner->run_callbacks(*item.result);
+            deliver = calling_owner_->owner->run_callbacks(*item.result);
         }
     }
 
@@ -197,12 +207,7 @@ void callback_manager::deliver_callback(managed_result& item, const owner_state_
     } catch (...) {
         callback_exception = std::current_exception();
     }
-    if (item.result) {
-        release_retention(item);
-        call_owner->owner->free_callback(*item.result);
-        item.result.reset();
-    }
-    finish_owner_call(call_owner);
+    finish_delivery();
 }
 
 void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& prefer_notification,
@@ -233,7 +238,7 @@ void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& pr
 
         bool process_notification = false;
         bool defer_for_priority = false;
-        managed_result item;
+        managed_result& item = delivering_;
         bool live = false;
         {
             std::lock_guard<std::recursive_mutex> lock(mutex_);
@@ -259,12 +264,12 @@ void callback_manager::deliver_queued(std::chrono::milliseconds budget, bool& pr
         }
 
         // Moving `item` back into the queue clears item.owner, but its reservation must still be finished.
-        const owner_state_ptr call_owner = item.owner;
+        calling_owner_ = item.owner;
 
         if (process_notification) {
-            deliver_notification(item, call_owner, live, callback_exception);
+            deliver_notification(item, live, callback_exception);
         } else {
-            deliver_callback(item, call_owner, live, callback_exception);
+            deliver_callback(item, live, callback_exception);
         }
     }
 }
@@ -307,34 +312,12 @@ void callback_manager::requeue_undelivered_locked(std::vector<managed_result>& d
     merge_next_tick_locked(discarded);
 }
 
-void callback_manager::tick() {
-    std::vector<frame_registration> frames;
-    std::chrono::milliseconds budget(0);
-    bool prefer_notification = false;
-    std::size_t priority_promotions_remaining = 0;
-    {
-        std::lock_guard<std::recursive_mutex> lock(mutex_);
-        if (ticking_ || clearing_) {
-            return;
-        }
-        ticking_ = true;
-        frames = frames_to_run_;
-        budget = max_tick_budget_;
-        prefer_notification = next_delivery_is_notification_;
-        priority_promotions_remaining = notification_retention_limit_;
-        notification_priority_requested_ = false;
-    }
-
-    std::exception_ptr callback_exception = run_frame_owners(frames);
-
-    deliver_queued(budget, prefer_notification, priority_promotions_remaining, callback_exception);
-
+void callback_manager::finish_tick() {
     std::vector<managed_result> discarded;
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
         requeue_undelivered_locked(discarded);
         reserve_owner_calls_locked(discarded);
-        next_delivery_is_notification_ = prefer_notification;
     }
 
     free_reserved_results(discarded);
@@ -348,10 +331,49 @@ void callback_manager::tick() {
     }
     free_reserved_results(discarded);
 
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
+    ticking_ = false;
+}
+
+std::string callback_manager::finish_abandoned_tick() {
     {
         std::lock_guard<std::recursive_mutex> lock(mutex_);
-        ticking_ = false;
+        if (!ticking_) {
+            return std::string();
+        }
     }
+    std::string handler;
+    if (delivering_.result) {
+        const std::string& event = delivering_.result->notification_event();
+        const std::string& function = delivering_.result->trace_fn();
+        handler = !event.empty() ? event : !function.empty() ? function : "completion";
+    }
+    finish_delivery();
+    finish_tick();
+    return handler;
+}
+
+void callback_manager::tick() {
+    std::vector<frame_registration> frames;
+    std::chrono::milliseconds budget(0);
+    std::size_t priority_promotions_remaining = 0;
+    {
+        std::lock_guard<std::recursive_mutex> lock(mutex_);
+        if (ticking_ || clearing_) {
+            return;
+        }
+        ticking_ = true;
+        frames = frames_to_run_;
+        budget = max_tick_budget_;
+        priority_promotions_remaining = notification_retention_limit_;
+        notification_priority_requested_ = false;
+    }
+
+    std::exception_ptr callback_exception = run_frame_owners(frames);
+
+    deliver_queued(budget, next_delivery_is_notification_, priority_promotions_remaining,
+                   callback_exception);
+    finish_tick();
     if (callback_exception) {
         std::rethrow_exception(callback_exception);
     }

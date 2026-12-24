@@ -1,0 +1,51 @@
+#ifndef EOSR_TESTS_ABANDONED_CALL_H
+#define EOSR_TESTS_ABANDONED_CALL_H
+
+#include <atomic>
+#include <chrono>
+#include <csetjmp>
+#include <functional>
+#include <memory>
+#include <thread>
+
+namespace eosr_tests {
+
+inline std::jmp_buf& way_out() {
+    static std::jmp_buf state;
+    return state;
+}
+
+// Ends the running call of returns(): the registers are restored and no destructor or catch in between runs.
+[[noreturn]] inline void leave_call() {
+    std::longjmp(way_out(), 1);
+}
+
+template <class Call>
+bool returns(Call call) {
+    if (setjmp(way_out()) != 0) {
+        return false;
+    }
+#ifdef _WIN32
+    // Without a frame longjmp restores the registers; with one it would unwind and run the handlers.
+    reinterpret_cast<_JUMP_BUFFER*>(&way_out())->Frame = 0;
+#endif
+    call();
+    return true;
+}
+
+// Whether `work` ends on another thread; one that hangs is left behind, so the other cases still run.
+inline bool ends_on_another_thread(const std::function<void()>& work) {
+    const std::shared_ptr<std::atomic<bool> > ended(new std::atomic<bool>(false));
+    std::thread([work, ended]() {
+        work();
+        ended->store(true);
+    }).detach();
+    for (int attempt = 0; attempt < 3000 && !ended->load(); ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return ended->load();
+}
+
+} // namespace eosr_tests
+
+#endif

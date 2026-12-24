@@ -3,6 +3,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <utility>
 
@@ -49,8 +50,11 @@ std::mutex platform_mutex;
 std::shared_ptr<platform_generation> current_generation;
 std::uint64_t next_generation = 1;
 
+// Null while a delegate runs, because the gate is open then.
 thread_local std::unique_lock<std::recursive_mutex>* tick_execution_gate = 0;
 thread_local platform_generation* tick_generation = 0;
+// A frame of the tick that is above everything the tick calls now; null once the tick was unwound.
+thread_local const void* tick_frame = 0;
 
 const std::size_t platform_quarantine_limit = 64;
 
@@ -72,9 +76,48 @@ void release_before_exit() {
     static_cast<void>(guard);
 }
 
+void finalize_generation(const std::shared_ptr<platform_generation>& generation);
+
+// A runtime that throws out of a delegate restores its own frame, so no destructor or catch of ours runs.
+void finish_abandoned_tick(const void* here) {
+    platform_generation* const generation = tick_generation;
+    // The stack grows down, so a call from `here` is inside the tick only if it is below the tick's frame.
+    if (generation == 0 || std::less<const void*>()(here, tick_frame)) {
+        return;
+    }
+    tick_execution_gate = 0;
+    tick_generation = 0;
+    tick_frame = 0;
+
+    std::string handler;
+    {
+        std::lock_guard<std::recursive_mutex> gate(generation->execution_gate);
+        handler = generation->platform->finish_abandoned_tick();
+        if (generation->deferred_teardown.load()) {
+            std::shared_ptr<platform_generation> retired;
+            {
+                std::lock_guard<std::mutex> lock(platform_mutex);
+                retired = current_generation;
+            }
+            if (retired.get() == generation) {
+                finalize_generation(retired);
+            }
+        }
+        std::lock_guard<std::mutex> lock(generation->external_callback_mutex);
+        generation->active_external_callbacks = 0;
+        generation->external_callbacks_idle.notify_all();
+    }
+    if (!handler.empty()) {
+        global_tracer().record_abandoned(handler);
+        log_warn("callbacks: a handler of the game never returned, probably because it threw an "
+                 "exception (" + handler + "); its tick was finished without it");
+    }
+}
+
 platform_lease acquire_generation(const void* handle, int interface_index,
                                   bool validate_interface) {
     std::shared_ptr<platform_generation> generation;
+    finish_abandoned_tick(&generation);
     {
         std::lock_guard<std::mutex> lock(platform_mutex);
         if (!current_generation || current_generation->retiring.load() ||
@@ -193,20 +236,32 @@ const void* platform_lease::interface_handle(int interface_id) const {
     return generation_->interface_handles[interface_id];
 }
 
-platform_tick_scope::platform_tick_scope(platform_lease& lease)
-    : previous_gate_(tick_execution_gate), previous_generation_(tick_generation) {
-    tick_execution_gate = lease.gate_.owns_lock() ? &lease.gate_ : 0;
-    tick_generation = lease.gate_.owns_lock() ? lease.generation_.get() : 0;
+platform_tick_scope::platform_tick_scope(platform_lease& lease) : generation_(0) {
+    finish_abandoned_tick(this);
+    if (tick_generation != 0 || !lease || lease.get()->is_ticking()) {
+        return;
+    }
+    generation_ = lease.generation_.get();
+    tick_execution_gate = &lease.gate_;
+    tick_generation = generation_;
+    tick_frame = this;
 }
 
 platform_tick_scope::~platform_tick_scope() {
-    tick_execution_gate = previous_gate_;
-    tick_generation = previous_generation_;
+    if (generation_ == 0) {
+        return;
+    }
+    tick_execution_gate = 0;
+    tick_frame = 0;
+    // Still ticking means an unwinding that passed the catches; the next call finishes the tick.
+    if (!generation_->platform->is_ticking()) {
+        tick_generation = 0;
+    }
 }
 
 platform_external_callback_scope::platform_external_callback_scope()
-    : gate_(tick_execution_gate), generation_(tick_generation), admitted_(true),
-      unlocked_(false) {
+    : gate_(tick_execution_gate), generation_(tick_generation), tick_frame_(tick_frame),
+      admitted_(true), unlocked_(false) {
     if (gate_ != 0 && generation_ != 0 && gate_->owns_lock()) {
         {
             std::lock_guard<std::mutex> lock(generation_->external_callback_mutex);
@@ -219,12 +274,16 @@ platform_external_callback_scope::platform_external_callback_scope()
         }
         gate_->unlock();
         unlocked_ = true;
+        tick_execution_gate = 0;
+        tick_frame = this;
     }
 }
 
 platform_external_callback_scope::~platform_external_callback_scope() {
     if (unlocked_) {
         gate_->lock();
+        tick_execution_gate = gate_;
+        tick_frame = tick_frame_;
         // Release may still be waiting for the gate, but no later delegate may see its ClientData.
         if (generation_->retiring.load()) {
             bool expected = false;
@@ -270,6 +329,8 @@ const resolved_config& global_run_config() {
 }
 
 sdk_platform* platform_create() {
+    const char here = 0;
+    finish_abandoned_tick(&here);
     std::lock_guard<std::mutex> lock(platform_mutex);
     if (current_generation) {
         return current_generation->retiring.load() ? 0 : current_generation->platform.get();
@@ -316,6 +377,7 @@ void platform_destroy_handle(const void* handle) {
         return;
     }
     std::shared_ptr<platform_generation> generation;
+    finish_abandoned_tick(&generation);
     bool owns_retirement = false;
     {
         std::lock_guard<std::mutex> lock(platform_mutex);

@@ -40,7 +40,7 @@ Each line is one JSON object with these fields:
 
 | `kind` | Fields |
 |---|---|
-| `meta` | `run_start`, `rotate` (with `dropped_files` and `dropped_bytes`), `rotate_delayed` and `stopped` (with `reason`), `lines_dropped` (with `dropped_lines` and `dropped_bytes`), `profile` (own `peer_fp`), `config` (a setting that was not taken: field, source, reason, action), `shutdown` |
+| `meta` | `run_start`, `rotate` (with `dropped_files` and `dropped_bytes`), `rotate_delayed` and `stopped` (with `reason`), `lines_dropped` (with `dropped_lines` and `dropped_bytes`), `profile` (own `peer_fp`), `config` (a setting that was not taken: field, source, reason, action), `callback_abandoned` (a callback of the game that never returned; `source` names it), `shutdown` |
 | `call` | `fn`, `api` (the `ApiVersion`), `corr` for an asynchronous call, `args` |
 | `return` | `fn`, `corr`, and one of `result` (`code`, `name`), `value` (`type`, `v`) or `void`; `out` for values written through pointers |
 | `callback` | `fn`, `corr`, `result`, `payload` |

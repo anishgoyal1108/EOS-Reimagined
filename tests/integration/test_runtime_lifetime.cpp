@@ -6,12 +6,16 @@
 #include <cstdlib>
 #include <cstdint>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
+#include "abandoned_call.h"
 #include "eos_connect.h"
 #include "eos_init.h"
+#include "eos_logging.h"
 #include "eos_presence.h"
 #include "eos_sdk.h"
 
@@ -44,6 +48,10 @@ struct runtime_api {
     decltype(&::EOS_Presence_RemoveNotifyOnPresenceChanged) remove_presence_changed = 0;
     decltype(&::EOS_Presence_AddNotifyJoinGameAccepted) add_join_game = 0;
     decltype(&::EOS_Presence_RemoveNotifyJoinGameAccepted) remove_join_game = 0;
+    decltype(&::EOS_Connect_AddNotifyLoginStatusChanged) add_login_status = 0;
+    decltype(&::EOS_Connect_RemoveNotifyLoginStatusChanged) remove_login_status = 0;
+    decltype(&::EOS_Logging_SetCallback) set_log_callback = 0;
+    decltype(&::EOS_Logging_SetLogLevel) set_log_level = 0;
 };
 
 class runtime_session {
@@ -70,6 +78,10 @@ public:
         EOSR_RESOLVE(remove_presence_changed, EOS_Presence_RemoveNotifyOnPresenceChanged)
         EOSR_RESOLVE(add_join_game, EOS_Presence_AddNotifyJoinGameAccepted)
         EOSR_RESOLVE(remove_join_game, EOS_Presence_RemoveNotifyJoinGameAccepted)
+        EOSR_RESOLVE(add_login_status, EOS_Connect_AddNotifyLoginStatusChanged)
+        EOSR_RESOLVE(remove_login_status, EOS_Connect_RemoveNotifyLoginStatusChanged)
+        EOSR_RESOLVE(set_log_callback, EOS_Logging_SetCallback)
+        EOSR_RESOLVE(set_log_level, EOS_Logging_SetLogLevel)
 #undef EOSR_RESOLVE
 
         EOS_InitializeOptions initialize_options = {};
@@ -170,6 +182,106 @@ void EOS_CALL block_in_login(const EOS_Connect_LoginCallbackInfo* info) {
         std::this_thread::yield();
     }
     state.exited.store(true);
+}
+
+void EOS_CALL leave_login(const EOS_Connect_LoginCallbackInfo* info) {
+    ++*static_cast<int*>(info->ClientData);
+    eosr_tests::leave_call();
+}
+
+void EOS_CALL leave_login_status(const EOS_Connect_LoginStatusChangedCallbackInfo* info) {
+    ++*static_cast<int*>(info->ClientData);
+    eosr_tests::leave_call();
+}
+
+void EOS_CALL count_login_status(const EOS_Connect_LoginStatusChangedCallbackInfo* info) {
+    ++*static_cast<int*>(info->ClientData);
+}
+
+struct ticking_state {
+    runtime_session* session;
+    bool leaves;
+    bool releases;
+    int calls;
+    int* others;
+    int others_during_the_call;
+};
+
+void EOS_CALL tick_in_login(const EOS_Connect_LoginCallbackInfo* info) {
+    ticking_state& state = *static_cast<ticking_state*>(info->ClientData);
+    ++state.calls;
+    state.session->api.tick(state.session->platform);
+    state.session->api.tick(state.session->platform);
+    state.others_during_the_call = *state.others;
+    if (state.releases) {
+        state.session->api.release(state.session->platform);
+    }
+    if (state.leaves) {
+        eosr_tests::leave_call();
+    }
+}
+
+struct released_elsewhere {
+    runtime_session* session;
+    std::shared_ptr<std::atomic<bool> > released;
+};
+
+void EOS_CALL leave_while_released(const EOS_Connect_LoginCallbackInfo* info) {
+    const released_elsewhere& state = *static_cast<released_elsewhere*>(info->ClientData);
+    runtime_session* const session = state.session;
+    const std::shared_ptr<std::atomic<bool> > released = state.released;
+    std::thread([session, released]() {
+        session->api.release(session->platform);
+        released->store(true);
+    }).detach();
+    while (session->api.get_connect(session->platform) != 0) {
+        std::this_thread::yield();
+    }
+    // The other thread waits for this handler from here on.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    eosr_tests::leave_call();
+}
+
+std::vector<std::string> g_log;
+
+void EOS_CALL keep_log(const EOS_LogMessage* message) {
+    g_log.push_back(message->Message);
+}
+
+// The library's log for one case.
+class kept_log {
+public:
+    explicit kept_log(runtime_session& session) : session_(session) {
+        g_log.clear();
+        session_.api.set_log_callback(keep_log);
+        session_.api.set_log_level(EOS_ELogCategory::EOS_LC_ALL_CATEGORIES,
+                                   EOS_ELogLevel::EOS_LOG_Warning);
+    }
+
+    ~kept_log() { session_.api.set_log_callback(0); }
+
+    std::size_t abandoned() const {
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < g_log.size(); ++i) {
+            count += g_log[i].find("never returned") != std::string::npos ? 1 : 0;
+        }
+        return count;
+    }
+
+private:
+    runtime_session& session_;
+};
+
+// From the same height each time, as a game's loop calls it.
+bool tick_returns(runtime_session& session) {
+    return eosr_tests::returns([&]() { session.api.tick(session.platform); });
+}
+
+EOS_NotificationId watch_login_status(runtime_session& session, int* calls,
+                                      EOS_Connect_OnLoginStatusChangedCallback handler) {
+    EOS_Connect_AddNotifyLoginStatusChangedOptions options = {};
+    options.ApiVersion = EOS_CONNECT_ADDNOTIFYLOGINSTATUSCHANGED_API_LATEST;
+    return session.api.add_login_status(session.connect, &options, calls, handler);
 }
 
 void EOS_CALL ignore_presence_changed(
@@ -402,4 +514,196 @@ TEST_CASE("a stale Presence handle cannot remove a colliding current notificatio
         "\"event\":\"JoinGameAccepted\",\"action\":\"remove\"");
     REQUIRE(join_removal != std::string::npos);
     CHECK(join_removal > current_join_call);
+}
+
+TEST_CASE("the tick after a completion that never returned delivers what waited") {
+    runtime_session session("runtime-abandoned-completion");
+    kept_log log(session);
+    EOS_Connect_LoginOptions login = session.login_options();
+    int left = 0;
+    int later = 0;
+    int status = 0;
+    REQUIRE(watch_login_status(session, &status, count_login_status) != EOS_INVALID_NOTIFICATIONID);
+    session.api.login(session.connect, &login, &left, leave_login);
+    session.api.login(session.connect, &login, &later, count_login);
+
+    CHECK_FALSE(tick_returns(session));
+    CHECK(left == 1);
+    CHECK(later == 0);
+    CHECK(log.abandoned() == 0);
+
+    CHECK(tick_returns(session));
+    CHECK(left == 1);
+    CHECK(later == 1);
+    CHECK(status == 1);
+    CHECK(log.abandoned() == 1);
+
+    session.api.login(session.connect, &login, &later, count_login);
+    CHECK(tick_returns(session));
+    CHECK(later == 2);
+    CHECK(log.abandoned() == 1);
+}
+
+TEST_CASE("the tick after a notification handler that never returned delivers what waited") {
+    runtime_session session("runtime-abandoned-notification");
+    kept_log log(session);
+    EOS_Connect_LoginOptions login = session.login_options();
+    int left = 0;
+    int later = 0;
+    int status = 0;
+    const EOS_NotificationId id = watch_login_status(session, &left, leave_login_status);
+    REQUIRE(id != EOS_INVALID_NOTIFICATIONID);
+    REQUIRE(watch_login_status(session, &status, count_login_status) != EOS_INVALID_NOTIFICATIONID);
+    session.api.login(session.connect, &login, &later, count_login);
+
+    for (int tick = 0; tick < 5 && left == 0; ++tick) {
+        tick_returns(session);
+    }
+    REQUIRE(left == 1);
+    CHECK(tick_returns(session));
+    CHECK(tick_returns(session));
+    CHECK(left == 1);
+    CHECK(later == 1);
+    CHECK(status == 1);
+    REQUIRE(log.abandoned() == 1);
+    CHECK(g_log.back().find("ConnectLoginStatusChanged") != std::string::npos);
+
+    // An unregister waits for a handler that runs; this one runs no more.
+    CHECK(eosr_tests::ends_on_another_thread(
+        [&]() { session.api.remove_login_status(session.connect, id); }));
+}
+
+TEST_CASE("a handler that called Tick and never returned is told from one that still runs") {
+    runtime_session session("runtime-abandoned-after-tick");
+    kept_log log(session);
+    EOS_Connect_LoginOptions login = session.login_options();
+    int later = 0;
+    ticking_state state = {&session, false, false, 0, &later, -1};
+    session.api.login(session.connect, &login, &state, tick_in_login);
+    session.api.login(session.connect, &login, &later, count_login);
+    CHECK(tick_returns(session));
+    CHECK(state.calls == 1);
+    CHECK(state.others_during_the_call == 0);
+    CHECK(later == 1);
+    CHECK(log.abandoned() == 0);
+
+    state.leaves = true;
+    session.api.login(session.connect, &login, &state, tick_in_login);
+    session.api.login(session.connect, &login, &later, count_login);
+    CHECK_FALSE(tick_returns(session));
+    CHECK(state.calls == 2);
+    CHECK(state.others_during_the_call == 1);
+    CHECK(later == 1);
+    CHECK(tick_returns(session));
+    CHECK(state.calls == 2);
+    CHECK(later == 2);
+    CHECK(log.abandoned() == 1);
+}
+
+TEST_CASE("two handlers in a row that never return cost one tick each") {
+    runtime_session session("runtime-abandoned-twice");
+    kept_log log(session);
+    EOS_Connect_LoginOptions login = session.login_options();
+    int left = 0;
+    int later = 0;
+    session.api.login(session.connect, &login, &left, leave_login);
+    session.api.login(session.connect, &login, &left, leave_login);
+    session.api.login(session.connect, &login, &later, count_login);
+    CHECK_FALSE(tick_returns(session));
+    CHECK_FALSE(tick_returns(session));
+    CHECK(tick_returns(session));
+    CHECK(left == 2);
+    CHECK(later == 1);
+    CHECK(log.abandoned() == 2);
+}
+
+TEST_CASE("a handler that released the platform and never returned leaves room for the next one") {
+    runtime_session session("runtime-abandoned-release");
+    EOS_Connect_LoginOptions login = session.login_options();
+    int later = 0;
+    ticking_state state = {&session, true, true, 0, &later, -1};
+    session.api.login(session.connect, &login, &state, tick_in_login);
+    CHECK_FALSE(tick_returns(session));
+    REQUIRE(state.calls == 1);
+    session.platform = session.api.create(&session.options);
+    REQUIRE(session.platform != 0);
+    session.connect = session.api.get_connect(session.platform);
+    REQUIRE(session.connect != 0);
+    session.api.login(session.connect, &login, &later, count_login);
+    CHECK(tick_returns(session));
+    CHECK(later == 1);
+}
+
+TEST_CASE("Release right after a handler that never returned ends the platform") {
+    runtime_session session("runtime-abandoned-then-release");
+    EOS_Connect_LoginOptions login = session.login_options();
+    int left = 0;
+    session.api.login(session.connect, &login, &left, leave_login);
+    CHECK_FALSE(tick_returns(session));
+    session.api.release(session.platform);
+    session.platform = session.api.create(&session.options);
+    CHECK(session.platform != 0);
+}
+
+TEST_CASE("Release that waits for a handler goes on once the handler is known to be gone") {
+    runtime_session session("runtime-abandoned-while-released");
+    EOS_Connect_LoginOptions login = session.login_options();
+    released_elsewhere state = {&session, std::shared_ptr<std::atomic<bool> >(
+                                              new std::atomic<bool>(false))};
+    session.api.login(session.connect, &login, &state, leave_while_released);
+    CHECK_FALSE(tick_returns(session));
+    CHECK_FALSE(state.released->load());
+    CHECK(tick_returns(session));
+    for (int attempt = 0; attempt < 3000 && !state.released->load(); ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(state.released->load());
+    session.platform = session.api.create(&session.options);
+    CHECK(session.platform != 0);
+}
+
+TEST_CASE("Release on another thread does not wait for a handler that never returned") {
+    runtime_session session("runtime-abandoned-cross-thread");
+    EOS_Connect_LoginOptions login = session.login_options();
+    int left = 0;
+    session.api.login(session.connect, &login, &left, leave_login);
+    CHECK_FALSE(tick_returns(session));
+    CHECK(tick_returns(session));
+    REQUIRE(eosr_tests::ends_on_another_thread(
+        [&]() { session.api.release(session.platform); }));
+    session.platform = 0;
+}
+
+TEST_CASE("the trace has one line for a handler that never returned") {
+    const std::size_t separator = g_library_path.find_last_of("/\\");
+    const std::string base = (separator == std::string::npos ? std::string(".")
+                                                             : g_library_path.substr(0, separator)) +
+                             "/runtime-lifetime-abandoned-trace";
+    const std::string data = base + "/data";
+    const std::string run = base + "/run";
+    make_directory(base);
+    make_directory(data);
+    make_directory(run);
+    std::remove((run + "/trace.jsonl").c_str());
+    std::remove((run + "/runtime.json").c_str());
+    scoped_environment data_env("EOSR_DATA_DIR", data.c_str());
+    scoped_environment run_env("EOSR_RUN_DIR", run.c_str());
+    scoped_environment trace_env("EOSR_TRACE", "errors");
+    {
+        runtime_session session("runtime-abandoned-trace");
+        kept_log log(session);
+        EOS_Connect_LoginOptions login = session.login_options();
+        int left = 0;
+        session.api.login(session.connect, &login, &left, leave_login);
+        CHECK_FALSE(tick_returns(session));
+        CHECK(tick_returns(session));
+        CHECK(tick_returns(session));
+        CHECK(log.abandoned() == 1);
+    }
+    const std::string trace = read_file(run + "/trace.jsonl");
+    const std::string line =
+        "\"kind\":\"meta\",\"event\":\"callback_abandoned\",\"source\":\"EOS_Connect_Login\"";
+    const std::size_t first = trace.find(line);
+    REQUIRE(first != std::string::npos);
+    CHECK(trace.find("callback_abandoned", first + line.size()) == std::string::npos);
 }

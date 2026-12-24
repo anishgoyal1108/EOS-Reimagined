@@ -52,8 +52,7 @@ public:
     platform_tick_scope& operator=(const platform_tick_scope&) = delete;
 
 private:
-    std::unique_lock<std::recursive_mutex>* previous_gate_;
-    platform_generation* previous_generation_;
+    platform_generation* generation_; // null inside a tick that still runs, where Tick does nothing
 };
 
 class platform_external_callback_scope {
@@ -69,6 +68,7 @@ public:
 private:
     std::unique_lock<std::recursive_mutex>* gate_;
     platform_generation* generation_;
+    const void* tick_frame_;
     bool admitted_;
     bool unlocked_;
 };

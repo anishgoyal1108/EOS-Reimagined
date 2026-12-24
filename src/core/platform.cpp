@@ -204,6 +204,15 @@ void sdk_platform::tick() {
     }
 }
 
+std::string sdk_platform::finish_abandoned_tick() {
+    if (tick_depth_ == 0) {
+        return std::string();
+    }
+    const std::string handler = cb_manager_.finish_abandoned_tick();
+    tick_depth_ = 0;
+    return handler;
+}
+
 EOS_EResult sdk_platform::set_application_status(EOS_EApplicationStatus status) {
     if (
         status != EOS_EApplicationStatus::EOS_AS_BackgroundConstrained &&
