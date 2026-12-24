@@ -188,6 +188,6 @@ jobs:
           xvfb-run -a wine extracted/eos-reimagined-manager-v0.1.0-alpha.1-windows-x86_64/EOSReimaginedManager.exe --smoke-test
       - uses: actions/upload-artifact@v4
         with:
-          name: eosr-manager-phase2-packages
+          name: eosr-manager-packages
           path: dist-manager/
           if-no-files-found: error

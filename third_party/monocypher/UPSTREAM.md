@@ -1,13 +1,13 @@
 # Monocypher — vendored upstream
 
 Vendored for the elliptic-curve (X25519) and AEAD (ChaCha20-Poly1305) primitives used by the
-Authenticated Mesh Identity milestone (`wiki/developers/internals/adr/0001-authenticated-mesh-identity.qmd`). We do not
+authenticated mesh identity (`wiki/developers/internals/adr/0001-authenticated-mesh-identity.qmd`). We do not
 hand-roll these; see the ADR for the rationale.
 
 - **Version:** 4.0.3
 - **Upstream:** https://monocypher.org/  (author: Loup Vaillant)
 - **Release page:** https://github.com/LoupVaillant/Monocypher/releases/tag/4.0.3
-- **Fetched:** 2026-07-13, from https://monocypher.org/download/monocypher-4.0.3.tar.gz
+- **Fetched from:** https://monocypher.org/download/monocypher-4.0.3.tar.gz
 - **Licence:** dual BSD-2-Clause / CC0-1.0 (see `LICENCE.md`). We use it under either.
 
 ## Integrity
