@@ -65,8 +65,8 @@ room's name and no voice.
 **Friends.** Every player this game has met is a friend. A player who leaves stays one and is offline.
 There are no blocked users.
 
-**UserInfo.** Names of the connected players, and the local player's name and language from the
-[configuration](../../users/configuration.qmd).
+**UserInfo.** Names of the players this game has met, also of those who left, and the local player's name and
+language from the [configuration](../../users/configuration.qmd).
 
 **UI.** Nothing is ever shown, and the calls say so. Settings are kept and given back. The accepted-to-join
 notifications of Presence, Sessions and Lobby fire through the [companion](companion-client.qmd).

@@ -148,7 +148,6 @@ void sdk_userinfo::emu_init() {
     callbacks_.register_frame(this);
     callbacks_.register_callbacks(this);
     network_.register_listener(message_type::peer_connected, this);
-    network_.register_listener(message_type::peer_disconnected, this);
     registered_ = true;
 }
 
@@ -157,7 +156,6 @@ void sdk_userinfo::emu_deinit() {
         return;
     }
     network_.unregister_listener(message_type::peer_connected, this);
-    network_.unregister_listener(message_type::peer_disconnected, this);
     callbacks_.unregister_callbacks(this);
     callbacks_.unregister_frame(this);
     epic_to_peer_.clear();
@@ -198,13 +196,18 @@ std::string sdk_userinfo::epic_for_display_name(const std::string& display_name)
     if (display_name == settings_.username()) {
         return settings_.epic_account_id();
     }
+    std::string departed;
     std::map<std::string, std::string>::const_iterator it = epic_to_peer_.begin();
     for (; it != epic_to_peer_.end(); ++it) {
-        if (connect_.peer_display_name(it->second) == display_name) {
+        if (connect_.peer_display_name(it->second) != display_name) {
+            continue;
+        }
+        if (connect_.is_known_peer(it->second)) {
             return it->first;
         }
+        departed = it->first;
     }
-    return std::string();
+    return departed;
 }
 
 void sdk_userinfo::deliver_query(void* client_data, completion_delegate delegate, EOS_EResult code,
@@ -473,18 +476,6 @@ bool sdk_userinfo::on_network_message(const net_envelope& message) {
         const std::string epic(message.payload.begin(), message.payload.end());
         if (!epic.empty() && epic != settings_.epic_account_id()) {
             epic_to_peer_[epic] = message.source_id;
-        }
-        return true;
-    }
-    if (message.type_tag == static_cast<u16>(message_type::peer_disconnected)) {
-        // The disconnect carries no epic id, so we drop the entry that pointed at this peer.
-        std::map<std::string, std::string>::iterator it = epic_to_peer_.begin();
-        while (it != epic_to_peer_.end()) {
-            if (it->second == message.source_id) {
-                epic_to_peer_.erase(it++);
-            } else {
-                ++it;
-            }
         }
         return true;
     }

@@ -160,6 +160,7 @@ void sdk_connect::emu_deinit() {
     callbacks_.unregister_frame(this);
     local_users_.clear();
     peers_.clear();
+    names_.clear();
     pending_status_changes_.clear();
     device_id_exists_ = false;
     registered_ = false;
@@ -673,8 +674,8 @@ bool sdk_connect::is_known_peer(const std::string& product_user_id) const {
 }
 
 std::string sdk_connect::peer_display_name(const std::string& product_user_id) const {
-    std::map<std::string, std::string>::const_iterator it = peers_.find(product_user_id);
-    return (it != peers_.end()) ? it->second : std::string();
+    std::map<std::string, std::string>::const_iterator it = names_.find(product_user_id);
+    return (it != names_.end()) ? it->second : std::string();
 }
 
 EOS_NotificationId sdk_connect::add_notify_login_status_changed(
@@ -824,6 +825,7 @@ bool sdk_connect::on_network_message(const net_envelope& message) {
         infos.product_user_id.empty() || infos.product_user_id == message.source_id;
     if (speaks_for_itself) {
         peers_[message.source_id] = infos.display_name;
+        names_[message.source_id] = infos.display_name;
     }
     // A peer asking who we are gets an answer; a peer answering us does not need another.
     if (message.type_tag == static_cast<u16>(message_type::connect_request) && is_logged_in()) {

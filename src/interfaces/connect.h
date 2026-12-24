@@ -88,7 +88,7 @@ public:
     // A host refuses a join from a player it has never met.
     bool is_known_peer(const std::string& product_user_id) const;
 
-    // Empty if unknown. Keyed by the proven id, so the name is the one everyone sees.
+    // The last known name, or empty. Keyed by the proven id, so the name is the one everyone sees.
     std::string peer_display_name(const std::string& product_user_id) const;
 
     EOS_NotificationId add_notify_login_status_changed(
@@ -143,8 +143,10 @@ private:
 
     // Our user at index 0; empty when not logged in. Peers are not counted here.
     std::vector<EOS_ProductUserId> local_users_;
-    // ProductUserId to display name.
+    // ProductUserId to display name, for the connected players.
     std::map<std::string, std::string> peers_;
+    // The last name of every player met; one who left stays a friend.
+    std::map<std::string, std::string> names_;
     std::vector<status_transition> pending_status_changes_;
     // The players of each mapping query that waits for its callback.
     std::map<const frame_result*, std::vector<EOS_ProductUserId> > pending_mapping_queries_;

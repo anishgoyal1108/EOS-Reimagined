@@ -103,6 +103,7 @@ struct userinfo_fixture {
         event.type_tag = static_cast<u16>(message_type::peer_disconnected);
         event.source_id = peer_puid;
         event.game_id = settings.product_id();
+        connect.on_network_message(event);
         userinfo.on_network_message(event);
     }
 
@@ -238,12 +239,56 @@ TEST_CASE("an account we have never met is not found") {
     CHECK((out == 0)); // the header promises the out pointer is cleared on failure
 }
 
-TEST_CASE("a departed peer's info is no longer resolvable") {
+TEST_CASE("a friend who left keeps the name") {
     userinfo_fixture fx;
     fx.meets(peer_puid, peer_epic, "Kasparov");
-    CHECK(fx.query(fx.id(peer_epic)) == EOS_EResult::EOS_Success);
     fx.leaves(peer_puid);
-    CHECK(fx.query(fx.id(peer_epic)) == EOS_EResult::EOS_NotFound);
+    CHECK_FALSE(fx.connect.is_known_peer(peer_puid));
+    CHECK(fx.query(fx.id(peer_epic)) == EOS_EResult::EOS_Success);
+
+    EOS_UserInfo_CopyUserInfoOptions options = {};
+    options.ApiVersion = EOS_USERINFO_COPYUSERINFO_API_LATEST;
+    options.LocalUserId = fx.me();
+    options.TargetUserId = fx.id(peer_epic);
+    EOS_UserInfo* out = 0;
+    REQUIRE(fx.userinfo.copy_user_info(&options, &out) == EOS_EResult::EOS_Success);
+    REQUIRE((out != 0));
+    CHECK(std::string(out->DisplayName) == "Kasparov");
+    release_user_info(out);
+
+    fx.meets(peer_puid, peer_epic, "Karpov");
+    REQUIRE(fx.userinfo.copy_user_info(&options, &out) == EOS_EResult::EOS_Success);
+    REQUIRE((out != 0));
+    CHECK(std::string(out->DisplayName) == "Karpov");
+    release_user_info(out);
+}
+
+TEST_CASE("a name finds the connected player before one who left") {
+    userinfo_fixture fx;
+    const std::string other_puid = "22222222222222222222222222222222";
+    const std::string other_epic = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    fx.meets(peer_puid, peer_epic, "Kasparov");
+    fx.meets(other_puid, other_epic, "Kasparov");
+
+    EOS_UserInfo_QueryUserInfoByDisplayNameOptions options = {};
+    options.ApiVersion = EOS_USERINFO_QUERYUSERINFOBYDISPLAYNAME_API_LATEST;
+    options.LocalUserId = fx.me();
+    options.DisplayName = "Kasparov";
+    fx.leaves(peer_puid);
+    fx.userinfo.query_user_info_by_display_name(&options, 0, on_query_by_name);
+    fx.callbacks.tick();
+    CHECK(g_by_name_target == other_epic);
+
+    fx.leaves(other_puid);
+    fx.meets(peer_puid, peer_epic, "Kasparov");
+    fx.userinfo.query_user_info_by_display_name(&options, 0, on_query_by_name);
+    fx.callbacks.tick();
+    CHECK(g_by_name_target == peer_epic);
+
+    fx.leaves(peer_puid);
+    fx.userinfo.query_user_info_by_display_name(&options, 0, on_query_by_name);
+    fx.callbacks.tick();
+    CHECK(g_by_name_result == EOS_EResult::EOS_Success);
 }
 
 TEST_CASE("a display name resolves back to its epic account id") {

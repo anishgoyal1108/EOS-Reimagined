@@ -2240,18 +2240,17 @@ TEST_CASE("two instances become friends over the mesh with names and stay friend
 
     const int updates_before_hangup = g_e2e_updates;
     bob.stop();
-    // His info is no longer resolvable, which shows that the hangup was heard.
-    EOS_EResult info_result = EOS_EResult::EOS_Success;
-    EOS_UserInfo* gone = 0;
-    for (int i = 0; i < 400 && info_result == EOS_EResult::EOS_Success; i++) {
+    const std::string bob_id = bob.settings.product_user_id();
+    for (int i = 0; i < 400 && alice.connect.is_known_peer(bob_id); i++) {
         alice.net.cb_run_frame();
         alice.cb.tick();
-        info_result = alice.userinfo.copy_user_info(&copy, &gone);
-        release_user_info(gone);
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    CHECK(info_result == EOS_EResult::EOS_NotFound);
-    CHECK((gone == 0));
+    CHECK_FALSE(alice.connect.is_known_peer(bob_id));
+    EOS_UserInfo* kept = 0;
+    REQUIRE(alice.userinfo.copy_user_info(&copy, &kept) == EOS_EResult::EOS_Success);
+    CHECK(std::string(kept->DisplayName) == "Bob");
+    release_user_info(kept);
     alice.cb.tick();
     CHECK(alice.friend_count() == 1);
     CHECK(alice.friends.get_status(&gs) == EOS_EFriendsStatus::EOS_FS_Friends);

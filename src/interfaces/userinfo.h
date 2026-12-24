@@ -86,7 +86,7 @@ private:
     bool is_local_user(EOS_EpicAccountId id) const;
     // Resolve a target Epic account id to its record. Returns false if we hold nothing for it.
     bool resolve(const std::string& epic_id, user_record& out) const;
-    // The Epic account id that announced `display_name`, or empty if none has.
+    // The Epic account id that announced `display_name`, a connected player first, or empty if none has.
     std::string epic_for_display_name(const std::string& display_name) const;
     void deliver_query(void* client_data, completion_delegate delegate, EOS_EResult code,
                        const std::string& local, const std::string& target);
@@ -96,7 +96,7 @@ private:
     message_router& network_;
     sdk_connect& connect_;
 
-    // Epic account id to product user id, by which the Connect roster holds the name.
+    // Epic account id to product user id, by which the Connect roster holds the name. One who left stays.
     std::map<std::string, std::string> epic_to_peer_;
     bool registered_;
 };
