@@ -5,31 +5,31 @@ $web-font-path: "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600
 $font-family-sans-serif: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 $font-family-monospace: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
-// Brand palette (from the logo gradient).
+// Brand palette (from the logo gradient). Without !default these would win over theme-dark.scss.
 $eosr-teal: #14b8a6;
 $eosr-sky: #38bdf8;
 $eosr-indigo: #6366f1;
 $eosr-navy: #0c1526;
 
-$primary: #0d9488;
-$secondary: #64748b;
-$link-color: #0f766e;
-$code-color: #0f766e;
-$code-bg: #f0f5f4;
+$primary: #0d9488 !default;
+$secondary: #64748b !default;
+$link-color: #0f766e !default;
+$code-color: #0f766e !default;
+$code-bg: #f0f5f4 !default;
 
 // A dark navbar in both color schemes keeps the brand consistent.
-$navbar-bg: $eosr-navy;
-$navbar-fg: #dbe4ee;
-$navbar-hl: #5eead4;
+$navbar-bg: $eosr-navy !default;
+$navbar-fg: #dbe4ee !default;
+$navbar-hl: #5eead4 !default;
 
-$border-radius: 0.5rem;
-$table-border-color: #dbe3ec;
+$border-radius: 0.5rem !default;
+$table-border-color: #dbe3ec !default;
 
-$sidebar-fg: #334155;
-$toc-color: #64748b;
-$toc-active-border: $eosr-teal;
+$sidebar-fg: #334155 !default;
+$toc-color: #64748b !default;
+$toc-active-border: $eosr-teal !default;
 
-$callout-border-width: 4px;
+$callout-border-width: 4px !default;
 
 /*-- scss:rules --*/
 
@@ -85,6 +85,12 @@ pre:not(.sourceCode) {
   border-radius: 0.5rem;
 }
 
+// Joined letters would show "-<" and "--" as something else than what is typed.
+code,
+pre {
+  font-variant-ligatures: none;
+}
+
 p code:not(.sourceCode),
 li code:not(.sourceCode),
 td code:not(.sourceCode),
@@ -107,6 +113,18 @@ th code:not(.sourceCode) {
 .quarto-announcement {
   background: linear-gradient(90deg, rgba(20, 184, 166, 0.14), rgba(99, 102, 241, 0.14));
   font-size: 0.925em;
+}
+
+// On a phone a wide table scrolls inside its own box.
+@media (max-width: 767px) {
+  .table {
+    display: block;
+    overflow-x: auto;
+
+    td:last-child {
+      min-width: 12rem;
+    }
+  }
 }
 
 .nav-footer {
