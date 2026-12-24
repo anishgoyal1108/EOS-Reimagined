@@ -196,12 +196,10 @@ may publish an owner-signed handoff when migration is enabled and no admission i
 `PromoteMember` uses the same signed authority chain. An abrupt owner disconnect has no such signed
 handoff and therefore closes the cached Lobby fail-closed instead of electing a host locally.
 
-Lobby fan-out currently submits one unicast per member and does not retry a local router
-queue-capacity rejection. Once a terminal or snapshot frame is accepted by the authenticated TCP
-queue, transport delivery is reliable, but a rejected Destroy/Kick/Update send can leave that member
-with stale local state until a later authoritative interaction or disconnect. Healthy-queue E2E and
-fault-ordering tests cover accepted frames; they do not establish atomic fan-out under local output
-backpressure.
+Lobby fan-out submits one unicast per member. A snapshot or terminal frame that the local router has no
+room for waits in a bounded outbox and is sent again every 250 ms; a newer one for the same Lobby takes
+its place. A member whose outbox is full is disconnected, so it cannot stay on stale state. Fan-out is
+not atomic: members can learn of one change at different times.
 
 Every interface payload decoder requires exact end-of-input before it mutates state. Lobby wire
 collections additionally cap members, Lobby attributes, member attributes, and unique search keys at
