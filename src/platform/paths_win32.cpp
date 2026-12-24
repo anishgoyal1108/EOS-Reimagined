@@ -223,9 +223,12 @@ bool loaded_module_path(std::string& out) {
     return false;
 }
 
-bool append_file(const std::string& path, const std::string& data) {
+bool append_file(const std::string& path, const std::string& data, bool* opened) {
     const HANDLE file = CreateFileA(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, 0, OPEN_ALWAYS,
                                     FILE_ATTRIBUTE_NORMAL, 0);
+    if (opened != 0) {
+        *opened = file != INVALID_HANDLE_VALUE;
+    }
     if (file == INVALID_HANDLE_VALUE) {
         return false;
     }

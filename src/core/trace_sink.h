@@ -49,12 +49,18 @@ private:
     bool open_locked(const std::string& run_dir, trace_level level, u64 max_bytes,
                      u32 max_rotated_files, trace_meta_source* meta, dir_mode mode);
     void write_line_locked(const std::string& line);
+    // Leaves the lines in the buffer when the file cannot be opened.
     void flush_locked();
+    // Whether a line of this size may join the lines that wait for the file.
+    bool can_wait_locked(u64 needed);
     // `needed` is the size of the line that waits for room.
     void rotate_locked(u64 needed);
     // Null when trace.jsonl has made way, else what failed; a later call goes on from there.
     const char* move_files_locked();
     bool remove_oldest_locked();
+    // Removes old files until `needed` bytes fit below the limit; false when they still do not.
+    bool make_room_locked(u64 needed);
+    u64 disk_limit_locked() const;
     u64 total_bytes_locked() const;
     void append_locked(const std::string& line);
     void emit_meta_locked(const std::string& event, const std::vector<trace_field>& fields);
@@ -71,6 +77,10 @@ private:
     trace_meta_source* meta_;
     std::string buffer_;         // whole lines not yet flushed
     u64 current_bytes_;          // bytes in trace.jsonl, flushed plus buffered
+    bool waiting_;               // the last flush could not open trace.jsonl
+    bool wait_logged_;           // once a run, or a program that looks at each change fills the log
+    u64 left_out_lines_;         // did not fit into the buffer during this wait
+    u64 left_out_bytes_;
     u64 rotate_at_;              // size of trace.jsonl at which the next rotation is tried
     bool rotation_delayed_;      // a file could not be moved; trace.jsonl grows meanwhile
     std::vector<u64> rotated_sizes_;  // sizes of trace.1.jsonl .. trace.N.jsonl, 0 where there is none

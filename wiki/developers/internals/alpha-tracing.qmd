@@ -40,7 +40,7 @@ Each line is one JSON object with these fields:
 
 | `kind` | Fields |
 |---|---|
-| `meta` | `run_start`, `rotate` (with `dropped_files` and `dropped_bytes`), `rotate_delayed` and `stopped` (with `reason`), `profile` (own `peer_fp`), `config` (a setting that was not taken: field, source, reason, action), `shutdown` |
+| `meta` | `run_start`, `rotate` (with `dropped_files` and `dropped_bytes`), `rotate_delayed` and `stopped` (with `reason`), `lines_dropped` (with `dropped_lines` and `dropped_bytes`), `profile` (own `peer_fp`), `config` (a setting that was not taken: field, source, reason, action), `shutdown` |
 | `call` | `fn`, `api` (the `ApiVersion`), `corr` for an asynchronous call, `args` |
 | `return` | `fn`, `corr`, and one of `result` (`code`, `name`), `value` (`type`, `v`) or `void`; `out` for values written through pointers |
 | `callback` | `fn`, `corr`, `result`, `payload` |
@@ -80,5 +80,11 @@ sharing leaves both out, and of `stdout.log` it holds only the size and the hash
 - All files together stay under `trace_max_bytes` times (`trace_max_rotated_files` + 1), or twice
   `trace_max_bytes` if no old files are kept. If that is reached and no file can be moved or removed, `stopped` is
   the last record.
-- If writing fails, the trace turns itself off, says so once in the game's log, and the game goes on.
+- If `trace.jsonl` cannot be opened, on Windows because another program has it open and does not share writing,
+  the records wait in memory and are written at the first tick at which it can. At most 4 MiB wait, or
+  `trace_max_bytes` if that is less. After that new records are left out; `lines_dropped` stands where they are
+  missing and counts them. If the file is still held at the end, the waiting records are lost, and the game's log
+  says how many. So close a viewer that locks the file before you leave the game.
+- If a write into the open file fails, for example on a full disk, the trace turns itself off, says so once
+  in the game's log, and the game goes on.
 - A process has one run. A second `EOS_Initialize` does not start another.

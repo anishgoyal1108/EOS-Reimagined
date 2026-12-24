@@ -3,7 +3,9 @@
 #if defined(_WIN32)
 #include <windows.h>
 #else
+#include <csignal>
 #include <fstream>
+#include <sys/resource.h>
 #endif
 
 #include <cstdio>
@@ -188,6 +190,43 @@ struct open_reader {
     }
 };
 #endif
+
+// Keeps trace.jsonl from being opened: a reader that shares reading alone, on Linux a folder in its place.
+struct held_file {
+#if defined(_WIN32)
+    HANDLE handle;
+    explicit held_file(const std::string& path)
+        : handle(CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING,
+                             FILE_ATTRIBUTE_NORMAL, 0)) {
+        REQUIRE(handle != INVALID_HANDLE_VALUE);
+    }
+    ~held_file() { CloseHandle(handle); }
+#else
+    std::string path;
+    explicit held_file(const std::string& at) : path(at) {
+        REQUIRE(platform::rename_file(path, path + ".aside"));
+        REQUIRE(platform::make_directories(path));
+    }
+    ~held_file() {
+        std::remove(path.c_str());
+        platform::rename_file(path + ".aside", path);
+    }
+#endif
+};
+
+// Leaves a flushed trace.jsonl and one line in the buffer, also when that line made a new file.
+void begin_with_a_line(trace_sink& sink, sink_fixture& fx) {
+    do {
+        sink.flush();
+        write_numbered(sink, fx.meta, 1);
+    } while (!file_exists(fx.file("trace.jsonl")));
+}
+
+u64 number_after(const std::string& text, const std::string& key) {
+    const std::size_t at = text.find(key);
+    REQUIRE(at != std::string::npos);
+    return std::strtoull(text.c_str() + at + key.size(), 0, 10);
+}
 
 } // namespace
 
@@ -412,19 +451,231 @@ TEST_CASE("an open failure produces one best-effort diagnostic") {
     CHECK(sink_logs[0].find("trace") != std::string::npos);
 }
 
-TEST_CASE("a write failure disables the sink once, without crashing") {
-    sink_fixture fx("write-failure");
+TEST_CASE("a run folder that is away for a while loses no line") {
+    sink_fixture fx("folder-away");
     trace_sink sink;
     REQUIRE(sink.open(fx.dir, trace_level::full, 65536, 8, &fx.meta));
     sink.flush();
-    // The run directory disappears mid-run; the next flush cannot write and must disable the sink.
     REQUIRE(platform::rename_file(fx.dir, fx.dir + "-gone"));
     sink.write(trace_level::full, "{\"after\":1}");
     sink.flush();
-    CHECK_FALSE(sink.active());
-    sink.write(trace_level::full, "{\"more\":1}"); // still a safe no-op
+    CHECK(sink.active());
+    REQUIRE(platform::rename_file(fx.dir + "-gone", fx.dir));
+    sink.write(trace_level::full, "{\"more\":1}");
     sink.close();
-    platform::rename_file(fx.dir + "-gone", fx.dir); // restore for a re-run
+    const std::string text = slurp(fx.file("trace.jsonl"));
+    CHECK(count(text, "\n") == 4);
+    CHECK(text.find("{\"after\":1}\n{\"more\":1}\n") != std::string::npos);
+}
+
+TEST_CASE("lines wait while trace.jsonl cannot be opened and are written in order") {
+    sink_fixture fx("held");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    begin_log_capture();
+    for (int round = 0; round < 2; round++) {
+        write_numbered(sink, fx.meta, 5);
+        sink.flush();
+        held_file held(fx.file("trace.jsonl"));
+        for (int i = 0; i < 5; i++) {
+            write_numbered(sink, fx.meta, 3);
+            sink.flush();
+        }
+        CHECK(sink.active());
+    }
+    sink.close();
+    end_log_capture();
+    REQUIRE(sink_logs.size() == 1); // not one for each try or each wait
+    CHECK(sink_logs[0].find("wait in memory") != std::string::npos);
+
+    const std::string text = slurp(fx.file("trace.jsonl"));
+    CHECK(count(text, "\n") == fx.meta.seq);
+    CHECK(counts_up_from(numbers_in(text), 0));
+    CHECK(count(text, "lines_dropped") == 0);
+    CHECK(text.find("\"event\":\"shutdown\"") != std::string::npos);
+}
+
+TEST_CASE("four megabytes wait at most and one record counts the lines left out") {
+    sink_fixture fx("held-long");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, 64 * 1024 * 1024, 8, &fx.meta));
+    sink.flush();
+    begin_log_capture();
+    {
+        held_file held(fx.file("trace.jsonl"));
+        for (int i = 0; i < 50; i++) {
+            write_numbered(sink, fx.meta, 100);
+            sink.flush();
+        }
+        sink.write(trace_level::full, "{\"seq\":" + std::to_string(fx.meta.seq++) + "}"); // would still fit
+    }
+    CHECK(sink.active());
+    sink.flush();
+    write_numbered(sink, fx.meta, 10);
+    sink.close();
+    end_log_capture();
+    REQUIRE(sink_logs.size() == 2);
+    CHECK(sink_logs[1].find("left out") != std::string::npos);
+
+    const std::string text = slurp(fx.file("trace.jsonl"));
+    CHECK(count(text, "\"event\":\"lines_dropped\"") == 1);
+    const u64 dropped = number_after(text, "\"dropped_lines\":");
+    const u64 waited = 5000 - (dropped - 1);
+    CHECK(waited * 1000 <= 4 * 1024 * 1024);
+    CHECK((waited + 1) * 1000 > 4 * 1024 * 1024);
+    CHECK(number_after(text, "\"dropped_bytes\":") == (dropped - 1) * 1000 + 13);
+    const std::vector<u64> numbers = numbers_in(text);
+    REQUIRE(numbers.size() == waited + 13); // with run_start, the count itself, ten lines and shutdown
+    CHECK(counts_up_from(std::vector<u64>(numbers.begin(), numbers.begin() + waited + 1), 0));
+    CHECK(counts_up_from(std::vector<u64>(numbers.begin() + waited + 1, numbers.end()), 5002));
+    CHECK(text.find("lines_dropped") > text.find("\"seq\":" + std::to_string(waited) + ","));
+}
+
+TEST_CASE("each wait counts the lines it left out from zero") {
+    sink_fixture fx("held-twice");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    begin_log_capture();
+    const int lines[] = {100, 80};
+    for (int round = 0; round < 2; round++) {
+        begin_with_a_line(sink, fx);
+        {
+            held_file held(fx.file("trace.jsonl"));
+            sink.flush();
+            write_numbered(sink, fx.meta, lines[round] - 1);
+        }
+        sink.flush();
+    }
+    sink.close();
+    end_log_capture();
+    CHECK(sink_logs.size() == 3);
+    const std::string text = fx.all_files();
+    CHECK(count(text, "\"dropped_lines\":35,\"dropped_bytes\":35000}") == 1); // 65 lines are 64 KiB
+    CHECK(count(text, "\"dropped_lines\":15,\"dropped_bytes\":15000}") == 1);
+    CHECK(count(text, "lines_dropped") == 2);
+    CHECK(numbers_in(text).size() + 50 == fx.meta.seq);
+}
+
+TEST_CASE("a file that is held to the end costs the last lines and the log counts them") {
+    sink_fixture fx("held-to-end");
+    sink_fixture next("held-to-end-next");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    write_numbered(sink, fx.meta, 10);
+    sink.flush();
+    begin_log_capture();
+    {
+        held_file held(fx.file("trace.jsonl"));
+        write_numbered(sink, fx.meta, 1);
+        sink.flush();
+        write_numbered(sink, fx.meta, 99);
+        sink.close();
+    }
+    end_log_capture();
+    REQUIRE(sink_logs.size() == 3);
+    CHECK(sink_logs[2].find("last 100 lines are lost") != std::string::npos);
+    const std::string text = slurp(fx.file("trace.jsonl"));
+    CHECK(count(text, "\n") == 11);
+    CHECK(text.find("shutdown") == std::string::npos);
+
+    REQUIRE(sink.open(next.dir, trace_level::full, file_cap, 8, &next.meta));
+    write_numbered(sink, next.meta, 10);
+    sink.close();
+    const std::string fresh = slurp(next.file("trace.jsonl"));
+    CHECK(count(fresh, "\n") == 12);
+    CHECK(count(fresh, "lines_dropped") == 0);
+}
+
+TEST_CASE("a file that is taken at the very end is told in the log") {
+    sink_fixture fx("held-at-close");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    write_numbered(sink, fx.meta, 10);
+    sink.flush();
+    write_numbered(sink, fx.meta, 5);
+    begin_log_capture();
+    {
+        held_file held(fx.file("trace.jsonl"));
+        sink.close();
+    }
+    end_log_capture();
+    REQUIRE(sink_logs.size() == 1);
+    CHECK(sink_logs[0].find("last 6 lines are lost") != std::string::npos);
+    CHECK_FALSE(sink.active());
+}
+
+TEST_CASE("a rotation that comes due while lines wait is made afterwards") {
+    sink_fixture fx("held-rotation");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    write_numbered(sink, fx.meta, 50);
+    sink.flush();
+    {
+        held_file held(fx.file("trace.jsonl"));
+        write_numbered(sink, fx.meta, 60); // the refused write is the rotation's own
+        CHECK_FALSE(file_exists(fx.numbered(1)));
+    }
+    write_numbered(sink, fx.meta, 1);
+    CHECK(count(slurp(fx.file("trace.jsonl")), "\n") == 51); // tried again at a flush, not at each line
+    sink.flush();
+    CHECK_FALSE(file_exists(fx.numbered(1)));
+    write_numbered(sink, fx.meta, 1);
+    CHECK(file_exists(fx.numbered(1)));
+    sink.close();
+    const std::string text = fx.all_files();
+    CHECK(count(text, "\"event\":\"rotate\"") == 1);
+    CHECK(count(text, "rotate_delayed") == 0);
+    CHECK(count(text, "lines_dropped") == 0);
+    const std::vector<u64> numbers = numbers_in(text);
+    CHECK(numbers.size() == fx.meta.seq);
+    CHECK(counts_up_from(numbers, 0));
+}
+
+TEST_CASE("lines that wait take the room of old files and never more than the limit") {
+    sink_fixture fx("held-full");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 2, &fx.meta));
+    write_numbered(sink, fx.meta, 250);
+    for (int i = 0; i < 20; i++) {
+        begin_with_a_line(sink, fx);
+        {
+            held_file held(fx.file("trace.jsonl"));
+            sink.flush();
+            write_numbered(sink, fx.meta, 59);
+        }
+        sink.flush();
+        CHECK(fx.all_files().size() <= 3 * file_cap);
+    }
+    CHECK(sink.active());
+    sink.close();
+    const std::string text = fx.all_files();
+    CHECK(count(text, "lines_dropped") == 0);
+    const std::vector<u64> numbers = numbers_in(text);
+    REQUIRE_FALSE(numbers.empty());
+    CHECK(counts_up_from(numbers, numbers.front()));
+    CHECK(numbers.back() + 1 == fx.meta.seq);
+}
+
+TEST_CASE("lines without room on the disk are left out while they wait") {
+    sink_fixture fx("held-no-room");
+    folder_in_the_way blocker(fx.numbered(1));
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 2, &fx.meta));
+    write_numbered(sink, fx.meta, 150);
+    sink.flush();
+    {
+        held_file held(fx.file("trace.jsonl"));
+        write_numbered(sink, fx.meta, 60);
+    }
+    sink.flush();
+    CHECK(slurp(fx.file("trace.jsonl")).size() <= 3 * file_cap);
+    CHECK(slurp(fx.file("trace.jsonl")).size() > 5 * file_cap / 2);
+    write_numbered(sink, fx.meta, 100);
+    sink.close();
+    const std::string text = slurp(fx.file("trace.jsonl"));
+    CHECK(text.size() <= 3 * file_cap);
+    CHECK(count(text, "\"event\":\"lines_dropped\"") == 1);
+    CHECK(count(text, "\"event\":\"stopped\"") == 1);
 }
 
 TEST_CASE("a trace that cannot be renamed goes on and rotates when it can") {
@@ -641,6 +892,30 @@ TEST_CASE("a reader that stays costs the old files first and the end last") {
     CHECK(count(text, "\"event\":\"stopped\"") == 1);
 }
 
+TEST_CASE("a reader that refuses both the rename and the write loses no line") {
+    sink_fixture fx("reader-both");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    write_numbered(sink, fx.meta, 65);
+    sink.flush();
+    {
+        held_file held(fx.file("trace.jsonl"));
+        write_numbered(sink, fx.meta, 30);
+        sink.flush();
+        CHECK_FALSE(file_exists(fx.numbered(1)));
+    }
+    sink.flush();
+    write_numbered(sink, fx.meta, 10);
+    sink.close();
+    const std::string text = fx.all_files();
+    CHECK(count(text, "\"event\":\"rotate_delayed\"") == 1);
+    CHECK(count(text, "\"event\":\"rotate\"") == 1);
+    CHECK(count(text, "lines_dropped") == 0);
+    const std::vector<u64> numbers = numbers_in(text);
+    CHECK(numbers.size() == fx.meta.seq);
+    CHECK(counts_up_from(numbers, 0));
+}
+
 TEST_CASE("a reader does not end a trace that keeps no old files") {
     sink_fixture fx("reader-no-history");
     trace_sink sink;
@@ -661,6 +936,50 @@ TEST_CASE("a reader does not end a trace that keeps no old files") {
           std::string::npos);
 }
 #else
+TEST_CASE("a write that began and failed ends the trace") {
+    sink_fixture fx("part-written");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    sink.flush();
+    const std::size_t before = slurp(fx.file("trace.jsonl")).size();
+    write_numbered(sink, fx.meta, 3);
+    begin_log_capture();
+    struct rlimit old_limit;
+    REQUIRE(getrlimit(RLIMIT_FSIZE, &old_limit) == 0);
+    void (*old_handler)(int) = std::signal(SIGXFSZ, SIG_IGN);
+    struct rlimit small = old_limit;
+    small.rlim_cur = before + 1500;
+    const int limited = setrlimit(RLIMIT_FSIZE, &small);
+    sink.flush();
+    setrlimit(RLIMIT_FSIZE, &old_limit);
+    std::signal(SIGXFSZ, old_handler);
+    end_log_capture();
+    REQUIRE(limited == 0);
+    CHECK_FALSE(sink.active());
+    REQUIRE(sink_logs.size() == 1);
+    CHECK(sink_logs[0].find("write failure") != std::string::npos);
+
+    write_numbered(sink, fx.meta, 3);
+    sink.flush();
+    sink.close();
+    CHECK(slurp(fx.file("trace.jsonl")).size() == before + 1500); // a second try would write lines twice
+}
+
+TEST_CASE("an open reader makes no line wait") {
+    sink_fixture fx("reader-append");
+    trace_sink sink;
+    REQUIRE(sink.open(fx.dir, trace_level::full, file_cap, 8, &fx.meta));
+    std::ifstream reader(fx.file("trace.jsonl").c_str());
+    REQUIRE(reader.is_open());
+    begin_log_capture();
+    write_numbered(sink, fx.meta, 10);
+    sink.flush();
+    end_log_capture();
+    CHECK(sink_logs.empty());
+    CHECK(count(slurp(fx.file("trace.jsonl")), "\n") == 11);
+    sink.close();
+}
+
 TEST_CASE("an open reader does not hold a rotation back") {
     sink_fixture fx("reader");
     trace_sink sink;

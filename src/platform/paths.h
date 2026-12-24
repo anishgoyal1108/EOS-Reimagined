@@ -29,8 +29,8 @@ bool path_is_fully_qualified(const std::string& path);
 // The .so or .dll this code runs from; the working directory is never used instead.
 bool loaded_module_path(std::string& out);
 
-// Creates the file if needed. One write call.
-bool append_file(const std::string& path, const std::string& data);
+// Creates the file if needed. With `opened` false nothing was written, so the same data can be tried again.
+bool append_file(const std::string& path, const std::string& data, bool* opened = 0);
 
 // False if it exists, so the trace never goes on in another run's file.
 bool create_new_file(const std::string& path);

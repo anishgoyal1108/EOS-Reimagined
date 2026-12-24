@@ -178,8 +178,11 @@ bool loaded_module_path(std::string& out) {
     return true;
 }
 
-bool append_file(const std::string& path, const std::string& data) {
+bool append_file(const std::string& path, const std::string& data, bool* opened) {
     const int file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, owner_only_file);
+    if (opened != 0) {
+        *opened = file >= 0;
+    }
     if (file < 0) {
         return false;
     }
