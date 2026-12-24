@@ -7,11 +7,22 @@
 #include <limits>
 #include <utility>
 
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
+
 #include "common/ids.h"
 #include "common/log.h"
 #include "core/client.h"
 #include "core/platform.h"
 #include "core/tracer.h"
+
+// A sanitizer may keep a local off the stack, and an inline function may have a frame of its own.
+#ifdef _MSC_VER
+#define EOSR_STACK_POSITION() _AddressOfReturnAddress()
+#else
+#define EOSR_STACK_POSITION() __builtin_frame_address(0)
+#endif
 
 namespace eosr {
 
@@ -122,7 +133,7 @@ void finish_abandoned_tick(const void* here) {
 platform_lease acquire_generation(const void* handle, int interface_index,
                                   bool validate_interface) {
     std::shared_ptr<platform_generation> generation;
-    finish_abandoned_tick(&generation);
+    finish_abandoned_tick(EOSR_STACK_POSITION());
     {
         std::lock_guard<std::mutex> lock(platform_mutex);
         if (!current_generation || current_generation->retiring.load() ||
@@ -242,14 +253,15 @@ const void* platform_lease::interface_handle(int interface_id) const {
 }
 
 platform_tick_scope::platform_tick_scope(platform_lease& lease) : generation_(0) {
-    finish_abandoned_tick(this);
+    const void* const here = EOSR_STACK_POSITION();
+    finish_abandoned_tick(here);
     if (tick_generation != 0 || !lease || lease.get()->is_ticking()) {
         return;
     }
     generation_ = lease.generation_.get();
     tick_execution_gate = &lease.gate_;
     tick_generation = generation_;
-    tick_frame = this;
+    tick_frame = here;
 }
 
 platform_tick_scope::~platform_tick_scope() {
@@ -280,7 +292,7 @@ platform_external_callback_scope::platform_external_callback_scope()
         gate_->unlock();
         unlocked_ = true;
         tick_execution_gate = 0;
-        tick_frame = this;
+        tick_frame = EOSR_STACK_POSITION();
     }
 }
 
@@ -334,8 +346,7 @@ const resolved_config& global_run_config() {
 }
 
 sdk_platform* platform_create() {
-    const char here = 0;
-    finish_abandoned_tick(&here);
+    finish_abandoned_tick(EOSR_STACK_POSITION());
     std::lock_guard<std::mutex> lock(platform_mutex);
     if (current_generation) {
         return current_generation->retiring.load() ? 0 : current_generation->platform.get();
@@ -382,7 +393,7 @@ void platform_destroy_handle(const void* handle) {
         return;
     }
     std::shared_ptr<platform_generation> generation;
-    finish_abandoned_tick(&generation);
+    finish_abandoned_tick(EOSR_STACK_POSITION());
     bool owns_retirement = false;
     {
         std::lock_guard<std::mutex> lock(platform_mutex);
