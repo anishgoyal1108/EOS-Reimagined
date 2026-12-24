@@ -25,7 +25,7 @@ download [latest build](https://github.com/anishgoyal1108/EOS-Reimagined/release
 ## How it works
 
 ### High-level overview
-EOSR exports the same flat C API as the real SDK, so a game that stays within the surface we have implemented cannot tell the difference: it loads the library, calls `EOS_Initialize` and `EOS_Platform_Create`, grabs interface handles, and ticks the platform once a frame, exactly as it would against Epic's DLL. Interfaces we haven't ported over yet are "stubbed" under `EOS_NotImplemented` (for most games, this is non-fatal). For a full list of which calls have been implemented, consult [the roadmap](https://anishgoyal1108.github.io/EOS-Reimagined/users/roadmap.html).
+EOSR exports the same flat C API as the real SDK, so a game that stays within the surface we have implemented cannot tell the difference: it loads the library, calls `EOS_Initialize` and `EOS_Platform_Create`, grabs interface handles, and ticks the platform once a frame, exactly as it would against Epic's DLL. Interfaces we haven't ported over yet are "stubbed" under `EOS_NotImplemented` (for most games, this is non-fatal). For a full list of which calls have been implemented, consult [the roadmap](https://anishgoyal1108.github.io/EOS-Reimagined/developers/internals/interfaces.html).
 
 The entire library is written using C++11 stdlib and nothing newer. This serves two purposes:
 
