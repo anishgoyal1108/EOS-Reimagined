@@ -12,7 +12,8 @@ description: "What has not been seen working, what does not work, and what diffe
   answer here is our reading. This matters most for the rarer [search operators](../developers/internals/interfaces.qmd#searches).
 - **Escape the Backrooms with its Steam login.** It was played only with the
   [settings](games.qmd#escape-the-backrooms) that leave Steam out.
-- **The manager's window on a real Windows machine.**
+- **Installing with the manager on Windows.** Its window opens there, it finds Steam games and its Party tab works.
+  Installing, launching and restoring a game with it have not been tried there.
 
 ## Does not work
 
@@ -58,4 +59,8 @@ wants our log lines and does not set a stricter level; Risk of Rain 2 does not s
 
 ## Tools
 
+- On Linux, the windows of the companion and the manager show boxes for letters that their font does not have, such as names in
+  another script. The game is not affected.
+- A player whom you removed comes back when you open another window of the companion, if their address is still saved. See
+  [Keep a player out](games.qmd#keep-out).
 - If another program locks a part of `trace.jsonl` while the game writes to it, the trace ends there. The game goes on.

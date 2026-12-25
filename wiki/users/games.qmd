@@ -33,7 +33,7 @@ all of them are present.
 ### Play
 
 1. On one machine, open a lobby from the multiplayer menu.
-2. On the other, join it with the [companion](#companion) below. The game's invite button opens Epic's
+2. On the other, join it with the [companion](#companion) below. The companion lists this game as `3bf8fc77...`. The game's invite button opens Epic's
    overlay, which does not exist here. Whether its lobby browser lists our lobbies has not been seen yet.
 
 The game keeps a new lobby closed to searches until the host sets it to public. The companion also finds a
@@ -83,11 +83,60 @@ When the owner of a lobby quits, the other game notices it after 30 seconds. Tha
 
 ## Joining with the companion {#companion}
 
-Some games let you join only through Epic's overlay. The companion is a small command-line program that does
-that step: it tells your running game that you accepted to join a player. It is `EOSReimaginedCompanion.exe` on
-Windows and `eosr-companion` on Linux. The Linux program also works with a game under Proton. The
-[release](https://github.com/anishgoyal1108/EOS-Reimagined/releases) has it as a file of its own, not inside the
-archives. If yours does not have it, [build it](getting-started.qmd#build).
+Some games let you join only through Epic's overlay. The companion does that step: it tells your running game that
+you accepted to join a player, and the game does the rest. It has a window and a command line.
+
+| System | Window | Command line |
+|---|---|---|
+| Windows | `EOSReimaginedCompanion.exe` | the same file, with arguments |
+| Linux, also for games under Proton | `eos-reimagined-companion` | `eosr-companion` |
+
+The [release](https://github.com/anishgoyal1108/EOS-Reimagined/releases) has them as files of their own, and the
+manager's archives hold them too. They need nothing else beside them. The library's archives do not have them. If yours
+are missing, [build them](getting-started.qmd#build).
+
+### The window
+
+Open it with a double click. On Linux, make a downloaded file executable first:
+`chmod +x eos-reimagined-companion`. The **Party** tab of the [manager](getting-started.qmd#manager) shows the same view.
+
+1. Start the game on every machine and wait for its menu. One player opens a lobby.
+2. The joining player opens the window on the machine where their own game runs.
+3. Choose the lobby under **Rooms** and press **Join**. The running game takes over and joins. Go back to it.
+
+| List | What it shows |
+|---|---|
+| Running games | The games with EOS Reimagined on this machine: their port, their product id and your name in them. |
+| Players | The players this game is connected to, and addresses that have not answered yet. |
+| Saved addresses | The addresses that every game gets by itself. |
+| Rooms | The lobbies and sessions of the connected players, with the seats taken. |
+
+A game is listed by the product id that it gives the library, mostly a row of letters and digits, and not by its name. Risk of
+Rain 2 appears as `3bf8fc77...`, and its rooms as `gbx_internal`.
+
+### When a player does not appear {#add-a-player}
+
+Players on one local network are found without your help. Add others, or a player who is missing, by address:
+
+1. The other player opens the window while their game runs, and copies an address from **Your address**. It is an address of
+   the local network or of a private network such as Tailscale, never the one that their router has on the Internet.
+2. A PC can have several addresses. The list holds them all, and the first one may be the wrong one. Take the one that begins
+   like your own address, such as `192.168.1.`.
+3. In your own window, enter it in the field and press **Add address**. It holds until your game ends.
+
+**Save address** keeps it, and every game you start later gets it while the window is open. This works only if that player
+has set [`mesh_port`](configuration.qmd#ports). Without it their port is a new one at each start of the game, and the saved
+address is soon wrong.
+
+### Keep a player out {#keep-out}
+
+1. Choose the player under **Players** and press **Remove**. They stay out until your game ends.
+2. If their address is under **Saved addresses**, choose it there and press **Forget** too. Otherwise the next window that you
+   open sends it to the game again and lets them back in.
+
+After a restart of the game, a player on your local network is found again and has to be removed again.
+
+### The command line
 
 Run it on the machine of the player who wants to join, while the game is running:
 
@@ -95,6 +144,14 @@ Run it on the machine of the player who wants to join, while the game is running
 eosr-companion instances        # your running games, with their ports
 eosr-companion rooms 55830      # rooms of the players that this game is connected to
 eosr-companion join 55830 ID    # join a room by the id that "rooms" printed
+```
+
+On Windows, write `EOSReimaginedCompanion.exe` in place of `eosr-companion`. At the prompt of `cmd` and PowerShell the answer
+comes after the next prompt, because Windows does not wait for a program that has a window. With `| more` at the end it
+does, and it always does in a batch file:
+
+```bat
+EOSReimaginedCompanion.exe rooms 55830 | more
 ```
 
 | Command | What it does |

@@ -112,7 +112,7 @@ The window and the Party tab keep `companion.json` in the
   the tab later sends the saved addresses again.
 - A saved address stays right only if that player has set `mesh_port`. Without it their port changes with each start.
 - An address without a name gets the name of the first player who is met there.
-- `last_game` is the product name of the game that was chosen last. It is shown first if it runs.
+- `last_game` is the product id of the game that was chosen last. It is shown first if it runs.
 - At most 16 addresses are saved, as many as a game connects to. If the file holds more, the first 16 are used and
   the list says how many are not. A save leaves those in the file, and they move up when others are forgotten.
 

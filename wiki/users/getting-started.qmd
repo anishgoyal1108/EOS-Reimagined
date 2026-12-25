@@ -52,17 +52,21 @@ EOSR_DISPLAY_NAME="Alice" ./the-game
 
 In Steam this goes into the game's launch options as `EOSR_DISPLAY_NAME="Alice" %command%` on Linux.
 
-## Put it in with the manager
+## Put it in with the manager {#manager}
 
 The manager is a window that does the same for Steam games and keeps a checked copy of the original. It is
 `EOSReimaginedManager.exe` on Windows and `eos-reimagined-manager` on Linux. Keep its `artifacts` folder and
-`MANIFEST.json` beside it. The window has not been tried on a real Windows machine yet.
+`MANIFEST.json` beside it. Its archive also holds the [companion](games.qmd#companion), which joins another player
+for you, and its **Party** tab does the same.
 
 1. Close the game, start the manager and choose **Discover Steam**, or **Add game folder** for a game it
    does not find.
 2. Choose the game and the EOS file to replace.
 3. Enter your network display name, read the review and choose **Install**.
 4. Choose **Launch**. The manager waits up to 45 seconds for a sign that the game loaded the library.
+
+On Windows, its window and the search for Steam games work, but installing, launching and restoring a game with it have not
+been tried. Putting the file in [by hand](#by-hand) is the safer way there.
 
 **Restore** puts the original back. It changes nothing if the file is no longer the one that the manager
 installed; then use Steam's "Verify integrity of game files".
@@ -152,5 +156,7 @@ cmake --build build --config Release --target eos_shared --parallel
 # result: build/Release/EOSSDK-Win64-Shipping.dll
 ```
 
-`--target eosr_companion` in place of `eos_shared` builds the [companion](games.qmd#companion).
-`-DBUILD_MANAGER=ON` at the first command and `--target eosr_manager` at the second build the manager, which needs the development packages of X11, Xft and fontconfig on Linux.
+`--target eosr_companion` in place of `eos_shared` builds the command line of the [companion](games.qmd#companion).
+`-DBUILD_MANAGER=ON` at the first command and `--target eosr_manager` at the second build the manager. With the same option
+`eosr_companion` has the window too on Windows, and on Linux `--target eosr_companion_window` builds it. The windows need the
+development packages of X11, Xft and fontconfig on Linux.
