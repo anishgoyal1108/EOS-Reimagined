@@ -84,8 +84,9 @@ public:
     std::string peers_note() const;
     std::string address_note() const;
     std::string saved_note() const;
-    // What the list of rooms leaves out; may be empty.
+    // What the lists of rooms and of saved addresses leave out; may be empty.
     std::string rooms_remark() const;
+    std::string saved_remark() const;
 
     void select_game(u16 port);
     void select_room(const std::string& id);

@@ -1,6 +1,7 @@
 #include "companion/settings_file.h"
 
 #include <chrono>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -41,19 +42,22 @@ int side_member(const json_value& window, const char* name) {
                : 0;
 }
 
-std::vector<saved_peer> read_peers(const json_value& list) {
+// The first addresses, as many as a game dials.
+std::vector<saved_peer> read_peers(const json_value& list, std::size_t* left_out = 0) {
     std::vector<saved_peer> peers;
+    std::set<std::string> seen;
     for (std::size_t i = 0; i < list.elements.size(); i++) {
         saved_peer peer;
         peer.address = text_member(list.elements[i], "address");
         peer.label = text_member(list.elements[i], "label");
         platform::endpoint parsed;
-        bool listed = !parse_peer_address(peer.address, parsed);
-        for (std::size_t p = 0; p < peers.size(); p++) {
-            listed = listed || peers[p].address == peer.address;
+        if (!parse_peer_address(peer.address, parsed) || !seen.insert(peer.address).second) {
+            continue;
         }
-        if (!listed) {
+        if (peers.size() < max_saved_peers) {
             peers.push_back(peer);
+        } else if (left_out != 0) {
+            ++*left_out;
         }
     }
     return peers;
@@ -139,7 +143,7 @@ bool settings_file::take(const std::string& bytes, std::string& reason) {
     }
     settings values;
     if (peers != 0) {
-        values.peers = read_peers(*peers);
+        values.peers = read_peers(*peers, &values.peers_left_out);
     }
     values.last_game = text_member(document, "last_game");
     const json_value* const window = member(document, "window", json_kind::object);

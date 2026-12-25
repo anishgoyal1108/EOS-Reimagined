@@ -299,6 +299,10 @@ void party_view::refresh() {
                         saved[i].detail);
         selected = saved[i].address == model_.selected_saved() ? static_cast<int>(i) + 1 : selected;
     }
+    const std::string left_out = model_.saved_remark();
+    if (!left_out.empty()) {
+        lines.push_back(left_out);
+    }
     show_list(saved_, lines, selected, model_.saved_note());
 
     refresh_addresses();

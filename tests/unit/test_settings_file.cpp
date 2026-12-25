@@ -262,6 +262,27 @@ TEST_CASE("no more addresses are saved than a game takes") {
     CHECK(file.values().peers.size() == companion::max_saved_peers);
 }
 
+TEST_CASE("a file with more addresses than a game takes gives the first ones and loses none") {
+    const std::string path = fresh_path("many");
+    std::string list;
+    for (int i = 1; i <= 20; i++) {
+        const std::string entry = "{\"address\":\"10.0.0." + std::to_string(i) + ":7777\"}";
+        list += (i == 1 ? "" : ",") + entry + "," + entry;
+    }
+    write(path, "{\"peers\":[" + list + "]}");
+    settings_file file(path);
+    REQUIRE(file.values().peers.size() == companion::max_saved_peers);
+    CHECK(file.values().peers.back().address == "10.0.0.16:7777");
+    CHECK(file.values().peers_left_out == 4);
+    std::string error;
+    CHECK_FALSE(file.save_peer("10.0.1.1:7777", error));
+    CHECK(file.set_window_size(800, 600, error));
+    CHECK(read(path).find("10.0.0.20:7777") != std::string::npos);
+    CHECK(file.forget_peer("10.0.0.1:7777", error));
+    CHECK(file.values().peers.back().address == "10.0.0.17:7777");
+    CHECK(file.values().peers_left_out == 3);
+}
+
 TEST_CASE("a save that is cut off anywhere leaves the old settings or the new ones") {
     for (int existing = 0; existing < 2; existing++) {
         int steps = 0;

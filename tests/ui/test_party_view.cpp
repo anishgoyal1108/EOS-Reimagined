@@ -22,6 +22,8 @@
 #include "common/ids.h"
 #include "core/config.h"
 #include "core/platform.h"
+#include "manager/transaction_files.h"
+#include "platform/manager_transactions.h"
 #include "platform/paths.h"
 #include "ui/companion_window.h"
 #include "ui/party_view.h"
@@ -346,6 +348,27 @@ TEST_CASE("an address is saved and forgotten with the buttons") {
     shown.button("Forget")->do_callback();
     CHECK_FALSE(shown.choose("10.0.0.9:7777"));
     CHECK(options.settings->values().peers.empty());
+}
+
+TEST_CASE("the list of saved addresses says how many more the file holds") {
+    std::string path;
+    companion::party_options options = without_games();
+    options.settings = fresh_settings(&path);
+    std::string error;
+    REQUIRE(options.settings->set_window_size(900, 560, error));
+    std::string list;
+    for (int i = 1; i <= 20; i++) {
+        list += (i == 1 ? "" : ",") + ("{\"address\":\"10.0.0." + std::to_string(i) + ":7777\"}");
+    }
+    platform::manager_transaction_filesystem files;
+    REQUIRE(files.remove(path) == manager::transaction_io_result::ok);
+    REQUIRE(manager::write_new_file(path, "{\"peers\":[" + list + "]}", files));
+    shown_view shown(options);
+    CHECK(run({}, [&]() { return shown.choose("Not used: 4 more in the file"); }));
+    CHECK_FALSE(shown.button("Forget")->active());
+    CHECK(shown.choose("10.0.0.16:7777"));
+    CHECK(shown.button("Forget")->active());
+    CHECK_FALSE(shown.choose("10.0.0.17:7777"));
 }
 
 TEST_CASE("the companion's window keeps its size and stays open on escape") {

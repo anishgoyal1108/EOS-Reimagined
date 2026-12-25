@@ -13,7 +13,7 @@
 namespace eosr {
 namespace companion {
 
-const std::size_t max_saved_peers = 16; // as many as one game dials
+const std::size_t max_saved_peers = 16; // as many as one game dials; a file may hold more
 
 struct saved_peer {
     std::string address;
@@ -22,6 +22,7 @@ struct saved_peer {
 
 struct settings {
     std::vector<saved_peer> peers;
+    std::size_t peers_left_out = 0; // they stay in the file and move up when others are forgotten
     std::string last_game; // the product, since a port says nothing about the next run
     int window_width = 0;  // 0 until a size was kept
     int window_height = 0;

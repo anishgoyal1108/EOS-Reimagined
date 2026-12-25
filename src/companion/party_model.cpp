@@ -627,6 +627,11 @@ std::string party_model::rooms_remark() const {
     return remark;
 }
 
+std::string party_model::saved_remark() const {
+    const std::size_t left_out = options_.settings ? options_.settings->values().peers_left_out : 0;
+    return left_out == 0 ? std::string() : "Not used: " + std::to_string(left_out) + " more in the file";
+}
+
 void party_model::select_game(u16 port) {
     const known_game* const game = find_game(port);
     if (game == 0) {
