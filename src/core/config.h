@@ -137,9 +137,6 @@ struct config_defaults {
 // Environment before file before default; a value that fails its check falls through to the next layer.
 resolved_config resolve_config(const config_source& source, const config_defaults& defaults);
 
-// One peer_seeds entry that names a port; a bare address is refused.
-bool parse_peer_address(const std::string& text, platform::endpoint& out);
-
 } // namespace eosr
 
 #endif

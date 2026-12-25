@@ -1,6 +1,8 @@
 #include "doctest.h"
 
+#include <algorithm>
 #include <chrono>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,6 +23,7 @@
 #include "core/platform.h"
 #include "platform/paths.h"
 #include "ui/party_view.h"
+#include "unit/settings_folder.h"
 
 using namespace eosr;
 
@@ -92,6 +95,11 @@ companion::party_options without_games() {
     companion::party_options options;
     options.ports.clear();
     return options;
+}
+
+std::shared_ptr<companion::settings_file> fresh_settings() {
+    return std::shared_ptr<companion::settings_file>(
+        new companion::settings_file(fresh_settings_path("party-window")));
 }
 
 // The view in a window, with its widgets found the way a player finds them.
@@ -256,4 +264,26 @@ TEST_CASE("a press on join reaches the game, and names are shown letter for lett
     shown.button("Add address")->do_callback();
     CHECK(run(nodes, [&]() { return guest.sdk.network().peer_count() == 1; }));
     CHECK(run(nodes, [&]() { return field->size() == 0; }));
+}
+
+TEST_CASE("an address is saved and forgotten with the buttons") {
+    companion::party_options options = without_games();
+    options.settings = fresh_settings();
+    shown_view shown(options);
+    CHECK(run({}, [&]() { return shown.button("Save address")->active() != 0; }));
+    CHECK_FALSE(shown.button("Forget")->active());
+    Fl_Input* const field = shown.all<Fl_Input>()[0];
+    field->value("10.0.0.9");
+    shown.button("Save address")->do_callback();
+    CHECK(shown.says("no address with a port"));
+    CHECK(std::string(field->value()) == "10.0.0.9");
+    field->value("10.0.0.9:7777");
+    shown.button("Save address")->do_callback();
+    CHECK(field->size() == 0);
+    CHECK(options.settings->values().peers.size() == 1);
+    REQUIRE(shown.choose("10.0.0.9:7777"));
+    REQUIRE(shown.button("Forget")->active());
+    shown.button("Forget")->do_callback();
+    CHECK_FALSE(shown.choose("10.0.0.9:7777"));
+    CHECK(options.settings->values().peers.empty());
 }

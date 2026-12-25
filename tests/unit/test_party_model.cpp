@@ -9,7 +9,11 @@
 
 #include "common/byte_buffer.h"
 #include "companion/party_model.h"
+#include "companion/settings_file.h"
 #include "control/control_protocol.h"
+#include "manager/transaction_files.h"
+#include "platform/manager_transactions.h"
+#include "settings_folder.h"
 #include "platform/socket.h"
 
 using namespace eosr;
@@ -34,6 +38,7 @@ struct scripted_game {
     std::map<u16, std::vector<u8> > answers;
     std::map<u16, int> asked;
     std::map<u16, std::string> subjects;
+    std::vector<std::string> added; // every address of cmd_add_peer, in turn
     u64 nonce = 7;
 
     scripted_game() {
@@ -133,6 +138,9 @@ struct scripted_game {
         while (control::decode_frame(c.inbuf, frame) == control::parse_ok) {
             asked[frame.command]++;
             byte_reader(frame.body.data(), frame.body.size()).get_string(subjects[frame.command]);
+            if (frame.command == control::cmd_add_peer) {
+                added.push_back(subjects[frame.command]);
+            }
             // As the library does with a command it does not know.
             const bool known = answers.find(frame.command) != answers.end();
             byte_writer unknown;
@@ -171,6 +179,8 @@ struct party {
     std::unique_ptr<party_model> model;
     milliseconds ahead{0};
     bool ticking = true;
+    std::shared_ptr<companion::settings_file> settings;
+    bool send_while_hidden = false;
 
     explicit party(std::size_t count) {
         REQUIRE(net_init());
@@ -194,6 +204,8 @@ struct party {
             options.ports.push_back(games[i]->local.port);
         }
         options.addresses = []() { return std::vector<std::string>{"10.0.0.5", "10.8.0.2"}; };
+        options.settings = settings;
+        options.send_while_hidden = send_while_hidden;
         model.reset(new party_model(options));
     }
 
@@ -237,6 +249,19 @@ struct party {
         }));
     }
 };
+
+typedef std::vector<std::string> texts;
+
+// Settings in a folder of their own, with these addresses.
+std::string settings_with(party& p, const texts& saved) {
+    std::string error;
+    const std::string path = fresh_settings_path("party-model");
+    p.settings.reset(new companion::settings_file(path));
+    for (std::size_t i = 0; i < saved.size(); i++) {
+        REQUIRE(p.settings->save_peer(saved[i], error));
+    }
+    return path;
+}
 
 } // namespace
 
@@ -568,4 +593,226 @@ TEST_CASE("a game whose network is off gives no address") {
     REQUIRE(p.until([&]() { return p.model->selected_game() != 0 && !p.model->is_waiting(); }));
     CHECK(p.model->address_note() == "The network of this game is off.");
     CHECK(p.model->addresses().empty());
+}
+
+TEST_CASE("each saved address goes to every game once, and again to its next run") {
+    party p(2);
+    settings_with(p, texts{"10.0.0.9:7777", "10.0.0.8:7777"});
+    p.game(0).act(control::cmd_add_peer, true, "added for this run");
+    p.game(1).act(control::cmd_add_peer, true, "that address is listed already");
+    p.start();
+    const texts both{"10.0.0.9:7777", "10.0.0.8:7777"};
+    REQUIRE(p.until([&]() { return p.game(0).added == both && p.game(1).added == both; }));
+    p.ask_again();
+    p.ask_again();
+    CHECK(p.game(0).added == both);
+    CHECK(p.model->status().empty());
+    CHECK_FALSE(p.model->is_acting());
+
+    p.game(0).nonce = 8;
+    p.game(0).greet("product", "me");
+    p.ahead += milliseconds(4000);
+    REQUIRE(p.until([&]() { return p.game(0).added.size() == 4; }));
+    p.settle();
+    CHECK(p.game(1).added == both);
+}
+
+TEST_CASE("sending saved addresses leaves the player's own press and its answer alone") {
+    party p(1);
+    settings_with(p, texts{"10.0.0.9:7777"});
+    byte_writer rooms;
+    put_room(rooms, "r1", control::route_lobby, "c0", "Ana", "one", 1, 4);
+    p.game().rooms(rooms, 1);
+    p.game().act(control::cmd_join, true, "accepted");
+    p.game().act(control::cmd_add_peer, false, "the list of addresses is full");
+    p.start();
+    p.settle();
+    CHECK(p.model->status().empty());
+    CHECK(p.model->saved()[0].detail == "not added: the list of addresses is full");
+    p.model->select_room("r1");
+    p.game().nonce = 8;
+    p.game().greet("product", "me");
+    p.model->join();
+    REQUIRE(p.model->is_acting());
+    p.ahead += milliseconds(4000);
+    REQUIRE(p.until([&]() { return p.game().added.size() == 2 && !p.model->is_waiting(); }));
+    CHECK(p.model->status() == "The game takes over now and joins Ana.");
+    CHECK(p.game().asked[control::cmd_join] == 1);
+}
+
+TEST_CASE("a game that is silent gets the saved address when it answers again") {
+    party p(1);
+    settings_with(p, texts());
+    p.game().act(control::cmd_add_peer, true, "added for this run");
+    p.start();
+    p.settle();
+    p.ticking = false;
+    p.model->save_address("10.0.0.9:7777");
+    p.step();
+    p.step();
+    p.game().tick();
+    p.game().connections.clear();
+    REQUIRE(p.until([&]() { return !p.model->is_waiting(); }));
+    CHECK(p.game().added.empty());
+    p.ticking = true;
+    p.ahead += milliseconds(4000);
+    REQUIRE(p.until([&]() { return p.game().added.size() == 1; }));
+}
+
+TEST_CASE("a hidden window goes on looking only for saved addresses, and only if told to") {
+    for (int told = 0; told < 2; told++) {
+        party p(1);
+        settings_with(p, texts{"10.0.0.9:7777"});
+        p.send_while_hidden = told != 0;
+        p.game().act(control::cmd_add_peer, true, "added for this run");
+        p.open();
+        for (int i = 0; i < 1000 && p.game().added.empty(); i++) {
+            p.step(false);
+        }
+        CHECK(p.game().added.size() == static_cast<std::size_t>(told));
+        CHECK(p.game().asked[control::cmd_list] == 0);
+        CHECK(p.game().asked[control::cmd_rooms] == 0);
+        const int greeted = p.game().asked[control::cmd_hello];
+        p.ahead += milliseconds(3000);
+        for (int i = 0; i < 100; i++) {
+            p.step(false);
+        }
+        CHECK(p.game().asked[control::cmd_hello] == greeted);
+        p.ahead += milliseconds(3000);
+        for (int i = 0; i < 100; i++) {
+            p.step(false);
+        }
+        CHECK((p.game().asked[control::cmd_hello] > greeted) == (told != 0));
+    }
+}
+
+TEST_CASE("a hidden window without a saved address asks nothing") {
+    party p(1);
+    settings_with(p, texts());
+    p.send_while_hidden = true;
+    p.open();
+    for (int i = 0; i < 100; i++) {
+        p.step(false);
+    }
+    CHECK(p.game().asked.empty());
+}
+
+TEST_CASE("an address is saved and forgotten without a game") {
+    party p(0);
+    p.open();
+    CHECK_FALSE(p.model->can_save());
+    CHECK(p.model->saved_note() == "Nothing can be saved here.");
+    const std::string path = settings_with(p, texts());
+    p.open();
+    p.step();
+    CHECK(p.model->can_save());
+    CHECK(p.model->saved_note().find("added to every game") != std::string::npos);
+    const texts wrong{"", "10.0.0.9", "10.0.0.9:0", "10.0.0.9:70000", "friend:7777", "10.0.0.9:7777 x"};
+    for (std::size_t i = 0; i < wrong.size(); i++) {
+        p.model->save_address(wrong[i]);
+        CHECK(p.model->status_is_error());
+    }
+    CHECK(p.model->saved().empty());
+    p.model->save_address(" 10.0.0.9:7777\n");
+    CHECK_FALSE(p.model->status_is_error());
+    CHECK(p.model->status() == "Saved 10.0.0.9:7777. Every game gets it by itself.");
+    CHECK(p.model->saved_note().empty());
+    REQUIRE(p.model->saved().size() == 1);
+    CHECK_FALSE(p.model->can_forget());
+
+    p.model->select_saved("10.0.0.9:7777");
+    std::string error;
+    REQUIRE(companion::settings_file(path).forget_peer("10.0.0.9:7777", error));
+    p.ahead += milliseconds(2000);
+    p.step();
+    CHECK(p.model->saved().empty());
+    CHECK(p.model->selected_saved().empty());
+
+    p.model->save_address("10.0.0.9:7777");
+    p.model->select_saved("10.0.0.9:7777");
+    REQUIRE(p.model->can_forget());
+    p.model->forget_address();
+    CHECK(p.model->saved().empty());
+    CHECK(p.model->status().find("Forgot 10.0.0.9:7777") == 0);
+    CHECK(companion::settings_file(path).values().peers.empty());
+}
+
+TEST_CASE("a player taken out of a game stays saved and comes back with a second save") {
+    party p(1);
+    settings_with(p, texts{"10.0.0.9:7777"});
+    p.game().candidates(texts{"An\ta"});
+    byte_writer dialed;
+    put_dialed(dialed, "10.0.0.9:7777", "c0", control::dialed_added);
+    p.game().network(7000, dialed, 1);
+    p.game().act(control::cmd_add_peer, true, "added for this run");
+    p.game().act(control::cmd_remove_peer, true, "removed for this run");
+    p.start();
+    REQUIRE(p.until([&]() { return p.model->saved()[0].name == "An a"; }));
+    CHECK(p.model->saved()[0].detail == "connected");
+    REQUIRE(p.game().added.size() == 1);
+    p.model->select_peer("c0");
+    p.model->remove_peer();
+    p.settle();
+    CHECK(p.model->status().find("The address stays saved.") != std::string::npos);
+    p.ask_again();
+    CHECK(p.game().added.size() == 1);
+    p.model->save_address(p.model->last_removed());
+    REQUIRE(p.until([&]() { return p.game().added.size() == 2; }));
+    CHECK(p.model->saved().size() == 1);
+}
+
+TEST_CASE("a saved address that is the game's own is told as that") {
+    party p(1);
+    settings_with(p, texts{"10.0.0.9:7777"});
+    byte_writer dialed;
+    put_dialed(dialed, "10.0.0.9:7777", "", control::dialed_added | control::dialed_own);
+    p.game().network(7777, dialed, 1);
+    p.game().act(control::cmd_add_peer, true, "added for this run");
+    p.start();
+    CHECK(p.until([&]() { return p.model->saved()[0].detail == "this is you"; }));
+}
+
+TEST_CASE("the game of last time is shown first") {
+    party p(2);
+    const std::string path = settings_with(p, texts());
+    const std::size_t later = p.game(0).local.port > p.game(1).local.port ? 0 : 1;
+    p.game(0).greet("one", "me");
+    p.game(1).greet("two", "me");
+    p.open();
+    REQUIRE(p.until([&]() { return p.model->selected_game() != 0; }));
+    CHECK(p.model->selected_game() == p.game(1 - later).local.port);
+    CHECK(companion::settings_file(path).values().last_game.empty());
+    REQUIRE(p.until([&]() { return p.model->games().size() == 2; }));
+    p.model->select_game(p.game(later).local.port);
+    CHECK(companion::settings_file(path).values().last_game == (later == 0 ? "one" : "two"));
+    p.settle();
+    // It answers last this time, and nothing else is shown before.
+    p.ticking = false;
+    p.open();
+    for (int i = 0; i < 50; i++) {
+        p.step();
+        p.game(1 - later).tick();
+    }
+    CHECK(p.model->games().size() == 1);
+    CHECK(p.model->selected_game() == 0);
+    p.ticking = true;
+    REQUIRE(p.until([&]() { return p.model->selected_game() != 0; }));
+    CHECK(p.model->selected_game() == p.game(later).local.port);
+}
+
+TEST_CASE("a broken settings file is told in place of the list and stops nothing else") {
+    party p(1);
+    const std::string path = settings_with(p, texts{"10.0.0.9:7777"});
+    platform::manager_transaction_filesystem files;
+    REQUIRE(files.remove(path) == manager::transaction_io_result::ok);
+    REQUIRE(manager::write_new_file(path, "{", files));
+    p.settings.reset(new companion::settings_file(path));
+    p.start();
+    CHECK(p.model->games().size() == 1);
+    CHECK(p.model->saved_note().find("cannot be used") != std::string::npos);
+    CHECK_FALSE(p.model->can_save());
+    p.model->select_game(p.game().local.port);
+    std::string hash;
+    CHECK(manager::hash_file(path, files, hash));
+    CHECK(companion::settings_file(path).problem() == p.settings->problem());
 }

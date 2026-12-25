@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <limits>
 
+#include "net/peer_address.h"
 #include "platform/paths.h"
 
 namespace eosr {
@@ -284,60 +285,6 @@ std::string trim_ascii_space(const std::string& text) {
         last--;
     }
     return text.substr(first, last - first);
-}
-
-bool parse_ipv4_literal(const std::string& text, u32& out) {
-    if (text.empty() || text.size() > 15) {
-        return false;
-    }
-    u32 address = 0;
-    std::size_t pos = 0;
-    for (int part = 0; part < 4; part++) {
-        const std::size_t start = pos;
-        u32 value = 0;
-        while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
-            value = value * 10 + static_cast<u32>(text[pos] - '0');
-            if (value > 255) {
-                return false;
-            }
-            pos++;
-        }
-        if (pos == start || (pos - start > 1 && text[start] == '0')) {
-            return false;
-        }
-        address = (address << 8) | value;
-        if (part < 3) {
-            if (pos >= text.size() || text[pos] != '.') {
-                return false;
-            }
-            pos++;
-        }
-    }
-    const u32 first_octet = address >> 24;
-    if (pos != text.size() || first_octet == 0 || first_octet >= 224) {
-        return false;
-    }
-    out = address;
-    return true;
-}
-
-// "address" or "address:port"; the port of a bare address is 0.
-bool parse_peer_seed(const std::string& text, platform::endpoint& out) {
-    const std::size_t colon = text.find(':');
-    if (!parse_ipv4_literal(text.substr(0, colon), out.ip)) {
-        return false;
-    }
-    if (colon == std::string::npos) {
-        return true;
-    }
-    const std::string digits = text.substr(colon + 1);
-    i64 port = 0;
-    if (digits.empty() || digits[0] == '0' || !parse_int(digits, port) || port <= 0 ||
-        port > max_port) {
-        return false;
-    }
-    out.port = static_cast<u16>(port);
-    return true;
 }
 
 bool parse_peer_seeds(const std::vector<std::string>& values,
@@ -868,10 +815,6 @@ resolved_config resolve_config(const config_source& source, const config_default
     }
 
     return config;
-}
-
-bool parse_peer_address(const std::string& text, platform::endpoint& out) {
-    return parse_peer_seed(text, out) && out.port != 0;
 }
 
 } // namespace eosr

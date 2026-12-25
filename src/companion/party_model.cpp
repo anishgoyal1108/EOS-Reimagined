@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "net/peer_address.h"
 #include "platform/net_iface.h"
 #include "platform/socket.h"
 
@@ -13,6 +14,8 @@ namespace {
 using std::chrono::milliseconds;
 
 const milliseconds scan_pause(1000);
+const milliseconds hidden_scan_pause(5000);
+const milliseconds settings_pause(1000);
 const milliseconds table_pause(1000);
 // The game passes this question on to every connected player.
 const milliseconds rooms_pause(3000);
@@ -82,6 +85,8 @@ std::string trimmed(const std::string& text) {
                : text.substr(first, text.find_last_not_of(blanks) - first + 1);
 }
 
+const char* const no_address = "That is no address with a port. An example: 192.168.1.20:7777";
+
 struct answer_words {
     const char* message;
     const char* words;
@@ -100,8 +105,7 @@ const answer_words known_answers[] = {
     {"that address is listed already", "%s is in the game's list already."},
     {"the list of addresses is full", "The game's list of addresses is full. Remove one first."},
     {"the peer network is off", "The network of this game is off."},
-    {"expected address:port, or the id of a removed peer",
-     "That is no address with a port. An example: 192.168.1.20:7777"},
+    {"expected address:port, or the id of a removed peer", no_address},
     {"removed for this run",
      "Removed %s until the game ends. Press Add address to let them in again."},
     {"no such peer or address", "%s is gone already."}};
@@ -161,11 +165,17 @@ std::vector<std::string> own_addresses() {
 party_model::party_model(const party_options& options)
     : options_(options), scan_(options.ports), scanning_(false), scanned_(false),
       list_(control::cmd_list, table_pause), rooms_(control::cmd_rooms, rooms_pause),
-      network_(control::cmd_network, table_pause), network_unknown_(false), acting_(false),
+      network_(control::cmd_network, table_pause), network_unknown_(false), naming_failed_(false),
+      acting_(false),
       action_command_(0), selected_game_(0), status_is_error_(false), changed_(true) {}
 
 bool party_model::poll(clock::time_point now, bool may_ask) {
+    const bool may_send = may_ask || options_.send_while_hidden;
+    if (may_send) {
+        poll_settings(now);
+    }
     poll_scan(now, may_ask);
+    send_saved(now, may_send);
     poll_action();
     poll_question(list_, now, may_ask);
     poll_question(rooms_, now, may_ask);
@@ -176,7 +186,7 @@ bool party_model::poll(clock::time_point now, bool may_ask) {
 }
 
 bool party_model::is_waiting() const {
-    return scanning_ || acting_ || list_.waiting || rooms_.waiting || network_.waiting;
+    return scanning_ || acting_ || sender_.is_waiting() || list_.waiting || rooms_.waiting || network_.waiting;
 }
 
 party_model::known_game* party_model::find_game(u16 port) {
@@ -199,12 +209,15 @@ bool party_model::selected_answers() const {
 
 void party_model::poll_scan(clock::time_point now, bool may_ask) {
     if (!scanning_) {
-        if (!may_ask || now < scan_due_) {
+        const bool looks = may_ask || (options_.send_while_hidden && options_.settings &&
+                                       !options_.settings->values().peers.empty());
+        const milliseconds pause = may_ask ? scan_pause : hidden_scan_pause;
+        if (!looks || (scan_started_ != clock::time_point() && now - scan_started_ < pause)) {
             return;
         }
         scan_.start();
         scanning_ = true;
-        scan_due_ = now + scan_pause;
+        scan_started_ = now;
     }
     const bool finished = scan_.poll();
     take_games(now);
@@ -214,9 +227,89 @@ void party_model::poll_scan(clock::time_point now, bool may_ask) {
         scanned_ = true;
         drop_missing_games(now);
     }
-    if (selected_game_ == 0 && !games_.empty()) {
-        select_game(games_[0].info.port);
+    choose_first_game();
+}
+
+// The game of last time if it runs. The others wait for the end of the scan, for it may still answer.
+void party_model::choose_first_game() {
+    const std::string last = options_.settings ? options_.settings->values().last_game : std::string();
+    for (std::size_t i = 0; selected_game_ == 0 && !last.empty() && i < games_.size(); i++) {
+        if (games_[i].info.product == last) {
+            show_game(games_[i].info.port);
+        }
     }
+    if (selected_game_ == 0 && !scanning_ && !games_.empty()) {
+        show_game(games_[0].info.port);
+    }
+}
+
+void party_model::poll_settings(clock::time_point now) {
+    if (!options_.settings || now < settings_due_) {
+        return;
+    }
+    settings_due_ = now + settings_pause;
+    if (options_.settings->refresh()) {
+        changed_ = true;
+        if (!is_saved(selected_saved_)) {
+            selected_saved_.clear();
+        }
+    }
+}
+
+void party_model::send_saved(clock::time_point now, bool may_ask) {
+    if (!options_.settings) {
+        return;
+    }
+    std::vector<control::instance_info> answering;
+    for (std::size_t i = 0; may_ask && i < games_.size(); i++) {
+        if (games_[i].answering) {
+            answering.push_back(games_[i].info);
+        }
+    }
+    if (sender_.poll(now, answering, options_.settings->values().peers)) {
+        changed_ = true;
+        ask_again_soon();
+    }
+}
+
+// A saved address without a name gets the one of the player who was met there.
+void party_model::name_saved_peers() {
+    if (!options_.settings || naming_failed_) {
+        return;
+    }
+    const std::vector<saved_peer> peers = options_.settings->values().peers;
+    for (std::size_t i = 0; i < peers.size(); i++) {
+        const control::dialed_address* const dialed = dialed_at(peers[i].address);
+        for (std::size_t c = 0; peers[i].label.empty() && dialed != 0 && c < candidates_.size(); c++) {
+            const std::string name = display_text(candidates_[c].display_name);
+            std::string error;
+            if (candidates_[c].candidate_id == dialed->candidate_id && !name.empty()) {
+                naming_failed_ = !options_.settings->name_peer(peers[i].address, name, error);
+            }
+        }
+    }
+}
+
+bool party_model::is_saved(const std::string& address) const {
+    if (!options_.settings) {
+        return false;
+    }
+    const std::vector<saved_peer>& peers = options_.settings->values().peers;
+    for (std::size_t i = 0; i < peers.size(); i++) {
+        if (peers[i].address == address) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const control::dialed_address* party_model::dialed_at(const std::string& address) const {
+    for (std::size_t i = 0; i < network_info_.dialed.size(); i++) {
+        if (network_info_.dialed[i].address == address) {
+            return &network_info_.dialed[i];
+        }
+    }
+    return 0;
 }
 
 void party_model::take_games(clock::time_point now) {
@@ -309,6 +402,7 @@ void party_model::take_answer(question& asked) {
         network_info_ = asked.request.network();
         own_addresses_ = options_.addresses();
     }
+    name_saved_peers();
     keep_valid_selection();
 }
 
@@ -439,6 +533,28 @@ std::vector<peer_row> party_model::peers() const {
     return rows;
 }
 
+std::vector<saved_row> party_model::saved() const {
+    std::vector<saved_row> rows;
+    if (!options_.settings) {
+        return rows;
+    }
+    const std::vector<saved_peer>& peers = options_.settings->values().peers;
+    for (std::size_t i = 0; i < peers.size(); i++) {
+        const control::dialed_address* const dialed = dialed_at(peers[i].address);
+        const std::string refusal = sender_.refusal(selected_game_, peers[i].address);
+        saved_row row = {peers[i].address, display_text(peers[i].label), std::string()};
+        if (dialed != 0 && !dialed->candidate_id.empty()) {
+            row.detail = "connected";
+        } else if (dialed != 0 && (dialed->flags & control::dialed_own) != 0) {
+            row.detail = "this is you";
+        } else if (!refusal.empty()) {
+            row.detail = "not added: " + display_text(refusal);
+        }
+        rows.push_back(row);
+    }
+    return rows;
+}
+
 std::vector<std::string> party_model::addresses() const {
     std::vector<std::string> out;
     for (std::size_t i = 0; network_info_.mesh_port != 0 && i < own_addresses_.size(); i++) {
@@ -489,6 +605,16 @@ std::string party_model::address_note() const {
     return network_info_.mesh_port == 0 ? "The network of this game is off." : std::string();
 }
 
+std::string party_model::saved_note() const {
+    if (!options_.settings) {
+        return "Nothing can be saved here.";
+    }
+    if (!options_.settings->problem().empty()) {
+        return display_text(options_.settings->problem(), 1000);
+    }
+    return saved().empty() ? "A saved address is added to every game by itself." : std::string();
+}
+
 std::string party_model::rooms_remark() const {
     std::string remark;
     if (room_list_.total > room_list_.rooms.size()) {
@@ -502,7 +628,19 @@ std::string party_model::rooms_remark() const {
 }
 
 void party_model::select_game(u16 port) {
-    if (port != selected_game_ && find_game(port) != 0) {
+    const known_game* const game = find_game(port);
+    if (game == 0) {
+        return;
+    }
+    show_game(port);
+    if (options_.settings) {
+        std::string error; // the next choice is kept if this one is not
+        options_.settings->set_last_game(game->info.product, error);
+    }
+}
+
+void party_model::show_game(u16 port) {
+    if (port != selected_game_) {
         forget_selected_game();
         selected_game_ = port;
     }
@@ -516,6 +654,49 @@ void party_model::select_room(const std::string& id) {
 void party_model::select_peer(const std::string& target) {
     changed_ = changed_ || target != selected_peer_;
     selected_peer_ = target;
+}
+
+void party_model::select_saved(const std::string& address) {
+    changed_ = changed_ || address != selected_saved_;
+    selected_saved_ = address;
+}
+
+bool party_model::can_save() const {
+    return options_.settings && options_.settings->problem().empty();
+}
+
+void party_model::save_address(const std::string& typed) {
+    const std::string address = trimmed(typed);
+    platform::endpoint parsed;
+    std::string error;
+    if (!can_save()) {
+        return;
+    }
+    if (!parse_peer_address(address, parsed)) {
+        set_status(address.empty() ? "Type the address of the other player first, such as 192.168.1.20:7777"
+                                   : no_address, true);
+        return;
+    }
+    if (!options_.settings->save_peer(address, error)) {
+        set_status("The address was not saved: " + display_text(error, 300), true);
+        return;
+    }
+    sender_.send_again(address);
+    set_status("Saved " + address + ". Every game gets it by itself.");
+}
+
+void party_model::forget_address() {
+    std::string error;
+    if (!can_forget()) {
+        return;
+    }
+    if (!options_.settings->forget_peer(selected_saved_, error)) {
+        set_status("The address is still saved: " + display_text(error, 300), true);
+        return;
+    }
+    set_status("Forgot " + display_text(selected_saved_) +
+               ". A game that has it already keeps it until it ends.");
+    selected_saved_.clear();
 }
 
 bool party_model::can_add() const {
@@ -606,6 +787,9 @@ void party_model::poll_action() {
     if (action_.accepted() && action_command_ == control::cmd_remove_peer) {
         last_removed_ = action_undo_;
         last_removed_name_ = action_name_;
+        if (is_saved(action_undo_)) {
+            set_status(status_ + " The address stays saved.");
+        }
     }
     ask_again_soon();
 }

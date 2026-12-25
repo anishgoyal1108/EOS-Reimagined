@@ -16,7 +16,7 @@ class Fl_Input;
 namespace eosr {
 namespace ui {
 
-// The running games, their rooms and players, for any window. Asks only while it is shown.
+// The running games, their rooms and players, and the saved addresses, for any window.
 class party_view : public Fl_Group {
 public:
     party_view(int x, int y, int w, int h, const char* label = 0,
@@ -43,9 +43,12 @@ private:
     void choose_game();
     void choose_room();
     void choose_peer();
+    void choose_saved();
     void copy_address();
     void add_peer();
     void remove_peer();
+    void save_address();
+    void forget_address();
 
     static void tick_cb(void* self);
 
@@ -53,6 +56,7 @@ private:
     listing games_;
     listing rooms_;
     listing peers_;
+    listing saved_;
     Fl_Button* join_;
     Fl_Box* address_heading_;
     Fl_Choice* address_;
@@ -61,6 +65,8 @@ private:
     Fl_Input* typed_address_;
     Fl_Button* add_;
     Fl_Button* remove_;
+    Fl_Button* save_;
+    Fl_Button* forget_;
     Fl_Box* status_;
     bool adding_;
     std::string offered_address_; // the removed peer that already went into the field

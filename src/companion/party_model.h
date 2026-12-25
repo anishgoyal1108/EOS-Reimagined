@@ -4,10 +4,13 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "common/types.h"
+#include "companion/saved_peer_sender.h"
+#include "companion/settings_file.h"
 #include "control/control_client.h"
 
 namespace eosr {
@@ -41,9 +44,19 @@ struct peer_row {
     std::string detail;
 };
 
+// An address that every game gets, and how it stands with the selected one.
+struct saved_row {
+    std::string address;
+    std::string name;
+    std::string detail;
+};
+
 struct party_options {
     std::vector<u16> ports = control::control_ports();
     std::function<std::vector<std::string>()> addresses = own_addresses;
+    std::shared_ptr<settings_file> settings; // without it nothing can be saved
+    // Goes on looking for new games while hidden, slowly, as long as there is a saved address.
+    bool send_while_hidden = false;
 };
 
 // What the party view shows and does, without a window. Nothing waits; a timer calls poll().
@@ -61,6 +74,7 @@ public:
     std::vector<game_row> games() const;
     std::vector<room_row> rooms() const;
     std::vector<peer_row> peers() const;
+    std::vector<saved_row> saved() const;
     // Where other players reach the selected game; empty when address_note() says why.
     std::vector<std::string> addresses() const;
 
@@ -69,23 +83,31 @@ public:
     std::string rooms_note() const;
     std::string peers_note() const;
     std::string address_note() const;
+    std::string saved_note() const;
     // What the list of rooms leaves out; may be empty.
     std::string rooms_remark() const;
 
     void select_game(u16 port);
     void select_room(const std::string& id);
     void select_peer(const std::string& target);
+    void select_saved(const std::string& address);
     u16 selected_game() const { return selected_game_; }
     const std::string& selected_room() const { return selected_room_; }
     const std::string& selected_peer() const { return selected_peer_; }
+    const std::string& selected_saved() const { return selected_saved_; }
 
     bool can_join() const;
     bool can_add() const;
     bool can_remove() const;
+    // Neither needs a running game.
+    bool can_save() const;
+    bool can_forget() const { return can_save() && !selected_saved_.empty(); }
     bool is_acting() const { return acting_; }
     void join();
     void add_peer(const std::string& typed);
     void remove_peer();
+    void save_address(const std::string& typed);
+    void forget_address();
 
     const std::string& status() const { return status_; }
     bool status_is_error() const { return status_is_error_; }
@@ -118,6 +140,13 @@ private:
     bool selected_answers() const;
     void poll_scan(clock::time_point now, bool may_ask);
     void take_games(clock::time_point now);
+    void choose_first_game();
+    void show_game(u16 port);
+    void poll_settings(clock::time_point now);
+    void send_saved(clock::time_point now, bool may_ask);
+    void name_saved_peers();
+    bool is_saved(const std::string& address) const;
+    const control::dialed_address* dialed_at(const std::string& address) const;
     void drop_missing_games(clock::time_point now);
     void poll_question(question& asked, clock::time_point now, bool may_ask);
     void take_answer(question& asked);
@@ -132,7 +161,7 @@ private:
     control::instance_scan scan_;
     bool scanning_;
     bool scanned_;
-    clock::time_point scan_due_;
+    clock::time_point scan_started_;
     std::vector<known_game> games_;
 
     question list_;
@@ -144,6 +173,10 @@ private:
     control::network_info network_info_;
     std::vector<std::string> own_addresses_;
 
+    saved_peer_sender sender_;
+    clock::time_point settings_due_;
+    bool naming_failed_;
+
     control::control_request action_;
     bool acting_;
     u16 action_command_;
@@ -153,6 +186,7 @@ private:
     u16 selected_game_;
     std::string selected_room_;
     std::string selected_peer_;
+    std::string selected_saved_;
     std::string status_;
     bool status_is_error_;
     std::string last_removed_;

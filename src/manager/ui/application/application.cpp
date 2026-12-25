@@ -94,7 +94,11 @@ void manager_window::build_shell() {
     build_runs_view(22, 106, 1040, 560);
     build_health_view(22, 106, 1040, 560);
     build_session_view(22, 106, 1040, 560);
-    new ::eosr::ui::party_view(22, 106, 1040, 560, "Party");
+    companion::party_options party;
+    if (!smoke_test_) {
+        party.settings.reset(new companion::settings_file(companion::settings_path()));
+    }
+    new ::eosr::ui::party_view(22, 106, 1040, 560, "Party", party);
     tabs_->end();
     status_ = new Fl_Box(30, 677, 1020, 26, "SAFE STATE · no operation in progress");
     status_->box(FL_FLAT_BOX); status_->color(canvas); status_->labelcolor(muted);

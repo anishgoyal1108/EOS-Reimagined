@@ -49,6 +49,7 @@ add_library(eosr_mesh STATIC
     src/common/byte_buffer.cpp
     src/common/log.cpp
     src/core/identity.cpp
+    src/net/peer_address.cpp
     src/net/wire.cpp
     src/net/secure_channel.cpp
     src/net/peer_channel.cpp
@@ -285,8 +286,11 @@ target_link_libraries(eosr_manager_files PUBLIC eosr_mesh)
 eosr_apply_warnings(eosr_manager_files)
 
 # What the party view knows and does, without a window.
-add_library(eosr_party STATIC src/companion/party_model.cpp)
-target_link_libraries(eosr_party PUBLIC eosr_control)
+add_library(eosr_party STATIC
+    src/companion/party_model.cpp
+    src/companion/saved_peer_sender.cpp
+    src/companion/settings_file.cpp)
+target_link_libraries(eosr_party PUBLIC eosr_control eosr_manager_files)
 eosr_apply_warnings(eosr_party)
 
 # The companion only speaks the loopback channel; it never links the SDK.
@@ -436,6 +440,15 @@ if(BUILD_MANAGER)
     get_target_property(eosr_control_links eosr_control LINK_LIBRARIES)
     if("${eosr_core_links};${eos_shared_links};${eosr_mesh_links};${eosr_control_links}" MATCHES "(^|;)fltk(::|;|$)")
         message(FATAL_ERROR "FLTK must not link into the replacement SDK")
+    endif()
+
+    # The companion's window works without the SDK and without the right to change a game's files.
+    get_target_property(eosr_party_view_links eosr_party_view LINK_LIBRARIES)
+    get_target_property(eosr_party_links eosr_party LINK_LIBRARIES)
+    get_target_property(eosr_manager_files_links eosr_manager_files LINK_LIBRARIES)
+    if("${eosr_party_view_links};${eosr_party_links};${eosr_manager_files_links};${eosr_control_links}"
+            MATCHES "eosr_core|eos_shared|eosr_manager_(core|platform)")
+        message(FATAL_ERROR "The companion must not link the SDK or the manager's installer")
     endif()
 endif()
 

@@ -4,10 +4,10 @@
 #include "common/crypto.h"
 #include "common/ids.h"
 #include "common/log.h"
-#include "core/config.h"
 #include "core/settings.h"
 #include "interfaces/connect.h"
 #include "net/message_router.h"
+#include "net/peer_address.h"
 #include "platform/rng.h"
 
 #include <set>

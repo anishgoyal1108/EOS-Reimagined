@@ -27,6 +27,7 @@ const double idle_interval = 0.25;
 const int game_columns[] = {52, 150, 0};
 const int room_columns[] = {180, 240, 0};
 const int peer_columns[] = {150, 0};
+const int saved_columns[] = {165, 95, 0};
 
 // A label reads '@' as the start of a symbol.
 std::string label_text(const std::string& text) {
@@ -104,6 +105,15 @@ party_view::party_view(int x, int y, int w, int h, const char* label,
     remove_->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->remove_peer();
     }, this);
+    saved_ = make_listing("Saved addresses", saved_columns);
+    saved_.rows->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->choose_saved();
+    }, this);
+    forget_ = new Fl_Button(0, 0, 0, 0, "Forget");
+    forget_->tooltip("Takes the selected address out of this list. A running game keeps it.");
+    forget_->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->forget_address();
+    }, this);
     typed_address_ = new Fl_Input(0, 0, 0, 0);
     typed_address_->tooltip("The other player's address and port, such as 192.168.1.20:7777");
     typed_address_->when(FL_WHEN_ENTER_KEY_ALWAYS);
@@ -111,8 +121,15 @@ party_view::party_view(int x, int y, int w, int h, const char* label,
         static_cast<party_view*>(self)->add_peer();
     }, this);
     add_ = new Fl_Button(0, 0, 0, 0, "Add address");
+    add_->tooltip("Adds the typed address to the selected game until that game ends.");
     add_->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->add_peer();
+    }, this);
+    save_ = new Fl_Button(0, 0, 0, 0, "Save address");
+    save_->tooltip("Keeps the typed address for every game, also later ones. It stays right only if the "
+                   "other player has set mesh_port; otherwise their port changes with each start.");
+    save_->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->save_address();
     }, this);
 
     address_heading_ = make_text(FL_ALIGN_LEFT);
@@ -184,15 +201,24 @@ void party_view::place_children() {
     const int right_w = x() + w() - gap - right_x;
     const int status_y = y() + h() - 8 - line;
     const int buttons_y = status_y - 6 - line;
-    const int lists_h = buttons_y - 8 - top;
+    const int field_y = buttons_y - 6 - line;
+    const int lists_h = field_y - 8 - top;
 
-    const int games_h = lists_h * 2 / 5;
+    const int games_h = lists_h * 3 / 10;
+    const int peers_y = top + games_h + 8;
+    const int peers_h = lists_h * 2 / 5;
+    const int saved_y = peers_y + peers_h + 8;
+    const int half_w = (left_w - 8) / 2;
     place(games_, x() + gap, top, left_w, games_h);
-    place(peers_, x() + gap, top + games_h + 8, left_w, lists_h - games_h - 8);
+    place(peers_, x() + gap, peers_y, left_w, peers_h);
     peers_.heading->size(left_w - 88, 24);
-    remove_->resize(x() + gap + left_w - 80, top + games_h + 8, 80, 24);
-    typed_address_->resize(x() + gap, buttons_y, left_w - 118, line);
-    add_->resize(x() + gap + left_w - 110, buttons_y, 110, line);
+    remove_->resize(x() + gap + left_w - 80, peers_y, 80, 24);
+    place(saved_, x() + gap, saved_y, left_w, field_y - 8 - saved_y);
+    saved_.heading->size(left_w - 88, 24);
+    forget_->resize(x() + gap + left_w - 80, saved_y, 80, 24);
+    typed_address_->resize(x() + gap, field_y, left_w, line);
+    add_->resize(x() + gap, buttons_y, half_w, line);
+    save_->resize(x() + gap + left_w - half_w, buttons_y, half_w, line);
 
     address_heading_->resize(right_x, top, right_w, 24);
     address_->resize(right_x, top + 26, right_w - 88, line);
@@ -265,7 +291,19 @@ void party_view::refresh() {
     }
     show_list(peers_, lines, selected, model_.peers_note());
 
+    lines.clear();
+    selected = 0;
+    const std::vector<companion::saved_row> saved = model_.saved();
+    for (std::size_t i = 0; i < saved.size(); i++) {
+        lines.push_back(companion::display_text(saved[i].address) + "\t" + saved[i].name + "\t" +
+                        saved[i].detail);
+        selected = saved[i].address == model_.selected_saved() ? static_cast<int>(i) + 1 : selected;
+    }
+    show_list(saved_, lines, selected, model_.saved_note());
+
     refresh_addresses();
+    enable(save_, model_.can_save());
+    enable(forget_, model_.can_forget());
     enable(join_, model_.can_join());
     enable(add_, model_.can_add());
     enable(remove_, model_.can_remove());
@@ -340,6 +378,15 @@ void party_view::choose_peer() {
     refresh();
 }
 
+void party_view::choose_saved() {
+    const int line = saved_.rows->value();
+    const std::vector<companion::saved_row> rows = model_.saved();
+    model_.select_saved(line > 0 && line <= static_cast<int>(rows.size())
+                            ? rows[static_cast<std::size_t>(line) - 1].address
+                            : std::string());
+    refresh();
+}
+
 void party_view::copy_address() {
     const char* address = address_->text();
     if (address != 0) {
@@ -352,6 +399,19 @@ void party_view::copy_address() {
 void party_view::add_peer() {
     model_.add_peer(typed_address_->value());
     adding_ = model_.is_acting();
+    refresh();
+}
+
+void party_view::save_address() {
+    model_.save_address(typed_address_->value());
+    if (!model_.status_is_error()) {
+        typed_address_->value("");
+    }
+    refresh();
+}
+
+void party_view::forget_address() {
+    model_.forget_address();
     refresh();
 }
 

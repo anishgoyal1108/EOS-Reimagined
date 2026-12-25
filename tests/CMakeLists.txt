@@ -51,6 +51,7 @@ add_executable(unit_tests
     unit/test_control_client.cpp
     unit/test_companion_join.cpp
     unit/test_party_model.cpp
+    unit/test_settings_file.cpp
     unit/test_integratedplatform.cpp
     unit/test_friends.cpp
     unit/test_userinfo.cpp
