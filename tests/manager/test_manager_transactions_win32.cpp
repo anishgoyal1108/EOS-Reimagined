@@ -9,8 +9,11 @@
 #include "manager/manager_state.h"
 #include "manager/run_service.h"
 #include "manager/sha256.h"
+#include "manager/steam_discovery.h"
+#include "manager/target_inspection.h"
 #include "platform/manager_runs.h"
 #include "platform/manager_application.h"
+#include "platform/manager_discovery.h"
 #include "platform/manager_transactions.h"
 
 using namespace eosr;
@@ -91,16 +94,13 @@ struct windows_fixture {
     windows_fixture() {
         std::vector<wchar_t> temporary(MAX_PATH + 1, 0);
         REQUIRE(GetTempPathW(static_cast<DWORD>(temporary.size()), &temporary[0]) > 0);
-        std::wstring wide_root = &temporary[0];
-        while (wide_root.size() > 3 &&
-               (wide_root[wide_root.size() - 1] == L'\\' ||
-                wide_root[wide_root.size() - 1] == L'/')) wide_root.erase(wide_root.size() - 1);
-        temporary_root = to_utf8(wide_root);
+        // The temp folder may be given with a short part or in another case.
+        platform::manager_discovery_filesystem discovery;
+        REQUIRE(discovery.canonical_directory(to_utf8(&temporary[0]), temporary_root));
         std::string random_error;
         const std::string random = platform::manager_random_id(random_error);
         REQUIRE_FALSE(random.empty());
-        wide_root += L"\\eosr-manager-\u4ea4\u6613-" + to_wide(random);
-        root = to_utf8(wide_root);
+        root = temporary_root + to_utf8(L"\\eosr-manager-\u4ea4\u6613-") + random;
         make_directory(root);
         make_directory(root + "\\game");
         make_directory(root + "\\release");
@@ -136,7 +136,88 @@ struct windows_fixture {
     }
 };
 
+std::vector<std::string> other_forms(const std::string& path) {
+    std::vector<std::string> forms;
+    std::wstring lower = to_wide(path);
+    CharLowerBuffW(&lower[0], static_cast<DWORD>(lower.size()));
+    forms.push_back(to_utf8(lower));
+    std::string slashes = path;
+    for (std::size_t i = 0; i < slashes.size(); i++) if (slashes[i] == '\\') slashes[i] = '/';
+    forms.push_back(slashes);
+    std::vector<wchar_t> brief(32768, 0);
+    REQUIRE(GetShortPathNameW(to_wide(path).c_str(), &brief[0],
+                              static_cast<DWORD>(brief.size())) > 0);
+    forms.push_back(to_utf8(&brief[0]));
+    return forms;
+}
+
+void check_install_and_restore(const windows_fixture& fixture,
+                               const manager::install_request& request) {
+    platform::manager_transaction_filesystem filesystem;
+    const manager::install_result installed = manager::install_release(request, filesystem);
+    CAPTURE(installed.detail);
+    REQUIRE(installed.code == manager::install_result_code::installed);
+    CHECK(read_file(request.target_path) == fixture.artifact);
+    const manager::install_result restored =
+        manager::restore_installation(request.record_path, filesystem);
+    CAPTURE(restored.detail);
+    REQUIRE(restored.code == manager::install_result_code::restored);
+    CHECK(read_file(request.target_path) == fixture.original);
+}
+
 } // namespace
+
+TEST_CASE("a Steam folder named in another case, with slashes or a short part installs") {
+    windows_fixture fixture;
+    const std::string steam = fixture.root + "\\Steam Library";
+    const std::string game = steam + "\\steamapps\\common\\Fixture Game";
+    make_directory(steam);
+    make_directory(steam + "\\steamapps");
+    make_directory(steam + "\\steamapps\\common");
+    make_directory(game);
+    write_file(game + "\\EOSSDK-Win64-Shipping.dll", fixture.original);
+    write_file(steam + "\\steamapps\\appmanifest_42.acf",
+               "\"AppState\" { \"appid\" \"42\" \"name\" \"Fixture\" "
+               "\"installdir\" \"fixture game\" }");
+    const std::vector<std::string> forms = other_forms(steam);
+    for (std::size_t i = 0; i < forms.size(); i++) {
+        CAPTURE(forms[i]);
+        std::string escaped;
+        for (std::size_t j = 0; j < forms[i].size(); j++) {
+            if (forms[i][j] == '\\') escaped += '\\';
+            escaped += forms[i][j];
+        }
+        write_file(steam + "\\steamapps\\libraryfolders.vdf",
+                   "\"libraryfolders\" { \"0\" { \"path\" \"" + escaped + "\" } }");
+        manager::steam_root_candidate candidate;
+        candidate.path = forms[i];
+        candidate.kind = manager::steam_install_kind::native_windows;
+        platform::manager_discovery_filesystem discovery;
+        const manager::steam_discovery_result found = manager::discover_steam_games(
+            std::vector<manager::steam_root_candidate>(1, candidate), discovery);
+        REQUIRE(found.games.size() == 1);
+        const manager::target_scan_result scan =
+            manager::scan_eos_targets(found.games[0].install_root, discovery);
+        REQUIRE(scan.targets.size() == 1);
+        manager::install_request request = fixture.request;
+        request.target_path = scan.targets[0].canonical_path;
+        request.backup_path = request.target_path + ".eosr-original";
+        request.journal_path = request.target_path + ".eosr-journal.json";
+        request.descriptor_path = game + "\\eosr-bootstrap.json";
+        check_install_and_restore(fixture, request);
+    }
+}
+
+TEST_CASE("the Win32 adapter refuses a target path that was not made canonical") {
+    windows_fixture fixture;
+    platform::manager_transaction_filesystem filesystem;
+    manager::install_request request = fixture.request;
+    for (std::size_t i = 0; i < request.target_path.size(); i++)
+        if (request.target_path[i] == '\\') request.target_path[i] = '/';
+    CHECK(manager::install_release(request, filesystem).code ==
+          manager::install_result_code::target_unsafe);
+    CHECK(read_file(fixture.request.target_path) == fixture.original);
+}
 
 TEST_CASE("the Win32 UTF-16 transaction adapter installs and restores a Unicode fixture") {
     windows_fixture fixture;
