@@ -31,5 +31,6 @@ EOF
         ctest --test-dir /build --output-on-failure
         cd /build
         python3 -B /src/tools/check_binaries.py \
-            libEOSSDK-Linux-Shipping.so eosr-companion eos-reimagined-manager eosr-manager-cli
+            libEOSSDK-Linux-Shipping.so eosr-companion eos-reimagined-companion \
+            eos-reimagined-manager eosr-manager-cli
     ' build "$@"

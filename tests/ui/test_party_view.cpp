@@ -22,6 +22,7 @@
 #include "core/config.h"
 #include "core/platform.h"
 #include "platform/paths.h"
+#include "ui/companion_window.h"
 #include "ui/party_view.h"
 #include "unit/settings_folder.h"
 
@@ -97,9 +98,12 @@ companion::party_options without_games() {
     return options;
 }
 
-std::shared_ptr<companion::settings_file> fresh_settings() {
-    return std::shared_ptr<companion::settings_file>(
-        new companion::settings_file(fresh_settings_path("party-window")));
+std::shared_ptr<companion::settings_file> fresh_settings(std::string* path_out = 0) {
+    const std::string path = fresh_settings_path("party-window");
+    if (path_out != 0) {
+        *path_out = path;
+    }
+    return std::shared_ptr<companion::settings_file>(new companion::settings_file(path));
 }
 
 // The view in a window, with its widgets found the way a player finds them.
@@ -286,4 +290,54 @@ TEST_CASE("an address is saved and forgotten with the buttons") {
     shown.button("Forget")->do_callback();
     CHECK_FALSE(shown.choose("10.0.0.9:7777"));
     CHECK(options.settings->values().peers.empty());
+}
+
+TEST_CASE("the companion's window keeps its size and stays open on escape") {
+    std::string path;
+    companion::party_options options = without_games();
+    options.settings = fresh_settings(&path);
+    const int width = std::min(777, Fl::w()); // a bare test screen has 640 x 480
+    const int height = std::min(555, Fl::h());
+    {
+        ui::companion_window window(options);
+        window.show();
+        window.size(width, height);
+        Fl::e_keysym = FL_Escape;
+        Fl::handle_(FL_SHORTCUT, &window);
+        CHECK(window.shown());
+        Fl::handle_(FL_CLOSE, &window);
+        CHECK_FALSE(window.shown());
+    }
+    options.settings.reset(new companion::settings_file(path));
+    CHECK(options.settings->values().window_width == width);
+    ui::companion_window again(options);
+    CHECK(again.w() == width);
+    CHECK(again.h() == height);
+
+    std::string error;
+    REQUIRE(options.settings->set_window_size(30000, 100, error));
+    ui::companion_window corrected(options);
+    CHECK(corrected.w() <= Fl::w());
+    CHECK(corrected.h() >= 400);
+}
+
+TEST_CASE("a saved address reaches a game that starts while the window is hidden") {
+    node host("saved-host", "saved-host", 46220, 0);
+    const std::string address = "127.0.0.1:" + std::to_string(host.sdk.network().mesh_port());
+    companion::party_options options;
+    options.settings = fresh_settings();
+    options.send_while_hidden = true;
+    std::string error;
+    REQUIRE(options.settings->save_peer(address, error));
+    ui::companion_window window(options);
+    window.show();
+    window.hide();
+    REQUIRE_FALSE(window.shown());
+    std::vector<node*> nodes{&host};
+    run(nodes, []() { return false; }, 500);
+
+    node guest("saved-guest", "saved-guest", 46230, 0);
+    nodes.push_back(&guest);
+    CHECK(guest.sdk.network().peer_count() == 0);
+    CHECK(run(nodes, [&]() { return guest.sdk.network().peer_count() == 1; }));
 }

@@ -8,6 +8,10 @@
 
 #include "control/control_client.h"
 #include "platform/socket.h"
+#ifdef EOSR_COMPANION_WINDOW
+#include "platform/console_win32.h"
+#include "ui/companion_window.h"
+#endif
 
 namespace {
 
@@ -190,6 +194,13 @@ void usage() {
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef EOSR_COMPANION_WINDOW
+    const bool smoke_test = argc == 2 && std::string(argv[1]) == "--smoke-test";
+    if (argc < 2 || smoke_test) {
+        return ui::run_companion_window(smoke_test);
+    }
+    use_calling_console();
+#endif
     if (argc < 2) {
         usage();
         return 2;

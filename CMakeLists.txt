@@ -327,9 +327,24 @@ if(BUILD_MANAGER)
     add_subdirectory(third_party/fltk EXCLUDE_FROM_ALL)
 
     # For any window; it knows neither the manager nor the SDK.
-    add_library(eosr_party_view STATIC src/ui/party_view.cpp)
+    add_library(eosr_party_view STATIC src/ui/party_view.cpp src/ui/companion_window.cpp)
     target_link_libraries(eosr_party_view PUBLIC eosr_party fltk::fltk)
     eosr_apply_warnings(eosr_party_view)
+
+    # On Linux the command line stays apart, because this one needs the libraries of a desktop to start.
+    if(WIN32)
+        target_sources(eosr_companion PRIVATE src/platform/console_win32.cpp)
+        target_compile_definitions(eosr_companion PRIVATE EOSR_COMPANION_WINDOW=1)
+        target_link_libraries(eosr_companion PRIVATE eosr_party_view)
+        set_target_properties(eosr_companion PROPERTIES WIN32_EXECUTABLE ON)
+    else()
+        add_executable(eosr_companion_window src/companion/window_main.cpp)
+        target_link_libraries(eosr_companion_window PRIVATE eosr_party_view)
+        set_target_properties(eosr_companion_window PROPERTIES
+            OUTPUT_NAME "eos-reimagined-companion" SKIP_BUILD_RPATH ON INSTALL_RPATH "")
+        eosr_self_contained(eosr_companion_window)
+        eosr_apply_warnings(eosr_companion_window)
+    endif()
 
     add_library(eosr_manager_core STATIC
         src/manager/manager_info.cpp

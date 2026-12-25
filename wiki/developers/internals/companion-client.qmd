@@ -4,8 +4,9 @@ description: "How the companion reaches a running game, the messages between the
 ---
 
 How to use it is in [Per-game setup](../../users/games.qmd#companion). The code is in `src/control/`,
-`src/core/join_requests.*`, `src/core/ui_event_store.*` and `src/companion/`. The Party tab of the manager is
-`src/ui/party_view.*` on top of `src/companion/party_model.*`, which has no window.
+`src/core/join_requests.*`, `src/core/ui_event_store.*` and `src/companion/`. The Party tab of the manager and
+the companion's own window are both `src/ui/party_view.*` on top of `src/companion/party_model.*`, which has no
+window.
 
 Some games can be joined only through Epic's overlay: the player clicks there, and the SDK tells the game with
 one of three notifications. The companion takes the place of that click. It draws nothing and touches nothing
@@ -72,6 +73,45 @@ An address in the reply to `network` has its text, the candidate id of the playe
 nobody is) and flags: 1 for an address added while the game runs, 2 for the game's own. A library without
 this command answers with an error, as to every command it does not know. The reply has no IP address of this
 computer: the companion runs on the same one and reads them itself.
+
+## Window
+
+`src/ui/companion_window.*` shows the party view alone. It links neither the library nor the part of the manager
+that changes a game's files.
+
+| System | Window | Command line |
+|---|---|---|
+| Windows | `EOSReimaginedCompanion.exe` without arguments | the same file with arguments |
+| Linux | `eos-reimagined-companion` | `eosr-companion` |
+
+On Linux they are two files because the window needs the X11 and font libraries of a desktop. On Windows the one
+file belongs to the window subsystem, so no black console opens with the window. With arguments it writes to the
+console that it was called from. `cmd` and PowerShell do not wait for such a program at their prompt, so the answer
+may come after the next prompt. In a batch file, or with `| more`, they wait. A build without the manager
+has the command line only.
+
+## Saved addresses
+
+The window and the Party tab keep `companion.json` in the
+[data folder of the manager](manager.qmd#its-data):
+
+```json
+{"last_game":"Some Game","peers":[{"address":"192.168.1.20:7777","label":"Ana"}],"version":1,"window":{"height":620,"width":900}}
+```
+
+- Each run of a game gets every saved address once, by `add peer`. A new run is known by its nonce. The window
+  does this while minimized too, and then looks for games every 5 seconds. The tab does it only while it is shown.
+- A player who is removed from a running game stays out of that run, and stays saved. Opening another window or
+  the tab later sends the saved addresses again.
+- A saved address stays right only if that player has set `mesh_port`. Without it their port changes with each start.
+- An address without a name gets the name of the first player who is met there.
+- `last_game` is the product name of the game that was chosen last. It is shown first if it runs.
+- At most 16 addresses are saved, as many as a game connects to.
+
+The file is written beside itself and then renamed over the old one, so a program that is killed leaves the old
+file or the new one, and at most a leftover `companion.json.eosr-stage-...`. Each change reads the file again
+first and keeps members that it does not know. A file that cannot be read, or has another version, is named in
+the window and never written over.
 
 ## Limits
 

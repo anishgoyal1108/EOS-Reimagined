@@ -26,6 +26,9 @@ The folder is `%LOCALAPPDATA%\eos-reimagined-manager` on Windows, and `$XDG_DATA
 `~/.local/share/eos-reimagined-manager` on Linux. An instance's data folder is in
 `games/<game-id>/instances/<name>/data/` and holds `eosr.json`, `profile.key` and `traces/`.
 
+The window of the companion keeps its [settings](companion-client.qmd#saved-addresses) there too, in
+`companion.json`.
+
 Flatpak Steam cannot see that folder, so for its games the instances are under
 `~/.var/app/com.valvesoftware.Steam/.local/share/eos-reimagined-manager/`. It is the only copy.
 
@@ -75,8 +78,9 @@ received log is stored in `received-logs` and not opened. The managers use their
 
 ## Party
 
-The tab talks to the running games as the [companion](companion-client.qmd) does and changes no file. It asks
-only while it is shown. A game that stops answering stays in the list for 10 seconds, and longer while it still
+The tab talks to the running games as the [companion](companion-client.qmd) does and changes no file of a game. The
+addresses it saves are shared with the [companion's window](companion-client.qmd#saved-addresses). It asks only
+while it is shown. A game that stops answering stays in the list for 10 seconds, and longer while it still
 takes connections, because a loading screen looks the same.
 
 ## Command line

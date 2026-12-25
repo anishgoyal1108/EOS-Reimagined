@@ -404,6 +404,9 @@ if(Python3_Interpreter_FOUND AND CMAKE_BUILD_TYPE STREQUAL "Release"
     set(shipped_files $<TARGET_FILE:eos_shared> $<TARGET_FILE:eosr_companion>)
     if(BUILD_MANAGER)
         list(APPEND shipped_files $<TARGET_FILE:eosr_manager> $<TARGET_FILE:eosr_manager_cli>)
+        if(TARGET eosr_companion_window)
+            list(APPEND shipped_files $<TARGET_FILE:eosr_companion_window>)
+        endif()
     endif()
     add_test(
         NAME shipped_files
@@ -496,16 +499,23 @@ if(BUILD_MANAGER)
     endif()
     if(WIN32)
         add_test(NAME manager_gui_smoke COMMAND eosr_manager --smoke-test)
+        add_test(NAME companion_window_smoke COMMAND eosr_companion --smoke-test)
+        add_test(NAME companion_commands COMMAND eosr_companion instances)
+        set_tests_properties(companion_commands PROPERTIES
+            PASS_REGULAR_EXPRESSION "no running instances found|port=")
         add_test(NAME party_view_tests COMMAND party_view_tests)
     else()
         find_program(XVFB_RUN_EXECUTABLE xvfb-run)
         if(XVFB_RUN_EXECUTABLE)
             add_test(NAME manager_gui_smoke
                      COMMAND ${XVFB_RUN_EXECUTABLE} -a $<TARGET_FILE:eosr_manager> --smoke-test)
+            add_test(NAME companion_window_smoke
+                     COMMAND ${XVFB_RUN_EXECUTABLE} -a $<TARGET_FILE:eosr_companion_window> --smoke-test)
             add_test(NAME party_view_tests
                      COMMAND ${XVFB_RUN_EXECUTABLE} -a $<TARGET_FILE:party_view_tests>)
         elseif(DEFINED ENV{DISPLAY} AND NOT "$ENV{DISPLAY}" STREQUAL "")
             add_test(NAME manager_gui_smoke COMMAND eosr_manager --smoke-test)
+            add_test(NAME companion_window_smoke COMMAND eosr_companion_window --smoke-test)
             add_test(NAME party_view_tests COMMAND party_view_tests)
         endif()
     endif()

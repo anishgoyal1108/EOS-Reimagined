@@ -21,13 +21,14 @@ the two differ.
 | `src/core/` | Platform, callbacks, configuration, identity, id tokens, trace |
 | `src/net/` | Finding peers, the secure channel, the message router and the wire format |
 | `src/control/` | The local port through which the companion reaches a running game |
-| `src/companion/` | The companion program |
+| `src/companion/` | The companion program and what its window knows |
+| `src/ui/` | The party view, for the companion's window and the manager |
 | `src/manager/` | The manager: its logic, `ui/` for the window, `cli/` for the command line, `manager_session/` for the shared session |
 | `src/common/` | Types, byte buffers, cryptography wrappers, JSON writer, handles |
 | `src/platform/` | The only code that depends on the operating system |
 | `tests/` | `unit/`, `integration/` (loads the built library), `e2e/` (several processes), `manager/` |
 | `tools/` | `inspect_game.py`, `alpha_runner.py`, `gen_stubs.py`, the release packers, a tracing proxy for Epic's own DLL |
-| `third_party/` | Monocypher, and FLTK for the manager |
+| `third_party/` | Monocypher, and FLTK for the windows of the manager and the companion |
 | `docs/` | The [network protocol](https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/docs/protocol.md) and recorded data on game compatibility |
 
 ## Rules
