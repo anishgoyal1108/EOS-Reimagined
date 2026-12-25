@@ -67,6 +67,7 @@ private:
 
     void write_hello(std::vector<u8>& out) const;
     void write_list(std::vector<u8>& out);
+    void write_network(std::vector<u8>& out);
     void begin_join(connection& c, const std::vector<u8>& body);
     void ask_route(connection& c, u8 route);
     // Asks the lobby, the session, then the join string, until one raised the join in the game.

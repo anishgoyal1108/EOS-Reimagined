@@ -123,6 +123,18 @@ peer_change message_router::readmit_peer(const std::string& id) {
     return removed_peers_.erase(id) != 0 ? peer_change::done : peer_change::unknown_peer;
 }
 
+std::vector<message_router::dialed_address> message_router::dialed_addresses() const {
+    std::vector<dialed_address> out;
+    for (std::size_t i = 0; i < direct_peers_.size(); i++) {
+        const direct_peer& target = direct_peers_[i];
+        const bool connected = peers_.find(target.proved_id) != peers_.end();
+        const dialed_address entry = {target.address, connected ? target.proved_id : std::string(),
+                                      target.readmits, target.own_address};
+        out.push_back(entry);
+    }
+    return out;
+}
+
 bool message_router::adopt_peer(const std::string& id, socket connection,
                                 std::unique_ptr<peer_channel> channel, const endpoint& remote,
                                 const std::vector<u8>& leftover, const std::vector<u8>& unsent) {

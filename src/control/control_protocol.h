@@ -37,7 +37,14 @@ enum command_id {
     cmd_join  = 3, // companion->SDK accept a candidate or room by its opaque id; answers the outcome
     cmd_rooms = 4, // companion->SDK list what can be joined at every connected peer
     cmd_add_peer = 5,   // companion->SDK dial an address, or let a removed peer in again
-    cmd_remove_peer = 6 // companion->SDK disconnect a peer and keep it out for this run
+    cmd_remove_peer = 6, // companion->SDK disconnect a peer and keep it out for this run
+    cmd_network = 7 // companion->SDK the mesh port and the addresses dialed; an older SDK answers cmd_error
+};
+
+// How an address in the answer to cmd_network came to be there.
+enum dialed_flag {
+    dialed_added = 1, // by cmd_add_peer, not by the configuration
+    dialed_own = 2    // it leads back to this instance
 };
 
 enum route_id {

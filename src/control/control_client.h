@@ -10,6 +10,9 @@
 #include "platform/socket.h"
 
 namespace eosr {
+
+class byte_reader;
+
 namespace control {
 
 struct instance_info {
@@ -47,6 +50,17 @@ struct room_list {
     std::vector<room_info> rooms;
 };
 
+struct dialed_address {
+    std::string address;
+    std::string candidate_id; // empty while nobody there is connected
+    u8 flags = 0;             // of dialed_flag
+};
+
+struct network_info {
+    u16 mesh_port = 0; // 0 while the game's network is off
+    std::vector<dialed_address> dialed;
+};
+
 struct request_limits {
     std::chrono::milliseconds connect{2000};
     std::chrono::milliseconds hello{2000};
@@ -80,6 +94,7 @@ public:
     const instance_info& instance() const { return instance_; }
     const std::vector<candidate_info>& candidates() const { return candidates_; }
     const room_list& rooms() const { return rooms_; }
+    const network_info& network() const { return network_; }
     bool accepted() const { return accepted_; }
     const std::string& message() const { return message_; }
 
@@ -97,6 +112,7 @@ private:
     void take(const frame& response);
     bool read_hello(const frame& response);
     bool read_answer(const frame& response);
+    bool read_network(byte_reader& reader);
     void finish(request_state state);
     bool expired() const { return std::chrono::steady_clock::now() >= deadline_; }
 
@@ -111,6 +127,7 @@ private:
     instance_info instance_;
     std::vector<candidate_info> candidates_;
     room_list rooms_;
+    network_info network_;
     bool accepted_;
     std::string message_;
 };
@@ -128,6 +145,8 @@ public:
     bool poll();
     // The games that have answered so far, by port.
     std::vector<instance_info> instances() const;
+    // The ports that took the connection and never answered, as a game does that loads a level.
+    std::vector<u16> silent_ports() const;
 
 private:
     std::vector<u16> ports_;

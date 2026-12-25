@@ -213,6 +213,7 @@ TEST_CASE("a port that accepts and never answers holds up neither the scan nor t
     CHECK(steady_clock::now() - begin >= limits.hello);
     REQUIRE(scan.instances().size() == 1);
     CHECK(scan.instances()[0].port == game.local.port);
+    CHECK(scan.silent_ports() == std::vector<u16>(1, silent.local.port));
 }
 
 TEST_CASE("a request tells a closed port, a silent one and a game that stops answering apart") {

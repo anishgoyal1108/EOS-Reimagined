@@ -38,6 +38,14 @@ std::string shortened(const std::string& text) {
     return text.substr(0, end);
 }
 
+std::string address_text(const endpoint& address) {
+    std::string text;
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        text += std::to_string((address.ip >> shift) & 0xff) + (shift > 0 ? "." : ":");
+    }
+    return text + std::to_string(address.port);
+}
+
 const char* outcome_text(join_outcome outcome) {
     switch (outcome) {
         case join_outcome::accepted: return "accepted";
@@ -207,6 +215,13 @@ bool control_broker::handle_frame(connection& c, const control::frame& frame) {
         return true;
     }
 
+    if (frame.command == control::cmd_network) {
+        std::vector<u8> body;
+        write_network(body);
+        control::encode_frame(c.outbuf, control::cmd_network, nonce_, body);
+        return true;
+    }
+
     if (frame.command == control::cmd_join) {
         begin_join(c, frame.body);
         return true;
@@ -260,6 +275,21 @@ void control_broker::write_list(std::vector<u8>& out) {
         writer.put_string(network_.peer_epic_id(peer_id));
         writer.put_string(connect_.peer_display_name(peer_id));
         writer.put_u8(static_cast<u8>(control::route_lobby));
+    }
+    out = writer.data();
+}
+
+void control_broker::write_network(std::vector<u8>& out) {
+    const std::vector<message_router::dialed_address> dialed = network_.dialed_addresses();
+    byte_writer writer;
+    writer.put_u16(network_.mesh_port());
+    writer.put_var(dialed.size());
+    for (std::size_t i = 0; i < dialed.size(); i++) {
+        writer.put_string(address_text(dialed[i].address));
+        writer.put_string(dialed[i].peer_id.empty() ? std::string()
+                                                    : candidate_for_peer(dialed[i].peer_id));
+        writer.put_u8(static_cast<u8>((dialed[i].added ? control::dialed_added : 0) |
+                                      (dialed[i].own ? control::dialed_own : 0)));
     }
     out = writer.data();
 }

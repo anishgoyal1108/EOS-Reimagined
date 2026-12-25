@@ -7,6 +7,15 @@ namespace control {
 
 using namespace platform;
 
+namespace {
+
+// They have an empty body and answer with a table.
+bool is_table(u16 command) {
+    return command == cmd_list || command == cmd_rooms || command == cmd_network;
+}
+
+} // namespace
+
 control_request::control_request(const request_limits& limits)
     : limits_(limits), state_(request_state::idle), command_(cmd_hello), accepted_(false) {}
 
@@ -18,6 +27,7 @@ void control_request::start(u16 port, u16 command, const std::string& subject) {
     instance_.port = port;
     candidates_.clear();
     rooms_ = room_list();
+    network_ = network_info();
     accepted_ = false;
     message_.clear();
     // Windows reports a closed port only after 2 seconds, so nothing may wait for the connect here.
@@ -75,11 +85,11 @@ void control_request::ask(request_state state, u16 command, const std::vector<u8
 
 void control_request::ask_question() {
     byte_writer writer;
-    if (command_ != cmd_list && command_ != cmd_rooms) {
+    if (!is_table(command_)) {
         writer.put_string(subject_);
     }
     ask(request_state::asking, command_, writer.data(),
-        command_ == cmd_list ? limits_.list : limits_.action);
+        is_table(command_) && command_ != cmd_rooms ? limits_.list : limits_.action);
 }
 
 control_request::exchange_state control_request::exchange(frame& response) {
@@ -148,13 +158,16 @@ bool control_request::read_answer(const frame& response) {
         reader.get_string(message_);
         return false;
     }
-    if (command_ != cmd_list && command_ != cmd_rooms) {
+    if (!is_table(command_)) {
         u8 flag = 0;
         if (!reader.get_u8(flag) || !reader.get_string(message_)) {
             return false;
         }
         accepted_ = flag != 0;
         return true;
+    }
+    if (command_ == cmd_network) {
+        return read_network(reader);
     }
     if (command_ == cmd_rooms &&
         (!reader.get_var(rooms_.silent) || !reader.get_var(rooms_.total))) {
@@ -184,6 +197,22 @@ bool control_request::read_answer(const frame& response) {
             return false;
         }
         rooms_.rooms.push_back(room);
+    }
+    return true;
+}
+
+bool control_request::read_network(byte_reader& reader) {
+    u64 count = 0;
+    if (!reader.get_u16(network_.mesh_port) || !reader.get_var(count)) {
+        return false;
+    }
+    for (u64 i = 0; i < count; i++) {
+        dialed_address entry;
+        if (!reader.get_string(entry.address) || !reader.get_string(entry.candidate_id) ||
+            !reader.get_u8(entry.flags)) {
+            return false;
+        }
+        network_.dialed.push_back(entry);
     }
     return true;
 }
@@ -231,6 +260,16 @@ std::vector<instance_info> instance_scan::instances() const {
         }
     }
     return found;
+}
+
+std::vector<u16> instance_scan::silent_ports() const {
+    std::vector<u16> silent;
+    for (std::size_t i = 0; i < requests_.size(); i++) {
+        if (requests_[i].state() == request_state::no_hello) {
+            silent.push_back(ports_[i]);
+        }
+    }
+    return silent;
 }
 
 } // namespace control

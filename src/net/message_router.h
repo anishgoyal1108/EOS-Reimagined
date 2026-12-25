@@ -89,6 +89,14 @@ public:
     peer_change remove_peer(const std::string& id);
     peer_change readmit_peer(const std::string& id);
 
+    struct dialed_address {
+        platform::endpoint address;
+        std::string peer_id; // empty while the peer that answers there is not connected
+        bool added;          // by add_direct_peer, not by the configuration
+        bool own;
+    };
+    std::vector<dialed_address> dialed_addresses() const;
+
     // For tests: gets the serialized bytes in place of the sockets. Set it only while the router is stopped.
     void set_test_outbound_transport(const test_outbound_transport& transport) {
         test_outbound_transport_ = transport;

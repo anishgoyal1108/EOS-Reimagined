@@ -863,6 +863,65 @@ TEST_CASE("the companion adds and removes a peer by address, candidate and id") 
     REQUIRE(run(p.guest, p.host, gone, 500));
 }
 
+TEST_CASE("the companion is told the mesh port and every address that the game dials") {
+    pair p;
+    companion c(p.guest, p.host);
+    const std::string candidate = c.candidate(p.guest, p.host);
+    struct dialed_row {
+        std::string address;
+        std::string candidate_id;
+        u8 flags = 0;
+    };
+    const auto ask = [&]() {
+        c.send(control::cmd_network, std::vector<u8>());
+        const reply answer = c.wait(p.guest, p.host);
+        CHECK(answer.command == control::cmd_network);
+        byte_reader reader(answer.body.data(), answer.body.size());
+        u16 port = 0;
+        u64 count = 0;
+        REQUIRE((reader.get_u16(port) && reader.get_var(count)));
+        CHECK(port == p.guest.sdk.network().mesh_port());
+        std::vector<dialed_row> rows(static_cast<std::size_t>(count));
+        for (std::size_t i = 0; i < rows.size(); i++) {
+            REQUIRE((reader.get_string(rows[i].address) && reader.get_string(rows[i].candidate_id) &&
+                     reader.get_u8(rows[i].flags)));
+        }
+        CHECK(reader.at_end());
+        return rows;
+    };
+
+    const std::string configured = "127.0.0.1:" + std::to_string(first_mesh_port);
+    std::vector<dialed_row> rows = ask();
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].address == configured);
+    CHECK(rows[0].candidate_id == candidate);
+    CHECK(rows[0].flags == 0);
+
+    const std::string own = "127.0.0.1:" + std::to_string(p.guest.sdk.network().mesh_port());
+    c.send_text(control::cmd_add_peer, own);
+    REQUIRE(c.wait(p.guest, p.host).done);
+    rows = ask();
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[1].address == own);
+    CHECK(rows[1].candidate_id.empty());
+    CHECK((rows[1].flags & control::dialed_added) != 0);
+    CHECK(run(p.guest, p.host, [&]() {
+        return p.guest.sdk.network().dialed_addresses()[1].own;
+    }));
+    CHECK(ask()[1].flags == (control::dialed_added | control::dialed_own));
+
+    CHECK(p.guest.sdk.network().dialed_addresses()[0].peer_id == p.host.id());
+    p.guest.sdk.network().disconnect_peer_for_backpressure(p.host.id());
+    // Only the guest ticks, so the host cannot connect again.
+    CHECK(run(p.guest, p.guest, [&]() {
+        return p.guest.sdk.network().dialed_addresses()[0].peer_id.empty();
+    }));
+
+    c.send_text(control::cmd_remove_peer, configured);
+    REQUIRE(c.wait(p.guest, p.host).done);
+    CHECK(ask().size() == 1);
+}
+
 TEST_CASE("a companion join of a join string raises one event with the string and both accounts") {
     pair p;
     p.guest.listen_for_games();

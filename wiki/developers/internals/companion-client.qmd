@@ -36,6 +36,7 @@ request, ends the connection.
 | 4 rooms | empty | players that stayed silent, total, count, then the rooms |
 | 5 add peer | `address:port`, or the id of a removed player | flag, message |
 | 6 remove peer | `address:port`, candidate id or product user id | flag, message |
+| 7 network | empty | the port for other players (0 if the network is off), then each address that the game connects to |
 
 ## Join
 
@@ -63,6 +64,13 @@ at 64 bytes.
 `add-peer` connects to an address as an entry of `peer_seeds` with a port does. An address without a port, or a
 17th address, is refused. `remove-peer` closes the connection and keeps the player out until it is added
 again. Both last until the game ends, and the configuration file is not changed.
+
+## Network
+
+An address in the reply to `network` has its text, the candidate id of the player who is connected there (empty if
+nobody is) and flags: 1 for an address added while the game runs, 2 for the game's own. A library without
+this command answers with an error, as to every command it does not know. The reply has no IP address of this
+computer: the companion runs on the same one and reads them itself.
 
 ## Limits
 
