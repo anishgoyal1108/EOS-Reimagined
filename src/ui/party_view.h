@@ -1,6 +1,7 @@
 #ifndef EOSR_UI_PARTY_VIEW_H
 #define EOSR_UI_PARTY_VIEW_H
 
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -33,9 +34,11 @@ private:
         Fl_Box* heading;
         row_list* rows;
         Fl_Box* note;
+        std::vector<std::string> ids; // of the rows as they are shown
     };
 
     listing make_listing(const char* heading, const std::vector<int>& shares);
+    static std::string chosen_id(const listing& list);
     void place(const listing& list, int x, int y, int w, int h);
     void place_children();
     void tick();
@@ -55,6 +58,8 @@ private:
     static void tick_cb(void* self);
 
     companion::party_model model_;
+    bool stale_; // the model has changed since the last refresh
+    std::chrono::steady_clock::time_point stale_since_;
     listing games_;
     listing rooms_;
     listing peers_;

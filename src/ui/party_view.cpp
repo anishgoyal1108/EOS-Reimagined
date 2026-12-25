@@ -25,6 +25,7 @@ namespace {
 
 const double busy_interval = 0.03;
 const double idle_interval = 0.25;
+const std::chrono::seconds longest_wait(2);
 
 const int text_margin = 3; // the toolkit's own, on each side of a text
 const int column_gap = 8;
@@ -117,6 +118,17 @@ Fl_Box* make_text(Fl_Align align) {
     return text;
 }
 
+// The id, or nothing if its row is gone.
+template <class row>
+std::string if_listed(const std::string& id, const std::vector<row>& rows, std::string row::*key) {
+    for (std::size_t i = 0; i < rows.size(); i++) {
+        if (rows[i].*key == id) {
+            return id;
+        }
+    }
+    return std::string();
+}
+
 } // namespace
 
 // Rows of columns that are as wide as their text. The last column takes the rest.
@@ -207,7 +219,7 @@ private:
 
 party_view::party_view(int x, int y, int w, int h, const char* label,
                        const companion::party_options& options)
-    : Fl_Group(x, y, w, h, label), model_(options) {
+    : Fl_Group(x, y, w, h, label), model_(options), stale_(false) {
     platform::net_init();
     box(FL_FLAT_BOX); // clears the old labels before each redraw
     color(paper);
@@ -296,10 +308,18 @@ party_view::listing party_view::make_listing(const char* heading, const std::vec
     list.heading->labelsize(15);
     list.heading->labelcolor(ink);
     list.rows = new row_list(shares);
+    list.rows->when(FL_WHEN_CHANGED); // at the press, so that a refresh keeps the row also while it is held
     list.note = make_text(FL_ALIGN_CENTER);
     list.note->box(FL_DOWN_BOX);
     list.note->color(paper);
     return list;
+}
+
+std::string party_view::chosen_id(const listing& list) {
+    const int line = list.rows->value();
+    return line > 0 && line <= static_cast<int>(list.ids.size())
+               ? list.ids[static_cast<std::size_t>(line) - 1]
+               : std::string();
 }
 
 void party_view::place(const listing& list, int x, int y, int w, int h) {
@@ -359,15 +379,24 @@ void party_view::tick_cb(void* self) {
 
 void party_view::tick() {
     const bool shown = visible_r() && window() != 0 && window()->shown();
-    if (model_.poll(companion::party_model::clock::now(), shown)) {
+    const companion::party_model::clock::time_point now = companion::party_model::clock::now();
+    if (model_.poll(now, shown) && !stale_) {
+        stale_ = true;
+        stale_since_ = now;
+    }
+    // A change under a pressed button loses the click. A release may never come, so the wait has an end.
+    const bool pressed = Fl::event_buttons() != 0 && Fl::pushed() != 0 && contains(Fl::pushed());
+    if (stale_ && (!pressed || now - stale_since_ >= longest_wait)) {
         refresh();
     }
     Fl::repeat_timeout(model_.is_waiting() ? busy_interval : idle_interval, tick_cb, this);
 }
 
 void party_view::refresh() {
-    const auto show_list = [](const listing& list, const std::vector<std::string>& rows,
-                              int selected, const std::string& note) {
+    stale_ = false;
+    const auto show_list = [](listing& list, const std::vector<std::string>& rows,
+                              const std::vector<std::string>& ids, int selected, const std::string& note) {
+        list.ids = note.empty() ? ids : std::vector<std::string>();
         fl_font(list.note->labelfont(), list.note->labelsize());
         const std::vector<std::string> told = wrapped(note, list.note->w() - 16);
         const int told_h = static_cast<int>(told.size()) * fl_height();
@@ -389,48 +418,56 @@ void party_view::refresh() {
     };
 
     std::vector<std::string> lines;
+    std::vector<std::string> ids;
     int selected = 0;
     const std::vector<companion::game_row> games = model_.games();
     for (std::size_t i = 0; i < games.size(); i++) {
         lines.push_back(std::to_string(games[i].port) + "\t" + games[i].product + "\t" +
                         (games[i].answering ? "as " + games[i].name : "loading, or closed"));
+        ids.push_back(std::to_string(games[i].port));
         selected = games[i].port == model_.selected_game() ? static_cast<int>(i) + 1 : selected;
     }
-    show_list(games_, lines, selected, model_.games_note());
+    show_list(games_, lines, ids, selected, model_.games_note());
 
     lines.clear();
+    ids.clear();
     selected = 0;
     const std::vector<companion::room_row> rooms = model_.rooms();
     for (std::size_t i = 0; i < rooms.size(); i++) {
         lines.push_back(rooms[i].host + "\t" + rooms[i].room + "\t" + rooms[i].players);
+        ids.push_back(rooms[i].id);
         selected = rooms[i].id == model_.selected_room() ? static_cast<int>(i) + 1 : selected;
     }
-    show_list(rooms_, lines, selected, model_.rooms_note());
+    show_list(rooms_, lines, ids, selected, model_.rooms_note());
     const std::string remark = model_.rooms_remark();
     show_text(rooms_.heading, remark.empty() ? "Rooms" : "Rooms (" + remark + ")");
 
     lines.clear();
+    ids.clear();
     selected = 0;
     const std::vector<companion::peer_row> peers = model_.peers();
     for (std::size_t i = 0; i < peers.size(); i++) {
         lines.push_back(peers[i].name + "\t" + peers[i].detail);
+        ids.push_back(peers[i].target);
         selected = peers[i].target == model_.selected_peer() ? static_cast<int>(i) + 1 : selected;
     }
-    show_list(peers_, lines, selected, model_.peers_note());
+    show_list(peers_, lines, ids, selected, model_.peers_note());
 
     lines.clear();
+    ids.clear();
     selected = 0;
     const std::vector<companion::saved_row> saved = model_.saved();
     for (std::size_t i = 0; i < saved.size(); i++) {
         lines.push_back(companion::display_text(saved[i].address) + "\t" + saved[i].name + "\t" +
                         saved[i].detail);
+        ids.push_back(saved[i].address);
         selected = saved[i].address == model_.selected_saved() ? static_cast<int>(i) + 1 : selected;
     }
     const std::string left_out = model_.saved_remark();
     if (!left_out.empty()) {
         lines.push_back(left_out);
     }
-    show_list(saved_, lines, selected, model_.saved_note());
+    show_list(saved_, lines, ids, selected, model_.saved_note());
 
     refresh_addresses();
     enable(save_, model_.can_save());
@@ -484,38 +521,25 @@ void party_view::refresh_addresses() {
 }
 
 void party_view::choose_game() {
-    const int line = games_.rows->value();
-    const std::vector<companion::game_row> rows = model_.games();
-    if (line > 0 && line <= static_cast<int>(rows.size())) {
-        model_.select_game(rows[static_cast<std::size_t>(line) - 1].port);
+    const std::string port = chosen_id(games_);
+    if (!port.empty()) {
+        model_.select_game(static_cast<u16>(std::stoi(port)));
     }
     refresh();
 }
 
 void party_view::choose_room() {
-    const int line = rooms_.rows->value();
-    const std::vector<companion::room_row> rows = model_.rooms();
-    model_.select_room(line > 0 && line <= static_cast<int>(rows.size())
-                           ? rows[static_cast<std::size_t>(line) - 1].id
-                           : std::string());
+    model_.select_room(if_listed(chosen_id(rooms_), model_.rooms(), &companion::room_row::id));
     refresh();
 }
 
 void party_view::choose_peer() {
-    const int line = peers_.rows->value();
-    const std::vector<companion::peer_row> rows = model_.peers();
-    model_.select_peer(line > 0 && line <= static_cast<int>(rows.size())
-                           ? rows[static_cast<std::size_t>(line) - 1].target
-                           : std::string());
+    model_.select_peer(if_listed(chosen_id(peers_), model_.peers(), &companion::peer_row::target));
     refresh();
 }
 
 void party_view::choose_saved() {
-    const int line = saved_.rows->value();
-    const std::vector<companion::saved_row> rows = model_.saved();
-    model_.select_saved(model_.saved_note().empty() && line > 0 && line <= static_cast<int>(rows.size())
-                            ? rows[static_cast<std::size_t>(line) - 1].address
-                            : std::string());
+    model_.select_saved(if_listed(chosen_id(saved_), model_.saved(), &companion::saved_row::address));
     refresh();
 }
 

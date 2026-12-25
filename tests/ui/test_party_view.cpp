@@ -6,6 +6,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <FL/Fl.H>
@@ -222,6 +223,57 @@ bool run(scripted_game& game, predicate done, int max_ms = 15000) {
     }, max_ms);
 }
 
+// The left button of the mouse goes down on a widget, and up again.
+void hold_mouse(Fl_Widget* widget, int x, int y) {
+    Fl::e_x = x;
+    Fl::e_y = y;
+    Fl::e_state = FL_BUTTON1;
+    REQUIRE(widget->handle(FL_PUSH) != 0);
+    Fl::pushed(widget);
+}
+
+void release_mouse(Fl_Widget* widget) {
+    Fl::e_state = 0;
+    Fl::pushed(0);
+    widget->handle(FL_RELEASE);
+}
+
+int middle_of_row(const Fl_Hold_Browser* list, int line) {
+    fl_font(list->textfont(), list->textsize());
+    return list->y() + Fl::box_dy(list->box()) + (line - 1) * fl_height() + fl_height() / 2;
+}
+
+void hold_row(Fl_Hold_Browser* list, int line) {
+    hold_mouse(list, list->x() + 20, middle_of_row(list, line));
+    REQUIRE(list->value() == line);
+}
+
+void drag_to_row(Fl_Hold_Browser* list, int line) {
+    Fl::e_y = middle_of_row(list, line);
+    REQUIRE(list->handle(FL_DRAG) != 0);
+}
+
+// Connected players by their candidate ids. Without a room each is also a row under "Rooms".
+void set_players(scripted_game& game, const std::vector<std::pair<std::string, std::string> >& players) {
+    byte_writer body;
+    body.put_var(players.size());
+    for (std::size_t i = 0; i < players.size(); i++) {
+        body.put_string(players[i].first);
+        body.put_string("0123456789" + players[i].first);
+        body.put_string("eaid");
+        body.put_string(players[i].second);
+        body.put_u8(control::route_lobby);
+    }
+    game.answers[control::cmd_list] = body.data();
+}
+
+// The game answers once more, and the view has time to take the answer.
+void wait_for_answer(scripted_game& game) {
+    const int before = game.asked[control::cmd_list];
+    REQUIRE(run(game, [&]() { return game.asked[control::cmd_list] > before; }));
+    run(game, []() { return false; }, 200);
+}
+
 } // namespace
 
 TEST_CASE("without a game the view says so and offers nothing to press") {
@@ -320,6 +372,119 @@ TEST_CASE("a press on join reaches the game, and names are shown letter for lett
     shown.button("Add address")->do_callback();
     CHECK(run(nodes, [&]() { return guest.sdk.network().peer_count() == 1; }));
     CHECK(run(nodes, [&]() { return field->size() == 0; }));
+}
+
+TEST_CASE("a row is chosen also when the game answers while the button is held") {
+    scripted_game game;
+    set_players(game, {{"cA", "Ana"}});
+    shown_view shown(only_game(game));
+    REQUIRE(run(game, [&]() { return shown.choose("Ana\tno open room seen"); }));
+    Fl_Hold_Browser* const list = shown.list_with("Ana\tno open room seen");
+    list->deselect();
+    list->do_callback();
+    REQUIRE_FALSE(shown.button("Join")->active());
+    hold_row(list, 1);
+    wait_for_answer(game);
+    release_mouse(list);
+    CHECK(shown.button("Join")->active());
+    CHECK(list->value() == 1);
+}
+
+TEST_CASE("a row that moves under a held button is not taken for its neighbour") {
+    scripted_game game;
+    set_players(game, {{"cA", "Ana"}, {"cB", "Ben"}});
+    game.act(control::cmd_join, true, "accepted");
+    game.act(control::cmd_remove_peer, true, "removed");
+    shown_view shown(only_game(game));
+    REQUIRE(run(game, [&]() { return shown.choose("Ana\tno open room seen"); }));
+    Fl_Hold_Browser* const rooms = shown.list_with("Ana\tno open room seen");
+    Fl_Hold_Browser* const players = shown.list_with("Ana\tconnected");
+
+    hold_row(rooms, 2);
+    set_players(game, {{"cC", "Cleo"}, {"cA", "Ana"}, {"cB", "Ben"}});
+    wait_for_answer(game);
+    release_mouse(rooms);
+    CHECK(run(game, [&]() { return rooms->value() == 3; }, 2000));
+    shown.button("Join")->do_callback();
+    REQUIRE(run(game, [&]() { return shown.says("takes over now and joins"); }));
+    CHECK(game.subjects[control::cmd_join] == "cB");
+
+    shown.list_with("Cleo\tconnected");
+    hold_row(players, 3);
+    set_players(game, {{"cD", "Dora"}, {"cC", "Cleo"}, {"cA", "Ana"}, {"cB", "Ben"}});
+    wait_for_answer(game);
+    release_mouse(players);
+    CHECK(run(game, [&]() { return players->value() == 4; }, 2000));
+    shown.button("Remove")->do_callback();
+    REQUIRE(run(game, [&]() { return game.asked[control::cmd_remove_peer] == 1; }));
+    CHECK(game.subjects[control::cmd_remove_peer] == "cB");
+
+    shown.list_with("Dora\tno open room seen");
+    hold_row(rooms, 3);
+    set_players(game, {{"cD", "Dora"}, {"cC", "Cleo"}, {"cB", "Ben"}});
+    wait_for_answer(game);
+    release_mouse(rooms);
+    CHECK(run(game, [&]() { return rooms->value() == 0 && !shown.button("Join")->active(); }, 2000));
+
+    shown.list_with("Dora\tno open room seen");
+    hold_row(rooms, 3);
+    set_players(game, {{"cC", "Cleo"}, {"cB", "Ben"}});
+    wait_for_answer(game);
+    drag_to_row(rooms, 2); // still Cleo's
+    CHECK(rooms->value() == 1);
+    release_mouse(rooms);
+
+    shown.list_with("Cleo\tno open room seen");
+    hold_row(rooms, 2);
+    set_players(game, {{"cB", "Ben"}});
+    wait_for_answer(game);
+    drag_to_row(rooms, 1);
+    CHECK(rooms->value() == 0);
+    CHECK_FALSE(shown.button("Join")->active());
+    release_mouse(rooms);
+}
+
+TEST_CASE("a saved address that moves under a held button is not taken for its neighbour") {
+    std::string path;
+    companion::party_options options = without_games();
+    options.settings = fresh_settings(&path);
+    std::string error;
+    for (int i = 1; i <= 3; i++) {
+        REQUIRE(options.settings->save_peer("10.0.0." + std::to_string(i) + ":7777", error));
+    }
+    shown_view shown(options);
+    REQUIRE(run({}, [&]() { return shown.button("Save address")->active() != 0; }));
+    Fl_Hold_Browser* const list = shown.list_with("10.0.0.1:7777");
+    hold_row(list, 2);
+    companion::settings_file other_window(path);
+    REQUIRE(other_window.forget_peer("10.0.0.1:7777", error));
+    REQUIRE(run({}, [&]() { return options.settings->values().peers.size() == 2; }));
+    release_mouse(list);
+    CHECK(run({}, [&]() { return list->value() == 1; }, 2000));
+    shown.button("Forget")->do_callback();
+    REQUIRE(options.settings->values().peers.size() == 1);
+    CHECK(options.settings->values().peers[0].address == "10.0.0.3:7777");
+}
+
+TEST_CASE("a press that is never released does not stop the lists") {
+    scripted_game game;
+    set_players(game, {{"cA", "Ana"}});
+    shown_view shown(only_game(game));
+    REQUIRE(run(game, [&]() { return shown.choose("Ana\tconnected"); }));
+    Fl_Hold_Browser* const list = shown.list_with("Ana\tconnected");
+    list->deselect();
+    list->do_callback();
+    hold_row(list, 1);
+    set_players(game, {{"cB", "Ben"}, {"cA", "Ana"}});
+    CHECK(run(game, [&]() { return list->size() == 2; }, 6000));
+    CHECK(list->value() == 2);
+
+    // The next move of the mouse tells that no button is down.
+    set_players(game, {{"cA", "Ana"}, {"cB", "Ben"}, {"cC", "Cleo"}});
+    Fl::e_state = 0;
+    wait_for_answer(game);
+    CHECK(list->size() == 3);
+    release_mouse(list);
 }
 
 TEST_CASE("a row that is wider than its list can be scrolled into view") {
