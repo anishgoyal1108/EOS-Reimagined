@@ -1,5 +1,6 @@
 #include "ui/party_view.h"
 
+#include <algorithm>
 #include <vector>
 
 #include <FL/Fl.H>
@@ -8,7 +9,9 @@
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Input.H>
+#include <FL/Fl_Tooltip.H>
 #include <FL/Fl_Window.H>
+#include <FL/fl_draw.H>
 
 #include "platform/socket.h"
 #include "ui/palette.h"
@@ -23,11 +26,8 @@ namespace {
 const double busy_interval = 0.03;
 const double idle_interval = 0.25;
 
-// Widths in pixels; the last column takes the rest.
-const int game_columns[] = {52, 150, 0};
-const int room_columns[] = {180, 240, 0};
-const int peer_columns[] = {150, 0};
-const int saved_columns[] = {165, 95, 0};
+const int text_margin = 3; // the toolkit's own, on each side of a text
+const int column_gap = 8;
 
 // A label reads '@' as the start of a symbol.
 std::string label_text(const std::string& text) {
@@ -53,27 +53,60 @@ void enable(Fl_Widget* widget, bool enabled) {
     }
 }
 
-// Changes only what differs, so that the list keeps its place while the player reads it.
-void show_rows(Fl_Hold_Browser* list, const std::vector<std::string>& rows, int selected) {
-    const int count = static_cast<int>(rows.size());
-    const int top = list->vposition();
-    while (list->size() > count) {
-        list->remove(list->size());
-    }
-    for (int i = 0; i < count; i++) {
-        const std::string& row = rows[static_cast<std::size_t>(i)];
-        if (i >= list->size()) {
-            list->add(row.c_str());
-        } else if (row != list->text(i + 1)) {
-            list->text(i + 1, row.c_str());
+// The lines of a text in the current font. A path has no blanks, so a line may end after a slash too.
+std::vector<std::string> wrapped(const std::string& text, int width) {
+    std::vector<std::string> lines;
+    std::size_t begin = 0;
+    std::size_t place = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        std::size_t next = i + 1;
+        while (next < text.size() && (static_cast<unsigned char>(text[next]) & 0xc0) == 0x80) {
+            next++;
         }
+        if (i > begin && text[i] != ' ' &&
+            fl_width(text.data() + begin, static_cast<int>(next - begin)) > width) {
+            const std::size_t end = place > begin ? place : i;
+            lines.push_back(text.substr(begin, end - begin));
+            begin = end;
+            continue;
+        }
+        if (text[i] == ' ' || text[i] == '/' || text[i] == '\\') {
+            place = next;
+        }
+        i = next;
     }
-    if (selected == 0) {
-        list->deselect();
-    } else if (list->value() != selected) {
-        list->select(selected);
+    lines.push_back(text.substr(begin));
+    return lines;
+}
+
+std::string joined(const std::vector<std::string>& lines, std::size_t count) {
+    std::string text;
+    for (std::size_t i = 0; i < count && i < lines.size(); i++) {
+        text += (i == 0 ? "" : "\n") + lines[i];
     }
-    list->vposition(top);
+    return text;
+}
+
+// As many lines as the box has room for. The tooltip tells a longer text whole.
+void show_text(Fl_Box* text_box, const std::string& text) {
+    fl_font(text_box->labelfont(), text_box->labelsize());
+    const std::size_t room = static_cast<std::size_t>(std::max(1, (text_box->h() + 4) / fl_height()));
+    // Wine draws some letters up to a twentieth wider than it measures them.
+    const int width = (text_box->w() - 2 * text_margin) * 19 / 20;
+    std::vector<std::string> lines = wrapped(text, width);
+    std::string whole;
+    if (lines.size() > room) {
+        lines = wrapped(text, width - static_cast<int>(fl_width("...")) - 1);
+        lines[room - 1] += "...";
+        whole = label_text(text);
+    }
+    set_label(text_box, joined(lines, room));
+    if (whole != (text_box->tooltip() != 0 ? text_box->tooltip() : "")) {
+        if (Fl_Tooltip::current() == text_box) {
+            Fl_Tooltip::current(0); // it still points to the old text
+        }
+        text_box->copy_tooltip(whole.empty() ? 0 : whole.c_str());
+    }
 }
 
 Fl_Box* make_text(Fl_Align align) {
@@ -86,17 +119,103 @@ Fl_Box* make_text(Fl_Align align) {
 
 } // namespace
 
+// Rows of columns that are as wide as their text. The last column takes the rest.
+class row_list : public Fl_Hold_Browser {
+public:
+    // The percent of the spare width for each column but the last.
+    explicit row_list(const std::vector<int>& shares)
+        : Fl_Hold_Browser(0, 0, 0, 0), shares_(shares), widths_(shares.size() + 1, 0) {
+        column_widths(widths_.data());
+        has_scrollbar(Fl_Browser_::BOTH);
+        format_char(0); // a name may start with '@'
+    }
+
+    // The width of a row beside the scroll bar.
+    int room() const { return w() - Fl::box_dw(box()) - Fl::scrollbar_size(); }
+
+    // Changes only what differs, so that the list keeps its place while the player reads it.
+    void show_rows(const std::vector<std::string>& rows, int selected) {
+        const int count = static_cast<int>(rows.size());
+        const int top = vposition();
+        bool changed = size() > count;
+        while (size() > count) {
+            remove(size());
+        }
+        for (int i = 0; i < count; i++) {
+            const std::string& row = rows[static_cast<std::size_t>(i)];
+            if (i >= size()) {
+                add(row.c_str());
+                changed = true;
+            } else if (row != text(i + 1)) {
+                text(i + 1, row.c_str());
+                changed = true;
+            }
+        }
+        fit(rows, changed);
+        if (selected == 0) {
+            deselect();
+        } else if (value() != selected) {
+            select(selected);
+        }
+        vposition(top);
+    }
+
+private:
+    void fit(const std::vector<std::string>& rows, bool changed) {
+        std::vector<int> widths(widths_.size(), 0);
+        int rest = 0;
+        fl_font(textfont(), textsize());
+        for (std::size_t i = 0; i < rows.size(); i++) {
+            std::size_t begin = 0;
+            std::size_t end = 0;
+            for (std::size_t c = 0;
+                 c < shares_.size() && (end = rows[i].find('\t', begin)) != std::string::npos; c++) {
+                widths[c] = std::max(widths[c], text_width(rows[i].substr(begin, end - begin)) + column_gap);
+                begin = end + 1;
+            }
+            rest = std::max(rest, text_width(rows[i].substr(begin)));
+        }
+        int needed = rest;
+        for (std::size_t c = 0; c < shares_.size(); c++) {
+            needed += widths[c];
+        }
+        const int spare = std::max(0, room() - needed);
+        for (std::size_t c = 0; c < shares_.size() && widths[c] != 0; c++) {
+            widths[c] += spare * shares_[c] / 100;
+        }
+        if (!changed && widths == widths_) {
+            return;
+        }
+        widths_.swap(widths);
+        column_widths(widths_.data());
+        const int chosen = value();
+        const int aside = hposition();
+        new_list(); // forgets the widest row, which may be narrower now
+        if (chosen != 0) {
+            select(chosen);
+        }
+        hposition(std::min(aside, std::max(0, needed - room())));
+    }
+
+    static int text_width(const std::string& cell) {
+        return static_cast<int>(fl_width(cell.c_str())) + 1 + 2 * text_margin;
+    }
+
+    std::vector<int> shares_;
+    std::vector<int> widths_; // the browser keeps the pointer
+};
+
 party_view::party_view(int x, int y, int w, int h, const char* label,
                        const companion::party_options& options)
     : Fl_Group(x, y, w, h, label), model_(options) {
     platform::net_init();
     box(FL_FLAT_BOX); // clears the old labels before each redraw
     color(paper);
-    games_ = make_listing("Running games", game_columns);
+    games_ = make_listing("Running games", {0, 50});
     games_.rows->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->choose_game();
     }, this);
-    peers_ = make_listing("Players", peer_columns);
+    peers_ = make_listing("Players", {40});
     peers_.rows->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->choose_peer();
     }, this);
@@ -105,7 +224,7 @@ party_view::party_view(int x, int y, int w, int h, const char* label,
     remove_->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->remove_peer();
     }, this);
-    saved_ = make_listing("Saved addresses", saved_columns);
+    saved_ = make_listing("Saved addresses", {35, 35});
     saved_.rows->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->choose_saved();
     }, this);
@@ -144,7 +263,7 @@ party_view::party_view(int x, int y, int w, int h, const char* label,
     copy_->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->copy_address();
     }, this);
-    rooms_ = make_listing("Rooms", room_columns);
+    rooms_ = make_listing("Rooms", {35, 35});
     rooms_.rows->callback([](Fl_Widget*, void* self) {
         static_cast<party_view*>(self)->choose_room();
     }, this);
@@ -169,18 +288,15 @@ party_view::~party_view() {
     platform::net_shutdown();
 }
 
-party_view::listing party_view::make_listing(const char* heading, const int* columns) {
+party_view::listing party_view::make_listing(const char* heading, const std::vector<int>& shares) {
     listing list;
     list.heading = make_text(FL_ALIGN_LEFT);
     list.heading->label(heading);
     list.heading->labelfont(FL_HELVETICA_BOLD);
     list.heading->labelsize(15);
     list.heading->labelcolor(ink);
-    list.rows = new Fl_Hold_Browser(0, 0, 0, 0);
-    list.rows->column_widths(columns);
-    list.rows->has_scrollbar(Fl_Browser_::VERTICAL);
-    list.rows->format_char(0); // a name may start with '@'
-    list.note = make_text(FL_ALIGN_WRAP);
+    list.rows = new row_list(shares);
+    list.note = make_text(FL_ALIGN_CENTER);
     list.note->box(FL_DOWN_BOX);
     list.note->color(paper);
     return list;
@@ -199,7 +315,8 @@ void party_view::place_children() {
     const int left_w = (w() - 3 * gap) * 2 / 5;
     const int right_x = x() + 2 * gap + left_w;
     const int right_w = x() + w() - gap - right_x;
-    const int status_y = y() + h() - 8 - line;
+    const int status_h = 38; // two lines
+    const int status_y = y() + h() - 6 - status_h;
     const int buttons_y = status_y - 6 - line;
     const int field_y = buttons_y - 6 - line;
     const int lists_h = field_y - 8 - top;
@@ -227,12 +344,13 @@ void party_view::place_children() {
     const int rooms_y = top + 26 + line + 10;
     place(rooms_, right_x, rooms_y, right_w, buttons_y - 8 - rooms_y);
     join_->resize(right_x, buttons_y, 130, line);
-    status_->resize(x() + gap, status_y, w() - 2 * gap, line);
+    status_->resize(x() + gap, status_y, w() - 2 * gap, status_h);
 }
 
 void party_view::resize(int new_x, int new_y, int new_w, int new_h) {
     Fl_Widget::resize(new_x, new_y, new_w, new_h);
     place_children();
+    refresh();
 }
 
 void party_view::tick_cb(void* self) {
@@ -250,15 +368,24 @@ void party_view::tick() {
 void party_view::refresh() {
     const auto show_list = [](const listing& list, const std::vector<std::string>& rows,
                               int selected, const std::string& note) {
-        show_rows(list.rows, rows, selected);
-        set_label(list.note, note);
+        fl_font(list.note->labelfont(), list.note->labelsize());
+        const std::vector<std::string> told = wrapped(note, list.note->w() - 16);
+        const int told_h = static_cast<int>(told.size()) * fl_height();
         if (note.empty()) {
-            list.note->hide();
-            list.rows->show();
+            list.rows->show_rows(rows, selected);
+        } else if (told_h > list.note->h() - 4) {
+            // As rows a note can be scrolled. The blank at the end of a row counts there.
+            fl_font(list.rows->textfont(), list.rows->textsize());
+            const int blank = static_cast<int>(fl_width(" ")) + 1;
+            list.rows->show_rows(wrapped(note, list.rows->room() - 2 * text_margin - blank), 0);
         } else {
+            set_label(list.note, joined(told, told.size()));
             list.rows->hide();
             list.note->show();
+            return;
         }
+        list.note->hide();
+        list.rows->show();
     };
 
     std::vector<std::string> lines;
@@ -280,7 +407,7 @@ void party_view::refresh() {
     }
     show_list(rooms_, lines, selected, model_.rooms_note());
     const std::string remark = model_.rooms_remark();
-    set_label(rooms_.heading, remark.empty() ? "Rooms" : "Rooms (" + remark + ")");
+    show_text(rooms_.heading, remark.empty() ? "Rooms" : "Rooms (" + remark + ")");
 
     lines.clear();
     selected = 0;
@@ -324,7 +451,7 @@ void party_view::refresh() {
             typed_address_->value(offered_address_.c_str());
         }
     }
-    set_label(status_, model_.status());
+    show_text(status_, model_.status());
     status_->labelcolor(model_.status_is_error() ? danger : ink);
     redraw();
 }
@@ -345,7 +472,7 @@ void party_view::refresh_addresses() {
             }
         }
     }
-    set_label(address_note_, model_.address_note());
+    show_text(address_note_, model_.address_note());
     if (addresses.empty()) {
         address_->hide();
         address_note_->show();
@@ -386,7 +513,7 @@ void party_view::choose_peer() {
 void party_view::choose_saved() {
     const int line = saved_.rows->value();
     const std::vector<companion::saved_row> rows = model_.saved();
-    model_.select_saved(line > 0 && line <= static_cast<int>(rows.size())
+    model_.select_saved(model_.saved_note().empty() && line > 0 && line <= static_cast<int>(rows.size())
                             ? rows[static_cast<std::size_t>(line) - 1].address
                             : std::string());
     refresh();

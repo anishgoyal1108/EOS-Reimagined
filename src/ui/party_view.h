@@ -2,6 +2,7 @@
 #define EOSR_UI_PARTY_VIEW_H
 
 #include <string>
+#include <vector>
 
 #include <FL/Fl_Group.H>
 
@@ -10,11 +11,12 @@
 class Fl_Box;
 class Fl_Button;
 class Fl_Choice;
-class Fl_Hold_Browser;
 class Fl_Input;
 
 namespace eosr {
 namespace ui {
+
+class row_list;
 
 // The running games, their rooms and players, and the saved addresses, for any window.
 class party_view : public Fl_Group {
@@ -29,11 +31,11 @@ private:
     // A list, and the text that stands in its place while it is empty.
     struct listing {
         Fl_Box* heading;
-        Fl_Hold_Browser* rows;
+        row_list* rows;
         Fl_Box* note;
     };
 
-    listing make_listing(const char* heading, const int* columns);
+    listing make_listing(const char* heading, const std::vector<int>& shares);
     void place(const listing& list, int x, int y, int w, int h);
     void place_children();
     void tick();

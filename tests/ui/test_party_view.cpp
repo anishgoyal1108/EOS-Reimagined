@@ -16,6 +16,7 @@
 #include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Tabs.H>
+#include <FL/fl_draw.H>
 
 #include "eos_lobby.h"
 
@@ -116,6 +117,12 @@ std::shared_ptr<companion::settings_file> fresh_settings(std::string* path_out =
     return std::shared_ptr<companion::settings_file>(new companion::settings_file(path));
 }
 
+// A text as it was before the view broke it into lines.
+std::string without_breaks(std::string text) {
+    text.erase(std::remove(text.begin(), text.end(), '\n'), text.end());
+    return text;
+}
+
 // The view in a window, with its widgets found the way a player finds them.
 struct shown_view {
     Fl_Double_Window window;
@@ -166,11 +173,28 @@ struct shown_view {
         return false;
     }
 
+    // The list whose first row holds `text`, after it was drawn as it stands.
+    Fl_Hold_Browser* list_with(const std::string& text) const {
+        const std::vector<Fl_Hold_Browser*> lists = all<Fl_Hold_Browser>();
+        for (std::size_t i = 0; i < lists.size(); i++) {
+            if (lists[i]->size() > 0 && std::string(lists[i]->text(1)).find(text) != std::string::npos) {
+                lists[i]->redraw();
+                for (int wait = 0; wait < 1000 && lists[i]->damage() != 0; wait++) {
+                    Fl::wait(0.01);
+                }
+                REQUIRE(lists[i]->damage() == 0);
+                return lists[i];
+            }
+        }
+        FAIL("no list with " << text);
+        return 0;
+    }
+
     bool says(const std::string& text) const {
         const std::vector<Fl_Box*> texts = all<Fl_Box>();
         for (std::size_t i = 0; i < texts.size(); i++) {
             if (texts[i]->visible() && texts[i]->label() != 0 &&
-                std::string(texts[i]->label()).find(text) != std::string::npos) {
+                without_breaks(texts[i]->label()).find(text) != std::string::npos) {
                 return true;
             }
         }
@@ -223,7 +247,7 @@ TEST_CASE("the view asks nothing while its tab is not the chosen one") {
     const auto looked = [&]() {
         for (int i = 0; i < view->children(); i++) {
             const char* const label = view->child(i)->label();
-            if (label != 0 && std::string(label).find("No game is running. Start") == 0) {
+            if (label != 0 && without_breaks(label).find("No game is running. Start") == 0) {
                 return true;
             }
         }
@@ -298,6 +322,108 @@ TEST_CASE("a press on join reaches the game, and names are shown letter for lett
     shown.button("Add address")->do_callback();
     CHECK(run(nodes, [&]() { return guest.sdk.network().peer_count() == 1; }));
     CHECK(run(nodes, [&]() { return field->size() == 0; }));
+}
+
+TEST_CASE("a row that is wider than its list can be scrolled into view") {
+    scripted_game game;
+    const std::string name(16, 'W');
+    byte_writer rooms;
+    put_room(rooms, "r1", control::route_lobby, "c0", name, std::string(40, 'b'), 2, 4);
+    game.rooms(rooms, 1);
+    game.candidates(std::vector<std::string>(1, name));
+    game.act(control::cmd_add_peer, false, "the list of addresses is full");
+    companion::party_options options = only_game(game);
+    options.settings = fresh_settings();
+    std::string error;
+    REQUIRE(options.settings->save_peer("192.168.1.20:7777", error));
+    REQUIRE(options.settings->name_peer("192.168.1.20:7777", "a label of the player's own", error));
+    shown_view shown(options);
+    REQUIRE(run(game, [&]() { return shown.window.visible_r() && shown.choose("not added: the list"); }));
+    REQUIRE(run(game, [&]() { return shown.choose(name + "\tconnected"); }));
+    REQUIRE(run(game, [&]() { return shown.choose("\t2 of 4"); }));
+    const std::string first[] = {"product", name + "\tconnected", "192.168.1.20:7777", "\t2 of 4"};
+    std::vector<int> narrow;
+    for (int size = 0; size < 2; size++) {
+        shown.view->resize(0, 0, size == 0 ? 640 : 900, 440);
+        for (std::size_t i = 0; i < 4; i++) {
+            Fl_Hold_Browser* const list = shown.list_with(first[i]);
+            CAPTURE(size);
+            CAPTURE(first[i]);
+            // Each column has room for its text.
+            const std::string row = list->text(1);
+            const int* const widths = list->column_widths();
+            std::size_t begin = 0;
+            int before = 0;
+            fl_font(list->textfont(), list->textsize());
+            for (std::size_t c = 0; widths[c] != 0; c++) {
+                const std::size_t end = row.find('\t', begin);
+                CHECK(fl_width(row.substr(begin, end - begin).c_str()) + 6 <= widths[c]);
+                before += widths[c];
+                begin = end + 1;
+            }
+            const int whole = before + static_cast<int>(fl_width(row.substr(begin).c_str())) + 6;
+            const int room = list->w() - Fl::box_dw(list->box());
+            CHECK((list->hscrollbar.visible() != 0) == (whole > room));
+            if (list->hscrollbar.visible()) {
+                CHECK(list->hscrollbar.maximum() + room >= whole);
+            }
+            if (size == 0) {
+                narrow.push_back(before);
+            } else {
+                CHECK(before >= narrow[i]);
+                CHECK((i != 0 || before > narrow[i])); // the short row of the game had width to spare
+            }
+        }
+        const bool scrolled = shown.list_with("192.168.1.20:7777")->hscrollbar.visible() != 0;
+        CHECK((size != 0 || scrolled));
+    }
+}
+
+TEST_CASE("the path of a settings file that cannot be used can be read whole") {
+    std::string path;
+    companion::party_options options = without_games();
+    options.settings = fresh_settings(&path);
+    std::string error;
+    REQUIRE(options.settings->set_window_size(900, 560, error));
+    platform::manager_transaction_filesystem files;
+    REQUIRE(files.remove(path) == manager::transaction_io_result::ok);
+    REQUIRE(manager::write_new_file(path, "{", files));
+    shown_view shown(options);
+    REQUIRE(run({}, [&]() { return !options.settings->problem().empty(); }));
+    shown.view->resize(0, 0, 640, 440);
+    const Fl_Hold_Browser* const list = shown.list_with("Nothing");
+    std::string told;
+    fl_font(list->textfont(), list->textsize());
+    for (int line = 1; line <= list->size(); line++) {
+        told += list->text(line);
+        CHECK(fl_width(list->text(line)) + 6 <= list->w() - Fl::box_dw(list->box()));
+    }
+    CHECK(told == options.settings->problem());
+    CHECK(list->scrollbar.visible() != 0);
+    CHECK_FALSE(list->hscrollbar.visible() != 0);
+    CHECK_FALSE(shown.button("Forget")->active());
+    shown.view->resize(0, 0, 3000, 2000);
+    CHECK(shown.says(path));
+}
+
+TEST_CASE("a text that is too long for its line is whole in the tooltip") {
+    scripted_game game;
+    std::string reason;
+    for (int i = 0; i < 40; i++) {
+        reason += "WWWW ";
+    }
+    game.act(control::cmd_add_peer, false, reason);
+    shown_view shown(only_game(game));
+    shown.view->resize(0, 0, 640, 440);
+    REQUIRE(run(game, [&]() { return shown.button("Add address")->active() != 0; }));
+    shown.all<Fl_Input>()[0]->value("10.1.2.3:7777");
+    shown.button("Add address")->do_callback();
+    REQUIRE(run(game, [&]() { return shown.says("The game says: WWWW"); }));
+    const std::vector<Fl_Box*> texts = shown.all<Fl_Box>();
+    const auto tip = [&]() { return std::string(texts.back()->tooltip() != 0 ? texts.back()->tooltip() : ""); };
+    CHECK(tip() == "The game says: " + reason.substr(0, reason.size() - 1));
+    shown.view->resize(0, 0, 3000, 440);
+    CHECK(tip().empty());
 }
 
 TEST_CASE("an address typed while the game answers something else stays in the field") {
