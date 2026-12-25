@@ -7,14 +7,14 @@
 #include <thread>
 #include <vector>
 
-#include "common/byte_buffer.h"
 #include "companion/party_model.h"
+#include "companion/saved_peer_sender.h"
 #include "companion/settings_file.h"
-#include "control/control_protocol.h"
 #include "manager/transaction_files.h"
 #include "platform/manager_transactions.h"
-#include "settings_folder.h"
 #include "platform/socket.h"
+#include "scripted_game.h"
+#include "settings_folder.h"
 
 using namespace eosr;
 using namespace eosr::platform;
@@ -23,155 +23,6 @@ using std::chrono::milliseconds;
 using std::chrono::steady_clock;
 
 namespace {
-
-// Answers each question at once with the body that the test has set for it, like a game that ticks often.
-struct scripted_game {
-    struct connection {
-        platform::socket sock;
-        std::vector<u8> inbuf;
-        bool open = true;
-    };
-
-    platform::socket listener;
-    endpoint local;
-    std::vector<std::unique_ptr<connection> > connections;
-    std::map<u16, std::vector<u8> > answers;
-    std::map<u16, int> asked;
-    std::map<u16, std::string> subjects;
-    std::vector<std::string> added; // every address of cmd_add_peer, in turn
-    u64 nonce = 7;
-
-    scripted_game() {
-        REQUIRE((listener.open_tcp() && listener.set_listener_options() &&
-                 listener.bind(endpoint(ip_loopback, 0)) && listener.local_endpoint(local) &&
-                 listener.listen(16) && listener.set_nonblocking(true)));
-        greet("product", "me");
-        candidates(std::vector<std::string>());
-        rooms(byte_writer(), 0);
-        network(7777, byte_writer(), 0);
-    }
-
-    void greet(const std::string& product, const std::string& name) {
-        byte_writer body;
-        body.put_string(product);
-        body.put_string("puid");
-        body.put_string("eaid");
-        body.put_string(name);
-        body.put_u64(nonce);
-        body.put_var(0);
-        answers[control::cmd_hello] = body.data();
-    }
-
-    // Player n has the candidate id c<n> and the product user id 0123456789<n>.
-    void candidates(const std::vector<std::string>& names) {
-        byte_writer body;
-        body.put_var(names.size());
-        for (std::size_t i = 0; i < names.size(); i++) {
-            body.put_string("c" + std::to_string(i));
-            body.put_string("0123456789" + std::to_string(i));
-            body.put_string("eaid");
-            body.put_string(names[i]);
-            body.put_u8(control::route_lobby);
-        }
-        answers[control::cmd_list] = body.data();
-    }
-
-    void rooms(const byte_writer& rows, u64 count, u64 total = 0, u64 silent = 0) {
-        byte_writer body;
-        body.put_var(silent);
-        body.put_var(total != 0 ? total : count);
-        body.put_var(count);
-        append(body, rows);
-        answers[control::cmd_rooms] = body.data();
-    }
-
-    void network(u16 port, const byte_writer& rows, u64 count) {
-        byte_writer body;
-        body.put_u16(port);
-        body.put_var(count);
-        append(body, rows);
-        answers[control::cmd_network] = body.data();
-    }
-
-    void act(u16 command, bool done, const std::string& message) {
-        byte_writer body;
-        body.put_u8(done ? 1 : 0);
-        body.put_string(message);
-        answers[command] = body.data();
-    }
-
-    static void append(byte_writer& body, const byte_writer& rows) {
-        for (std::size_t i = 0; i < rows.size(); i++) {
-            body.put_u8(rows.data()[i]);
-        }
-    }
-
-    void tick() {
-        while (true) {
-            std::unique_ptr<connection> next(new connection());
-            endpoint from;
-            if (!listener.accept(next->sock, from)) {
-                break;
-            }
-            REQUIRE(next->sock.set_nonblocking(true));
-            connections.push_back(std::move(next));
-        }
-        for (std::size_t i = connections.size(); i-- > 0;) {
-            serve(*connections[i]);
-            if (!connections[i]->open) {
-                connections.erase(connections.begin() + static_cast<std::ptrdiff_t>(i));
-            }
-        }
-    }
-
-    void serve(connection& c) {
-        u8 chunk[512];
-        const int count = c.sock.recv(chunk, sizeof(chunk));
-        if (count == 0) {
-            c.open = false;
-            return;
-        }
-        if (count > 0) {
-            c.inbuf.insert(c.inbuf.end(), chunk, chunk + count);
-        }
-        control::frame frame;
-        while (control::decode_frame(c.inbuf, frame) == control::parse_ok) {
-            asked[frame.command]++;
-            byte_reader(frame.body.data(), frame.body.size()).get_string(subjects[frame.command]);
-            if (frame.command == control::cmd_add_peer) {
-                added.push_back(subjects[frame.command]);
-            }
-            // As the library does with a command it does not know.
-            const bool known = answers.find(frame.command) != answers.end();
-            byte_writer unknown;
-            unknown.put_string("unknown command");
-            std::vector<u8> framed;
-            control::encode_frame(framed, known ? frame.command : static_cast<u16>(control::cmd_error),
-                                  nonce, known ? answers[frame.command] : unknown.data());
-            REQUIRE(c.sock.send(framed.data(), framed.size()) == static_cast<int>(framed.size()));
-            c.open = known;
-        }
-    }
-};
-
-void put_room(byte_writer& rows, const std::string& id, u8 route, const std::string& candidate,
-              const std::string& host, const std::string& bucket, u32 players, u32 seats) {
-    rows.put_string(id);
-    rows.put_u8(route);
-    rows.put_string(candidate);
-    rows.put_string(host);
-    rows.put_string(bucket);
-    rows.put_u32(players);
-    rows.put_u32(seats);
-    rows.put_u8(0);
-}
-
-void put_dialed(byte_writer& rows, const std::string& address, const std::string& candidate,
-                u8 flags) {
-    rows.put_string(address);
-    rows.put_string(candidate);
-    rows.put_u8(flags);
-}
 
 // The model on its games, with a clock that the test can move forward.
 struct party {
@@ -314,6 +165,15 @@ TEST_CASE("the party view asks nothing while it is hidden") {
     CHECK(p.game().asked.empty());
     CHECK_FALSE(p.model->is_waiting());
     CHECK(p.until([&]() { return p.model->games().size() == 1; }));
+
+    REQUIRE(p.until([&]() { return p.model->selected_game() != 0 && !p.model->is_waiting(); }));
+    const std::map<u16, int> asked = p.game().asked;
+    CHECK(asked.count(control::cmd_list) == 1);
+    p.ahead += milliseconds(8000);
+    for (int i = 0; i < 100; i++) {
+        p.step(false);
+    }
+    CHECK(p.game().asked == asked);
 }
 
 TEST_CASE("the party view lists games, rooms, players and addresses") {
@@ -657,6 +517,71 @@ TEST_CASE("a game that is silent gets the saved address when it answers again") 
     p.ticking = true;
     p.ahead += milliseconds(4000);
     REQUIRE(p.until([&]() { return p.game().added.size() == 1; }));
+}
+
+TEST_CASE("the answer of a new run is not taken for the run that was asked") {
+    party p(1);
+    companion::saved_peer_sender sender;
+    std::vector<control::instance_info> found(1);
+    found[0].port = p.game().local.port;
+    found[0].nonce = 7;
+    const std::vector<companion::saved_peer> saved{{"10.0.0.9:7777", ""}};
+    const steady_clock::time_point now = steady_clock::now();
+    p.game().nonce = 8; // the game was started again since the scan
+    p.game().greet("product", "me");
+    p.game().act(control::cmd_add_peer, false, "the peer network is off");
+    const auto answered = [&]() {
+        bool changed = sender.poll(now, found, saved);
+        for (int i = 0; i < 5000 && sender.is_waiting(); i++) {
+            p.game().tick();
+            std::this_thread::sleep_for(milliseconds(1));
+            changed = sender.poll(now, found, saved) || changed;
+        }
+        return changed;
+    };
+    CHECK_FALSE(answered());
+    CHECK(p.game().added.size() == 1);
+    CHECK(sender.refusal(found[0].port, "10.0.0.9:7777").empty());
+    found[0].nonce = 8;
+    CHECK(answered());
+    CHECK(p.game().added.size() == 2);
+    CHECK(sender.refusal(found[0].port, "10.0.0.9:7777") == "the peer network is off");
+}
+
+TEST_CASE("a game that did not answer is left alone for a while before it gets a saved address again") {
+    party p(1);
+    p.game().answers.erase(control::cmd_add_peer);
+    companion::saved_peer_sender sender;
+    std::vector<control::instance_info> found(1);
+    found[0].port = p.game().local.port;
+    found[0].nonce = 7;
+    const std::vector<companion::saved_peer> saved{{"10.0.0.9:7777", ""}};
+    const steady_clock::time_point start = steady_clock::now();
+    const auto asked_after = [&](int ms) {
+        for (int i = 0; i < 5000 && (i < 50 || sender.is_waiting()); i++) {
+            sender.poll(start + milliseconds(ms), found, saved);
+            p.game().tick();
+            std::this_thread::sleep_for(milliseconds(1));
+        }
+        return p.game().added.size();
+    };
+    CHECK(asked_after(0) == 1);
+    CHECK(asked_after(1900) == 1);
+    CHECK(asked_after(2100) == 2);
+}
+
+TEST_CASE("a view that was hidden sends no saved address until it is shown again") {
+    party p(1);
+    settings_with(p, texts());
+    p.game().act(control::cmd_add_peer, true, "added for this run");
+    p.start();
+    std::string error;
+    REQUIRE(p.settings->save_peer("10.0.0.9:7777", error));
+    for (int i = 0; i < 100; i++) {
+        p.step(false);
+    }
+    CHECK(p.game().added.empty());
+    CHECK(p.until([&]() { return p.game().added.size() == 1; }));
 }
 
 TEST_CASE("a hidden window goes on looking only for saved addresses, and only if told to") {

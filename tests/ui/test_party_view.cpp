@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -24,6 +25,7 @@
 #include "platform/paths.h"
 #include "ui/companion_window.h"
 #include "ui/party_view.h"
+#include "unit/scripted_game.h"
 #include "unit/settings_folder.h"
 
 using namespace eosr;
@@ -95,6 +97,12 @@ struct node {
 companion::party_options without_games() {
     companion::party_options options;
     options.ports.clear();
+    return options;
+}
+
+companion::party_options only_game(const scripted_game& game) {
+    companion::party_options options;
+    options.ports.assign(1, game.local.port);
     return options;
 }
 
@@ -182,6 +190,14 @@ bool run(const std::vector<node*>& nodes, predicate done, int max_ms = 15000) {
     return done();
 }
 
+template <class predicate>
+bool run(scripted_game& game, predicate done, int max_ms = 15000) {
+    return run(std::vector<node*>(), [&]() {
+        game.tick();
+        return done();
+    }, max_ms);
+}
+
 } // namespace
 
 TEST_CASE("without a game the view says so and offers nothing to press") {
@@ -214,6 +230,18 @@ TEST_CASE("the view asks nothing while its tab is not the chosen one") {
     CHECK_FALSE(run({}, looked, 700));
     tabs.value(view);
     CHECK(run({}, looked));
+}
+
+TEST_CASE("a window that is hidden asks the chosen game nothing more") {
+    scripted_game game;
+    shown_view shown(only_game(game));
+    REQUIRE(run(game, [&]() { return shown.says("No other player is connected."); }));
+    shown.window.hide();
+    run(game, []() { return false; }, 300); // what was under way
+    const std::map<u16, int> asked = game.asked;
+    CHECK(asked.count(control::cmd_list) == 1);
+    run(game, []() { return false; }, 1500);
+    CHECK(game.asked == asked);
 }
 
 TEST_CASE("every part of the view stays inside it at any size") {
