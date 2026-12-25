@@ -92,6 +92,20 @@ set_target_properties(eosr_mesh PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
+# The companion's side of the loopback channel; the SDK uses only the protocol of it.
+add_library(eosr_control STATIC
+    src/control/control_protocol.cpp
+    src/control/control_client.cpp
+)
+target_link_libraries(eosr_control PUBLIC eosr_mesh)
+eosr_apply_warnings(eosr_control)
+set_target_properties(eosr_control PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
 # The portable core; code for one system belongs in src/platform.
 add_library(eosr_core STATIC
     src/common/ids.cpp
@@ -120,7 +134,6 @@ add_library(eosr_core STATIC
     src/core/stub_completion.cpp
     src/core/ui_event_store.cpp
     src/core/join_requests.cpp
-    src/control/control_protocol.cpp
     src/control/control_broker.cpp
     src/interfaces/connect.cpp
     src/interfaces/auth.cpp
@@ -171,7 +184,7 @@ target_compile_definitions(eosr_core PRIVATE
     "EOSR_BUILD_COMPILER=\"${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\"")
 
 # Public, so the interfaces and the flat ABI get these symbols too.
-target_link_libraries(eosr_core PUBLIC eosr_mesh)
+target_link_libraries(eosr_core PUBLIC eosr_control eosr_mesh)
 
 # For the sources that eosr_core compiles itself.
 if(WIN32)
@@ -250,15 +263,8 @@ endif()
 eosr_apply_warnings(eos_shared)
 
 # The companion only speaks the loopback channel; it never links the SDK.
-add_executable(eosr_companion
-    src/companion/main.cpp
-    src/control/control_protocol.cpp
-)
-target_include_directories(eosr_companion PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/eos
-)
-target_link_libraries(eosr_companion PRIVATE eosr_mesh)
+add_executable(eosr_companion src/companion/main.cpp)
+target_link_libraries(eosr_companion PRIVATE eosr_control)
 if(WIN32)
     set_target_properties(eosr_companion PROPERTIES
         OUTPUT_NAME "EOSReimaginedCompanion" SUFFIX ".exe")

@@ -58,5 +58,4 @@ wants our log lines and does not set a stricter level; Risk of Rain 2 does not s
 
 ## Tools
 
-- On Windows the companion's `instances` takes about 20 seconds. Windows waits two seconds for each port that nobody uses.
 - If another program locks a part of `trace.jsonl` while the game writes to it, the trace ends there. The game goes on.

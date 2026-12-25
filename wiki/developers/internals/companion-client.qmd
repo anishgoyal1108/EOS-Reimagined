@@ -69,4 +69,4 @@ again. Both last until the game ends, and the configuration file is not changed.
 - The game must call `EOS_Platform_Tick` and have registered one of the three notifications.
 - Invitations that a player sends or receives inside the game are not covered.
 - The route of a session that is open by presence cannot be told from a public one, because every search sees it.
-- On Windows, looking for games takes about 2 seconds for each port on which nothing listens, 20 in all.
+- A game that does not tick, as in some loading screens, is missing from the list of games until it ticks again.

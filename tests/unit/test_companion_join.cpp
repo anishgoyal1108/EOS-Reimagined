@@ -12,6 +12,7 @@
 
 #include "common/byte_buffer.h"
 #include "common/ids.h"
+#include "control/control_client.h"
 #include "control/control_protocol.h"
 #include "core/config.h"
 #include "core/join_requests.h"
@@ -1045,4 +1046,49 @@ TEST_CASE("a room that closed after it was chosen leads to no other route") {
     CHECK_FALSE(closed.done);
     CHECK(closed.message == "no room open to you at that peer");
     CHECK(p.guest.game_seen.count == 0);
+}
+
+TEST_CASE("the companion's client finds the games and joins a room without leaving the thread they tick in") {
+    pair p;
+    p.guest.listen_for_lobbies();
+    p.host.host_lobby(4, lobby_public);
+    control::instance_scan scan;
+    scan.start();
+    u16 port = 0;
+    CHECK(run(p.guest, p.host, [&]() {
+        scan.poll();
+        const std::vector<control::instance_info> found = scan.instances();
+        for (std::size_t i = 0; i < found.size(); i++) {
+            if (found[i].local_puid == p.guest.id()) {
+                port = found[i].port;
+            }
+        }
+        return port != 0;
+    }));
+    REQUIRE(port != 0);
+
+    control::control_request request;
+    request.start(port, control::cmd_list);
+    REQUIRE(run(p.guest, p.host, [&]() { return request.poll(); }));
+    REQUIRE(request.state() == control::request_state::answered);
+    REQUIRE(request.candidates().size() == 1);
+    CHECK(request.candidates()[0].peer_puid == p.host.id());
+
+    request.start(port, control::cmd_rooms);
+    REQUIRE(run(p.guest, p.host, [&]() { return request.poll(); }));
+    REQUIRE(request.state() == control::request_state::answered);
+    REQUIRE(request.rooms().rooms.size() == 1);
+    const std::string room = request.rooms().rooms[0].room_id;
+
+    request.start(port, control::cmd_join, room);
+    REQUIRE(run(p.guest, p.host, [&]() { return request.poll(); }));
+    CHECK(request.state() == control::request_state::answered);
+    CHECK(request.accepted());
+    CHECK(run(p.guest, p.host, [&]() { return p.guest.lobby_seen.count == 1; }));
+
+    request.start(port, control::cmd_add_peer, "nonsense");
+    REQUIRE(run(p.guest, p.host, [&]() { return request.poll(); }));
+    CHECK(request.state() == control::request_state::answered);
+    CHECK_FALSE(request.accepted());
+    CHECK(request.message() == "expected address:port, or the id of a removed peer");
 }

@@ -99,7 +99,7 @@ eosr-companion join 55830 ID    # join a room by the id that "rooms" printed
 
 | Command | What it does |
 |---|---|
-| `instances` | Lists the games on this machine. On Windows this takes about 20 seconds. |
+| `instances` | Lists the games on this machine. |
 | `list <port>` | Lists the connected players. |
 | `rooms <port>` | Lists their lobbies and sessions, with players and seats. |
 | `join <port> <id>` | Joins a player from `list` or a room from `rooms`. |

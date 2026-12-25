@@ -48,6 +48,7 @@ add_executable(unit_tests
     unit/test_lobby_versions.cpp
     unit/test_ui.cpp
     unit/test_control_protocol.cpp
+    unit/test_control_client.cpp
     unit/test_companion_join.cpp
     unit/test_integratedplatform.cpp
     unit/test_friends.cpp
