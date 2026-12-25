@@ -464,6 +464,24 @@ class CycleProtocolTests(unittest.TestCase):
         self.assertTrue(predicate({"cycle": 12, "event": "left"}))
         self.assertFalse(predicate({"cycle": 11, "event": "left"}))
 
+    def test_node_command_starts_with_the_emulator_when_there_is_one(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            node = root / "lobby_node.exe"
+            dll = root / "EOSSDK-Win64-Shipping.dll"
+            node.touch()
+            dll.touch()
+            paths = ["--node", str(node), "--dll", str(dll)]
+            for options, start in (
+                ([], [str(node)]),
+                (["--emulator=wine", "--emulator=-x"], ["wine", "-x", str(node)]),
+            ):
+                fresh = base.Scenario(base.parse_args(paths + options), 1, root)
+                same = long_lived.LongLivedScenario(long_lived.parse_args(paths + options), root)
+                for scenario in (fresh, same):
+                    command = scenario._node_command("host", "a", "b")
+                    self.assertEqual(command[: len(start) + 1], start + ["--dll"])
+
     def test_abort_is_best_effort_across_both_nodes(self) -> None:
         scenario = long_lived.LongLivedScenario.__new__(long_lived.LongLivedScenario)
         host = FakeStopNode(RuntimeError("host stop failed"))

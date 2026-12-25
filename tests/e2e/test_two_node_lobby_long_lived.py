@@ -546,6 +546,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--node", required=True, type=Path)
     parser.add_argument("--dll", required=True, type=Path)
+    parser.add_argument("--emulator", action="append", default=[])
     parser.add_argument("--cycles", type=int, default=40)
     parser.add_argument("--work-root", type=Path)
     parser.add_argument("--retain-artifacts", action="store_true")

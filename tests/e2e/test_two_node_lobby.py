@@ -568,6 +568,7 @@ class Scenario:
 
     def _node_command(self, role: str, user_id: str, peer_id: str) -> List[str]:
         return [
+            *self.args.emulator,
             str(self.args.node),
             "--dll",
             str(self.args.dll),
@@ -1358,6 +1359,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--node", required=True, type=Path, help="built lobby_node executable")
     parser.add_argument("--dll", required=True, type=Path, help="built EOS shared library")
+    parser.add_argument(
+        "--emulator",
+        action="append",
+        default=[],
+        help="program that starts lobby_node, or one of its arguments (repeatable)",
+    )
     parser.add_argument("--repeat", type=int, default=1, help="number of full scenarios (default: 1)")
     parser.add_argument(
         "--work-root",

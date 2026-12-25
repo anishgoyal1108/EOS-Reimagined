@@ -300,6 +300,8 @@ if(NOT APPLE AND Python3_Interpreter_FOUND)
     target_link_libraries(lobby_node PRIVATE ${CMAKE_DL_LIBS})
     add_dependencies(lobby_node eos_shared)
     set_target_properties(lobby_node PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+    set(lobby_emulator ${CMAKE_CROSSCOMPILING_EMULATOR})
+    list(TRANSFORM lobby_emulator PREPEND "--emulator=")
 
     add_test(
         NAME lobby_e2e
@@ -307,6 +309,7 @@ if(NOT APPLE AND Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_node_lobby.py
             --node $<TARGET_FILE:lobby_node>
             --dll $<TARGET_FILE:eos_shared>
+            ${lobby_emulator}
             --repeat 10
             --work-root ${CMAKE_BINARY_DIR}/lobby-e2e-runs
             --retain-artifacts
@@ -326,6 +329,7 @@ if(NOT APPLE AND Python3_Interpreter_FOUND)
             ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_two_node_lobby_long_lived.py
             --node $<TARGET_FILE:lobby_node>
             --dll $<TARGET_FILE:eos_shared>
+            ${lobby_emulator}
             --cycles 40
             --memory-warmup-cycles 32
             --max-post-warmup-range-mib 16
