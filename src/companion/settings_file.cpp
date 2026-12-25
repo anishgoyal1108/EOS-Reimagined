@@ -194,7 +194,11 @@ bool settings_file::change(const edit& apply, std::string& error) {
             refresh();
             return true;
         }
-        error = saved.detail;
+        refresh();
+        error = !problem_.empty() ? problem_
+                : sha256_ == request.expected_sha256
+                    ? path_ + " cannot be written. It may be read-only."
+                    : "another program changed " + path_ + " each time. Try again.";
     }
     return false;
 }

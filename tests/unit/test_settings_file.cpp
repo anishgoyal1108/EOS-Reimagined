@@ -93,6 +93,37 @@ private:
     manager::transaction_handle open_ = 0;
 };
 
+// Says that the settings file is read-only.
+class read_only_filesystem : public platform::manager_transaction_filesystem {
+public:
+    transaction_io_result inspect(const std::string& path, manager::transaction_file_info& out) override {
+        const transaction_io_result result = manager_transaction_filesystem::inspect(path, out);
+        out.writable = false;
+        return result;
+    }
+};
+
+// Before each save another program writes the file, as long as rounds are left.
+class crowded_filesystem : public platform::manager_transaction_filesystem {
+public:
+    crowded_filesystem(const std::string& path, int rounds) : path_(path), rounds_(rounds) {}
+
+    transaction_io_result create_new(const std::string& path, manager::transaction_handle& out) override {
+        if (rounds_ > 0) {
+            rounds_--;
+            platform::manager_transaction_filesystem other;
+            other.remove(path_);
+            REQUIRE(manager::write_new_file(
+                path_, "{\"last_game\":\"" + std::to_string(rounds_) + "\"}", other));
+        }
+        return manager_transaction_filesystem::create_new(path, out);
+    }
+
+private:
+    std::string path_;
+    int rounds_;
+};
+
 platform::manager_transaction_filesystem files;
 
 // A folder of its own for each case, with letters that no single code page has.
@@ -248,6 +279,30 @@ TEST_CASE("a name that is no text is not saved, and the file stays readable") {
     CHECK_FALSE(error.empty());
     CHECK(addresses(settings_file(path)) == "10.0.0.9:7777 ");
     CHECK(file.set_last_game("Caf\xc3\xa9", error));
+}
+
+TEST_CASE("a settings file that cannot be written is named in plain words") {
+    const std::string path = fresh_path("read-only");
+    write(path, "{\"last_game\":\"Some Game\"}");
+    settings_file file(path, std::unique_ptr<manager::transaction_filesystem>(new read_only_filesystem()));
+    std::string error;
+    CHECK_FALSE(file.save_peer("10.0.0.9:7777", error));
+    CHECK(error == path + " cannot be written. It may be read-only.");
+    CHECK(file.problem().empty());
+    CHECK(read(path) == "{\"last_game\":\"Some Game\"}");
+}
+
+TEST_CASE("a save gives way to another program and says so if that goes on") {
+    const std::string path = fresh_path("crowded");
+    write(path, "{}");
+    std::string error;
+    settings_file late(path, std::unique_ptr<manager::transaction_filesystem>(new crowded_filesystem(path, 2)));
+    CHECK(late.save_peer("10.0.0.9:7777", error));
+    CHECK(late.values().last_game == "0");
+    settings_file file(path, std::unique_ptr<manager::transaction_filesystem>(new crowded_filesystem(path, 99)));
+    CHECK_FALSE(file.save_peer("10.0.0.8:7777", error));
+    CHECK(error == "another program changed " + path + " each time. Try again.");
+    CHECK(read(path).find("10.0.0.8") == std::string::npos);
 }
 
 TEST_CASE("no more addresses are saved than a game takes") {
