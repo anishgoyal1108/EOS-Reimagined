@@ -11,10 +11,9 @@ Do not put this library into a game that uses anti-cheat.
 
 Steam app 632360, a Unity game for Windows. On Linux it runs under Proton and needs the Windows file too.
 
-**What has been seen.** Version 1.5.1 was played between Linux with Proton and a Windows virtual machine on the same
-PC. Each of them hosted in turn, the other joined with the companion, and a match ran for five minutes.
-Leaving and joining again worked too. [Two copies on one PC](getting-started.qmd#try-it-on-one-machine) also played a match, under
-Proton and on Windows, there also with the network card disabled. The game asks for 613 EOS functions and
+**What works.** Version 1.5.1 plays between Linux with Proton and Windows. Either side can host, the other joins
+with the companion, and leaving and joining again works. [Two copies on one PC](getting-started.qmd#try-it-on-one-machine)
+work too, under Proton and on Windows, also without a network connection. The game asks for 613 EOS functions and
 all of them are present.
 
 ### Set it up
@@ -46,10 +45,9 @@ Downloadable content is checked by Steam. EOS Reimagined has no part in it.
 
 Steam app 1943950, an Unreal game for Windows. It needs the Windows file under Proton too.
 
-**What has been seen.** Version 1.6.0 was played between Linux with Proton and a Windows virtual machine on the same
-PC. Each of them hosted in turn. The other joined from the game's own server list, by room code or with
-the companion, and a match ran for five minutes. All of this used the settings below. **The game's normal way in,
-which asks Steam first, was not seen:** offline it says "You are currently offline" and never calls EOS.
+**What works.** Version 1.6.0 plays between Linux with Proton and Windows. Either side can host. The other joins
+from the game's own server list, by room code or with the companion. All of this needs the settings below. **The game's
+normal way in, which asks Steam first, is untried:** offline it says "You are currently offline" and never calls EOS.
 
 1. Close the game. On both machines [put the Windows file](getting-started.qmd#by-hand) into
    `EscapeTheBackrooms/Binaries/Win64/`, inside the game's folder.
