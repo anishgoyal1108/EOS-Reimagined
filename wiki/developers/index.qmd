@@ -69,6 +69,9 @@ A build with `-DCMAKE_CXX_FLAGS="-fsanitize=address,undefined"` finds memory err
 needs a test that fails without it. A new or changed stub is made in `tools/gen_stubs.py`, never in
 `src/flat/generated/`.
 
+`tools/check_binaries.py` says whether a built file may be shipped: no debug data in a Windows file, no separate C++
+runtime for a Linux program, nothing that Ubuntu 22.04 lacks. Both package tools in `tools/` refuse a file that fails it.
+
 On GitHub, the workflows for tests (CI), releases and this wiki are started by hand.
 
 ## Contribute

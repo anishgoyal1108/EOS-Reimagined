@@ -13,6 +13,9 @@ import sys
 import tarfile
 import zipfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_binaries
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = 1
@@ -77,6 +80,8 @@ def _validate_inputs(version, revision, linux, windows):
     ):
         if not path.is_file() or path.name != expected:
             raise package_error("missing canonical release artifact: %s" % expected)
+        for problem in check_binaries.problems(path.read_bytes()) or []:
+            raise package_error("%s %s" % (expected, problem))
     for _, path, _ in COMMON_FILES:
         if not path.is_file():
             raise package_error("release input is missing: %s" % path.relative_to(ROOT))

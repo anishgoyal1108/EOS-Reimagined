@@ -30,6 +30,15 @@ jobs:
         run: cmake --build build --parallel
       - name: Test
         run: ctest --test-dir build --output-on-failure
+
+  linux-release:
+    name: Linux release files (Ubuntu 22.04)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test in the oldest supported system
+        run: bash scripts/build-linux-release.sh build
       - name: Upload libEOSSDK-Linux-Shipping.so
         uses: actions/upload-artifact@v4
         with:
@@ -139,7 +148,7 @@ jobs:
 
   manager-package:
     name: Deterministic manager packages
-    needs: [linux, windows-cross, windows-msvc, sanitizers]
+    needs: [linux, linux-release, windows-cross, windows-msvc, sanitizers]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

@@ -59,18 +59,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Configure
+      - name: Build and test in the oldest supported system
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
           RELEASE_REVISION: ${{ needs.validate.outputs.revision }}
         run: >-
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          bash scripts/build-linux-release.sh build
           "-DEOSR_VERSION=$RELEASE_VERSION"
           "-DEOSR_BUILD_REVISION=$RELEASE_REVISION"
-      - name: Build
-        run: cmake --build build --parallel
-      - name: Test
-        run: ctest --test-dir build --output-on-failure
       - name: Verify runtime build identity
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}

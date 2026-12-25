@@ -1,9 +1,10 @@
 # EOS Reimagined Manager quick start
 
 `EOSReimaginedManager.exe` on Windows and `eos-reimagined-manager` on Linux are self-contained GUI
-applications. They do not require Python or an installed FLTK runtime. Keep the executable,
-`MANIFEST.json`, and the `artifacts` directory together: the manager verifies the exact packaged SDK
-artifact before enabling Install.
+applications. They do not require Python or an installed FLTK or C++ runtime. The Linux files start on
+Ubuntu 22.04 and on anything newer (glibc 2.35), and the manager needs a desktop with X11 or Xwayland.
+Keep the executable, `MANIFEST.json`, and the `artifacts` directory together: the manager verifies the
+exact packaged SDK artifact before enabling Install.
 
 ## Add, install, and launch a Steam game
 

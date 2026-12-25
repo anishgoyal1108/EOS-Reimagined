@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -16,6 +17,9 @@ SPEC = importlib.util.spec_from_file_location(
 )
 package_release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(package_release)
+
+sys.path.insert(0, str(ROOT / "tests" / "unit"))
+import binary_fixtures
 
 
 class release_package_tests(unittest.TestCase):
@@ -51,6 +55,16 @@ class release_package_tests(unittest.TestCase):
                 self.version + "\n", self.revision, self.linux, self.windows,
                 self.root / "newline-version"
             )
+
+    def test_library_with_debug_data_is_refused(self):
+        self.windows.write_bytes(binary_fixtures.pe([".text", ".debug_info"]))
+        with self.assertRaisesRegex(package_release.package_error, "carries debug data"):
+            self.build(self.root / "debug")
+
+    def test_library_for_a_newer_linux_is_refused(self):
+        self.linux.write_bytes(binary_fixtures.elf(["libc.so.6"], ["GLIBC_2.36"]))
+        with self.assertRaisesRegex(package_release.package_error, "GLIBC_2.36"):
+            self.build(self.root / "newer")
 
     def test_archives_are_complete_and_self_describing(self):
         output = self.root / "dist"

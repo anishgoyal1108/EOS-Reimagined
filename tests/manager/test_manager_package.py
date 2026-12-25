@@ -5,6 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -17,6 +18,9 @@ SPEC = importlib.util.spec_from_file_location(
 )
 package_manager = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(package_manager)
+
+sys.path.insert(0, str(ROOT / "tests" / "unit"))
+import binary_fixtures
 
 
 def elf64_with_dynamic_tag(tag):
@@ -111,8 +115,32 @@ class manager_package_tests(unittest.TestCase):
         for tag in (15, 29):  # DT_RPATH / DT_RUNPATH
             with self.subTest(tag=tag):
                 self.linux_manager.write_bytes(elf64_with_dynamic_tag(tag))
-                with self.assertRaises(package_manager.package_error):
+                with self.assertRaisesRegex(package_manager.package_error, "search path"):
                     self.build(self.root / ("runtime-path-%d" % tag))
+
+    def test_windows_file_with_debug_data_is_refused(self):
+        for path in (self.windows_manager, self.windows_sdk):
+            with self.subTest(name=path.name):
+                before = path.read_bytes()
+                path.write_bytes(binary_fixtures.pe([".text", ".debug_info"]))
+                with self.assertRaisesRegex(package_manager.package_error, "carries debug data"):
+                    self.build(self.root / ("debug-" + path.name))
+                path.write_bytes(before)
+
+    def test_linux_file_for_a_newer_linux_is_refused(self):
+        for path in (self.linux_manager, self.linux_sdk):
+            with self.subTest(name=path.name):
+                before = path.read_bytes()
+                path.write_bytes(binary_fixtures.elf(["libc.so.6"], ["GLIBC_2.38"]))
+                with self.assertRaisesRegex(package_manager.package_error, "GLIBC_2.38"):
+                    self.build(self.root / ("newer-" + path.name))
+                path.write_bytes(before)
+
+    def test_linux_manager_that_needs_a_cxx_runtime_is_refused(self):
+        self.linux_manager.write_bytes(
+            binary_fixtures.elf(["libstdc++.so.6"], [], is_program=True))
+        with self.assertRaisesRegex(package_manager.package_error, "needs libstdc"):
+            self.build(self.root / "runtime")
 
     def test_embedded_manifest_cannot_omit_required_package_members(self):
         files = {"eos-reimagined-manager": b"linux manager"}

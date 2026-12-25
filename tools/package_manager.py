@@ -13,6 +13,7 @@ import tarfile
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_binaries
 import package_release
 
 
@@ -110,6 +111,8 @@ def _validate_inputs(version, revision, linux_manager, windows_manager, linux_sd
         path = Path(path)
         if not path.is_file() or path.name != name:
             raise package_error("missing canonical manager input: %s" % name)
+        for problem in check_binaries.problems(path.read_bytes()) or []:
+            raise package_error("%s %s" % (name, problem))
     _verify_elf_has_no_runtime_path(Path(linux_manager).read_bytes())
     for _, path, _ in COMMON_FILES:
         if not path.is_file():
