@@ -14,6 +14,7 @@
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Hold_Browser.H>
+#include <FL/Fl_Image_Surface.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Tabs.H>
 #include <FL/fl_draw.H>
@@ -178,11 +179,8 @@ struct shown_view {
         const std::vector<Fl_Hold_Browser*> lists = all<Fl_Hold_Browser>();
         for (std::size_t i = 0; i < lists.size(); i++) {
             if (lists[i]->size() > 0 && std::string(lists[i]->text(1)).find(text) != std::string::npos) {
-                lists[i]->redraw();
-                for (int wait = 0; wait < 1000 && lists[i]->damage() != 0; wait++) {
-                    Fl::wait(0.01);
-                }
-                REQUIRE(lists[i]->damage() == 0);
+                // Drawn off the screen: Windows paints no window in a session without a desktop.
+                Fl_Image_Surface(lists[i]->w(), lists[i]->h()).draw(lists[i]);
                 return lists[i];
             }
         }
