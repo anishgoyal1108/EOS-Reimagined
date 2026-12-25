@@ -421,6 +421,7 @@ if(BUILD_MANAGER AND WIN32)
         unit/main.cpp
         manager/test_manager_transactions_win32.cpp
         manager/test_launch_service.cpp
+        ${CMAKE_SOURCE_DIR}/src/manager/cli/typed_target.cpp
     )
     target_include_directories(manager_win_platform_tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src

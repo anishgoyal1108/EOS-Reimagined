@@ -5,6 +5,7 @@
 
 #include <windows.h>
 
+#include "manager/cli/typed_target.h"
 #include "manager/install_transaction.h"
 #include "manager/manager_state.h"
 #include "manager/run_service.h"
@@ -204,6 +205,18 @@ TEST_CASE("a Steam folder named in another case, with slashes or a short part in
         request.backup_path = request.target_path + ".eosr-original";
         request.journal_path = request.target_path + ".eosr-journal.json";
         request.descriptor_path = game + "\\eosr-bootstrap.json";
+        check_install_and_restore(fixture, request);
+    }
+}
+
+TEST_CASE("a typed target in another case, with slashes or a short part installs") {
+    windows_fixture fixture;
+    const std::vector<std::string> forms = other_forms(fixture.request.target_path);
+    for (std::size_t i = 0; i < forms.size(); i++) {
+        CAPTURE(forms[i]);
+        platform::manager_transaction_filesystem filesystem;
+        manager::install_request request = fixture.request;
+        request.target_path = manager::typed_target_path(forms[i], filesystem);
         check_install_and_restore(fixture, request);
     }
 }

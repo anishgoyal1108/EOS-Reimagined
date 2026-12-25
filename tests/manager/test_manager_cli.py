@@ -147,6 +147,43 @@ class manager_cli_workflow(unittest.TestCase):
                 (root / "journals").chmod(0o700)
             self.assertEqual(target.read_bytes(), artifacts[1].read_bytes())
 
+    @unittest.skipIf(os.name == "nt", "a link needs extra rights there")
+    def test_target_typed_through_a_linked_folder(self):
+        with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
+            root = Path(temporary).resolve()
+            for name in ("game", "release", "state", "data"):
+                (root / name).mkdir()
+            (root / "linked").symlink_to(root / "game", target_is_directory=True)
+            target = root / "game" / "EOSSDK-Win64-Shipping.dll"
+            target.write_bytes(pe(b"original"))
+            typed = root / "linked" / target.name
+            artifact = root / "release" / target.name
+            artifact.write_bytes(pe(b"reimagined"))
+            size = len(pe(b"reimagined"))
+            digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+            journal = Path(str(target) + ".eosr-journal.json")
+            record = root / "state" / "target.json"
+
+            def install(path, expected):
+                return self.command(
+                    "install", "1" * 32, "fixture-release", path, artifact, "windows", size, digest,
+                    str(target) + ".eosr-original", journal, root / "game" / "eosr-bootstrap.json",
+                    record, root / "data", expected=expected)
+
+            link = root / "link.dll"
+            link.symlink_to(target)
+            self.assertEqual(install(link, 2)["code"], "target_unsafe")
+            self.assertEqual(target.read_bytes(), pe(b"original"))
+            self.assertEqual(install(root / "none.dll", 2)["code"], "target_missing")
+
+            self.assertEqual(install(typed, 0)["code"], "installed")
+            self.assertEqual(target.read_bytes(), pe(b"reimagined"))
+            self.assertEqual(json.loads(record.read_text())["target_path"], str(target))
+            status = self.command("status", typed, record, journal, "windows", artifact, size, digest)
+            self.assertEqual(status["state"], "installed_current")
+            self.assertEqual(self.command("restore", record)["code"], "restored")
+            self.assertEqual(target.read_bytes(), pe(b"original"))
+
     def test_install_status_runs_bundle_and_restore(self):
         with tempfile.TemporaryDirectory(prefix="eosr-manager-cli-") as temporary:
             root = Path(temporary)

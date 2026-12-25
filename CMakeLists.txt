@@ -386,7 +386,9 @@ if(BUILD_MANAGER)
     set_target_properties(eosr_manager PROPERTIES SKIP_BUILD_RPATH ON INSTALL_RPATH "")
     eosr_apply_warnings(eosr_manager)
 
-    add_executable(eosr_manager_cli src/manager/cli/main.cpp)
+    add_executable(eosr_manager_cli
+        src/manager/cli/main.cpp
+        src/manager/cli/typed_target.cpp)
     if(WIN32)
         set_target_properties(eosr_manager_cli PROPERTIES OUTPUT_NAME "EOSReimaginedManagerCLI")
     else()

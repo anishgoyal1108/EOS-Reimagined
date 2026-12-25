@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "manager/cli/typed_target.h"
 #include "manager/configuration_model.h"
 #include "manager/install_transaction.h"
 #include "manager/instance_service.h"
@@ -770,7 +771,7 @@ int main(int argc, char** argv) {
     }
     if (command == "status" && argc >= 9) {
         installation_probe probe;
-        probe.target_path = argv[2];
+        probe.target_path = typed_target_path(argv[2], transaction_files);
         probe.record_path = argv[3];
         probe.journal_path = argv[4];
         bool valid = false;
@@ -789,7 +790,7 @@ int main(int argc, char** argv) {
     if (command == "install" && argc == 14) {
         install_request request;
         request.transaction_id = argv[2]; request.release_id = argv[3];
-        request.target_path = argv[4];
+        request.target_path = typed_target_path(argv[4], transaction_files);
         bool valid = false;
         request.artifact = artifact_from(argv, 6, 5, 7, 8, valid);
         if (!valid) return usage("artifact kind or byte count is invalid");
