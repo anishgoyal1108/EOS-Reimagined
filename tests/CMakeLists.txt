@@ -96,6 +96,10 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/manager/test_manager_package.py
     )
     add_test(
+        NAME check_binaries_tests
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/unit/test_check_binaries.py
+    )
+    add_test(
         NAME inspect_game_tests
         COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/unit/test_inspect_game.py
     )
@@ -390,6 +394,19 @@ if(UNIX AND CMAKE_NM)
             -DNM=${CMAKE_NM}
             -DLIBRARY=$<TARGET_FILE:eos_shared>
             -P ${CMAKE_CURRENT_SOURCE_DIR}/integration/check_exports.cmake
+    )
+endif()
+
+if(Python3_Interpreter_FOUND AND CMAKE_BUILD_TYPE STREQUAL "Release"
+        AND (MINGW OR EOSR_HAVE_STATIC_LIBSTDCXX))
+    set(shipped_files $<TARGET_FILE:eos_shared> $<TARGET_FILE:eosr_companion>)
+    if(BUILD_MANAGER)
+        list(APPEND shipped_files $<TARGET_FILE:eosr_manager> $<TARGET_FILE:eosr_manager_cli>)
+    endif()
+    add_test(
+        NAME shipped_files
+        COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tools/check_binaries.py
+                --any-linux ${shipped_files}
     )
 endif()
 

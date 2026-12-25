@@ -19,6 +19,7 @@ get your account banned, and this project offers no way around that.
 | Windows game, on Windows or under Proton or Wine | `EOSSDK-Win64-Shipping.dll` |
 | Native Linux game | `libEOSSDK-Linux-Shipping.so` |
 
+The Linux files of a release start on Ubuntu 22.04 and on anything newer (glibc 2.35).
 A Windows game under Proton still loads the Windows file. Take the files from the project's
 [releases](https://github.com/anishgoyal1108/EOS-Reimagined/releases) if there is one, or
 [build them](#build).
@@ -138,6 +139,9 @@ cmake -S . -B build-win -DCMAKE_BUILD_TYPE=Release \
 cmake --build build-win --target eos_shared --parallel
 # result: build-win/EOSSDK-Win64-Shipping.dll
 ```
+
+A Linux file built this way starts only on systems at least as new as yours. For the files of a release,
+`scripts/build-linux-release.sh build-release` builds and tests in Ubuntu 22.04. It needs Podman or Docker.
 
 On Windows, use Visual Studio 2022. The library builds with it and passes the tests. No game has
 been run with such a build yet.

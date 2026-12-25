@@ -17,6 +17,7 @@ option(BUILD_TESTING "Build the test suite" ON)
 option(BUILD_MANAGER "Build the EOS Reimagined desktop manager" OFF)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/compiler_warnings.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/shipped_files.cmake)
 
 # A target of its own, so the project's warnings do not apply to the vendored source.
 add_subdirectory(third_party/monocypher)
@@ -260,6 +261,7 @@ else()
         target_link_options(eos_shared PRIVATE "-Wl,--version-script=${eosr_version_script}")
     endif()
 endif()
+eosr_drop_debug_data(eos_shared)
 eosr_apply_warnings(eos_shared)
 
 # The companion only speaks the loopback channel; it never links the SDK.
@@ -271,9 +273,7 @@ if(WIN32)
 else()
     set_target_properties(eosr_companion PROPERTIES OUTPUT_NAME "eosr-companion")
 endif()
-if(MINGW)
-    target_link_options(eosr_companion PRIVATE -static -static-libgcc -static-libstdc++)
-endif()
+eosr_self_contained(eosr_companion)
 eosr_apply_warnings(eosr_companion)
 
 if(BUILD_MANAGER)
@@ -403,10 +403,8 @@ if(BUILD_MANAGER)
     target_link_libraries(eosr_manager_cli PRIVATE eosr_manager_core eosr_manager_platform)
     eosr_apply_warnings(eosr_manager_cli)
 
-    if(MINGW)
-        target_link_options(eosr_manager PRIVATE -static -static-libgcc -static-libstdc++)
-        target_link_options(eosr_manager_cli PRIVATE -static -static-libgcc -static-libstdc++)
-    endif()
+    eosr_self_contained(eosr_manager)
+    eosr_self_contained(eosr_manager_cli)
 
     # No SDK target may depend on the GUI toolkit.
     get_target_property(eosr_core_links eosr_core LINK_LIBRARIES)
