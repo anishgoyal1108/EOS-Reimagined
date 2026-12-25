@@ -4,7 +4,8 @@ description: "How the companion reaches a running game, the messages between the
 ---
 
 How to use it is in [Per-game setup](../../users/games.qmd#companion). The code is in `src/control/`,
-`src/core/join_requests.*`, `src/core/ui_event_store.*` and `src/companion/`.
+`src/core/join_requests.*`, `src/core/ui_event_store.*` and `src/companion/`. The Party tab of the manager is
+`src/ui/party_view.*` on top of `src/companion/party_model.*`, which has no window.
 
 Some games can be joined only through Epic's overlay: the player clicks there, and the SDK tells the game with
 one of three notifications. The companion takes the place of that click. It draws nothing and touches nothing

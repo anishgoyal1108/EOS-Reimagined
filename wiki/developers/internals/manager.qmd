@@ -15,6 +15,7 @@ line. The EOS library does not know the manager.
 | Instances | Make, label, configure and delete local players. Each has its own data folder and profile key. |
 | Runs | List the runs of an instance with their results, and make a folder for sharing. |
 | Session | See the managers of other testers on the network and send them a run's log. |
+| Party | See the running games, their rooms and players, join a room, and add or remove a player by address. |
 
 It changes game files only when asked to. It does not edit Steam's settings, contact Epic or get around
 anti-cheat.
@@ -71,6 +72,12 @@ Testers who enter the same code see each other's managers and the state of each 
 launching, running, exited or failed. A tester can offer a log, and each receiver takes or declines it. A
 received log is stored in `received-logs` and not opened. The managers use their own key and UDP ports 55810 to
 55819 ([decision 0003](adr/0003-managed-session.qmd)).
+
+## Party
+
+The tab talks to the running games as the [companion](companion-client.qmd) does and changes no file. It asks
+only while it is shown. A game that stops answering stays in the list for 10 seconds, and longer while it still
+takes connections, because a loading screen looks the same.
 
 ## Command line
 

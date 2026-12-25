@@ -1,0 +1,365 @@
+#include "ui/party_view.h"
+
+#include <vector>
+
+#include <FL/Fl.H>
+#include <FL/Fl_Box.H>
+#include <FL/Fl_Button.H>
+#include <FL/Fl_Choice.H>
+#include <FL/Fl_Hold_Browser.H>
+#include <FL/Fl_Input.H>
+#include <FL/Fl_Window.H>
+
+#include "platform/socket.h"
+#include "ui/palette.h"
+
+namespace eosr {
+namespace ui {
+
+using namespace palette;
+
+namespace {
+
+const double busy_interval = 0.03;
+const double idle_interval = 0.25;
+
+// Widths in pixels; the last column takes the rest.
+const int game_columns[] = {52, 150, 0};
+const int room_columns[] = {180, 240, 0};
+const int peer_columns[] = {150, 0};
+
+// A label reads '@' as the start of a symbol.
+std::string label_text(const std::string& text) {
+    std::string label;
+    for (std::size_t i = 0; i < text.size(); i++) {
+        label += text[i] == '@' ? "@@" : std::string(1, text[i]);
+    }
+    return label;
+}
+
+void set_label(Fl_Widget* widget, const std::string& text) {
+    const std::string label = label_text(text);
+    if (widget->label() == 0 || label != widget->label()) {
+        widget->copy_label(label.c_str());
+    }
+}
+
+void enable(Fl_Widget* widget, bool enabled) {
+    if (enabled) {
+        widget->activate();
+    } else {
+        widget->deactivate();
+    }
+}
+
+// Changes only what differs, so that the list keeps its place while the player reads it.
+void show_rows(Fl_Hold_Browser* list, const std::vector<std::string>& rows, int selected) {
+    const int count = static_cast<int>(rows.size());
+    const int top = list->vposition();
+    while (list->size() > count) {
+        list->remove(list->size());
+    }
+    for (int i = 0; i < count; i++) {
+        const std::string& row = rows[static_cast<std::size_t>(i)];
+        if (i >= list->size()) {
+            list->add(row.c_str());
+        } else if (row != list->text(i + 1)) {
+            list->text(i + 1, row.c_str());
+        }
+    }
+    if (selected == 0) {
+        list->deselect();
+    } else if (list->value() != selected) {
+        list->select(selected);
+    }
+    list->vposition(top);
+}
+
+Fl_Box* make_text(Fl_Align align) {
+    Fl_Box* text = new Fl_Box(0, 0, 0, 0);
+    text->align(align | FL_ALIGN_INSIDE);
+    text->labelcolor(muted);
+    text->labelsize(12);
+    return text;
+}
+
+} // namespace
+
+party_view::party_view(int x, int y, int w, int h, const char* label,
+                       const companion::party_options& options)
+    : Fl_Group(x, y, w, h, label), model_(options), adding_(false) {
+    platform::net_init();
+    box(FL_FLAT_BOX); // clears the old labels before each redraw
+    color(paper);
+    games_ = make_listing("Running games", game_columns);
+    games_.rows->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->choose_game();
+    }, this);
+    peers_ = make_listing("Players", peer_columns);
+    peers_.rows->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->choose_peer();
+    }, this);
+    remove_ = new Fl_Button(0, 0, 0, 0, "Remove");
+    remove_->tooltip("Disconnects the selected player until the game ends or you add them again.");
+    remove_->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->remove_peer();
+    }, this);
+    typed_address_ = new Fl_Input(0, 0, 0, 0);
+    typed_address_->tooltip("The other player's address and port, such as 192.168.1.20:7777");
+    typed_address_->when(FL_WHEN_ENTER_KEY_ALWAYS);
+    typed_address_->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->add_peer();
+    }, this);
+    add_ = new Fl_Button(0, 0, 0, 0, "Add address");
+    add_->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->add_peer();
+    }, this);
+
+    address_heading_ = make_text(FL_ALIGN_LEFT);
+    address_heading_->label("Your address, for a player who has to add you");
+    address_heading_->labelfont(FL_HELVETICA_BOLD);
+    address_heading_->labelsize(15);
+    address_heading_->labelcolor(ink);
+    address_ = new Fl_Choice(0, 0, 0, 0);
+    address_->tooltip("With more than one network, choose the one that the other player is on too.");
+    address_note_ = make_text(FL_ALIGN_LEFT);
+    copy_ = new Fl_Button(0, 0, 0, 0, "Copy");
+    copy_->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->copy_address();
+    }, this);
+    rooms_ = make_listing("Rooms", room_columns);
+    rooms_.rows->callback([](Fl_Widget*, void* self) {
+        static_cast<party_view*>(self)->choose_room();
+    }, this);
+    join_ = new Fl_Button(0, 0, 0, 0, "Join");
+    join_->color(petrol);
+    join_->labelcolor(FL_WHITE);
+    join_->callback([](Fl_Widget*, void* self) {
+        party_view* view = static_cast<party_view*>(self);
+        view->model_.join();
+        view->refresh();
+    }, this);
+    status_ = make_text(FL_ALIGN_LEFT | FL_ALIGN_CLIP);
+    status_->labelsize(13);
+    end();
+    place_children();
+    refresh();
+    Fl::add_timeout(0, tick_cb, this);
+}
+
+party_view::~party_view() {
+    Fl::remove_timeout(tick_cb, this);
+    platform::net_shutdown();
+}
+
+party_view::listing party_view::make_listing(const char* heading, const int* columns) {
+    listing list;
+    list.heading = make_text(FL_ALIGN_LEFT);
+    list.heading->label(heading);
+    list.heading->labelfont(FL_HELVETICA_BOLD);
+    list.heading->labelsize(15);
+    list.heading->labelcolor(ink);
+    list.rows = new Fl_Hold_Browser(0, 0, 0, 0);
+    list.rows->column_widths(columns);
+    list.rows->has_scrollbar(Fl_Browser_::VERTICAL);
+    list.rows->format_char(0); // a name may start with '@'
+    list.note = make_text(FL_ALIGN_WRAP);
+    list.note->box(FL_DOWN_BOX);
+    list.note->color(paper);
+    return list;
+}
+
+void party_view::place(const listing& list, int x, int y, int w, int h) {
+    list.heading->resize(x, y, w, 24);
+    list.rows->resize(x, y + 26, w, h - 26);
+    list.note->resize(x, y + 26, w, h - 26);
+}
+
+void party_view::place_children() {
+    const int gap = 16;
+    const int line = 30;
+    const int top = y() + 10;
+    const int left_w = (w() - 3 * gap) * 2 / 5;
+    const int right_x = x() + 2 * gap + left_w;
+    const int right_w = x() + w() - gap - right_x;
+    const int status_y = y() + h() - 8 - line;
+    const int buttons_y = status_y - 6 - line;
+    const int lists_h = buttons_y - 8 - top;
+
+    const int games_h = lists_h * 2 / 5;
+    place(games_, x() + gap, top, left_w, games_h);
+    place(peers_, x() + gap, top + games_h + 8, left_w, lists_h - games_h - 8);
+    peers_.heading->size(left_w - 88, 24);
+    remove_->resize(x() + gap + left_w - 80, top + games_h + 8, 80, 24);
+    typed_address_->resize(x() + gap, buttons_y, left_w - 118, line);
+    add_->resize(x() + gap + left_w - 110, buttons_y, 110, line);
+
+    address_heading_->resize(right_x, top, right_w, 24);
+    address_->resize(right_x, top + 26, right_w - 88, line);
+    address_note_->resize(right_x, top + 26, right_w - 88, line);
+    copy_->resize(right_x + right_w - 80, top + 26, 80, line);
+    const int rooms_y = top + 26 + line + 10;
+    place(rooms_, right_x, rooms_y, right_w, buttons_y - 8 - rooms_y);
+    join_->resize(right_x, buttons_y, 130, line);
+    status_->resize(x() + gap, status_y, w() - 2 * gap, line);
+}
+
+void party_view::resize(int new_x, int new_y, int new_w, int new_h) {
+    Fl_Widget::resize(new_x, new_y, new_w, new_h);
+    place_children();
+}
+
+void party_view::tick_cb(void* self) {
+    static_cast<party_view*>(self)->tick();
+}
+
+void party_view::tick() {
+    const bool shown = visible_r() && window() != 0 && window()->shown();
+    if (model_.poll(companion::party_model::clock::now(), shown)) {
+        refresh();
+    }
+    Fl::repeat_timeout(model_.is_waiting() ? busy_interval : idle_interval, tick_cb, this);
+}
+
+void party_view::refresh() {
+    const auto show_list = [](const listing& list, const std::vector<std::string>& rows,
+                              int selected, const std::string& note) {
+        show_rows(list.rows, rows, selected);
+        set_label(list.note, note);
+        if (note.empty()) {
+            list.note->hide();
+            list.rows->show();
+        } else {
+            list.rows->hide();
+            list.note->show();
+        }
+    };
+
+    std::vector<std::string> lines;
+    int selected = 0;
+    const std::vector<companion::game_row> games = model_.games();
+    for (std::size_t i = 0; i < games.size(); i++) {
+        lines.push_back(std::to_string(games[i].port) + "\t" + games[i].product + "\t" +
+                        (games[i].answering ? "as " + games[i].name : "loading, or closed"));
+        selected = games[i].port == model_.selected_game() ? static_cast<int>(i) + 1 : selected;
+    }
+    show_list(games_, lines, selected, model_.games_note());
+
+    lines.clear();
+    selected = 0;
+    const std::vector<companion::room_row> rooms = model_.rooms();
+    for (std::size_t i = 0; i < rooms.size(); i++) {
+        lines.push_back(rooms[i].host + "\t" + rooms[i].room + "\t" + rooms[i].players);
+        selected = rooms[i].id == model_.selected_room() ? static_cast<int>(i) + 1 : selected;
+    }
+    show_list(rooms_, lines, selected, model_.rooms_note());
+    const std::string remark = model_.rooms_remark();
+    set_label(rooms_.heading, remark.empty() ? "Rooms" : "Rooms (" + remark + ")");
+
+    lines.clear();
+    selected = 0;
+    const std::vector<companion::peer_row> peers = model_.peers();
+    for (std::size_t i = 0; i < peers.size(); i++) {
+        lines.push_back(peers[i].name + "\t" + peers[i].detail);
+        selected = peers[i].target == model_.selected_peer() ? static_cast<int>(i) + 1 : selected;
+    }
+    show_list(peers_, lines, selected, model_.peers_note());
+
+    refresh_addresses();
+    enable(join_, model_.can_join());
+    enable(add_, model_.can_add());
+    enable(remove_, model_.can_remove());
+    if (adding_ && !model_.is_acting()) {
+        adding_ = false;
+        if (!model_.status_is_error()) {
+            typed_address_->value("");
+        }
+    }
+    if (model_.last_removed() != offered_address_) {
+        offered_address_ = model_.last_removed();
+        if (typed_address_->size() == 0) {
+            typed_address_->value(offered_address_.c_str());
+        }
+    }
+    set_label(status_, model_.status());
+    status_->labelcolor(model_.status_is_error() ? danger : ink);
+    redraw();
+}
+
+void party_view::refresh_addresses() {
+    const std::vector<std::string> addresses = model_.addresses();
+    bool same = address_->size() == static_cast<int>(addresses.size()) + (addresses.empty() ? 0 : 1);
+    for (std::size_t i = 0; same && i < addresses.size(); i++) {
+        same = addresses[i] == address_->text(static_cast<int>(i));
+    }
+    if (!same) {
+        const std::string chosen = address_->text() != 0 ? address_->text() : "";
+        address_->clear();
+        for (std::size_t i = 0; i < addresses.size(); i++) {
+            const int index = address_->add(addresses[i].c_str());
+            if (i == 0 || addresses[i] == chosen) {
+                address_->value(index);
+            }
+        }
+    }
+    set_label(address_note_, model_.address_note());
+    if (addresses.empty()) {
+        address_->hide();
+        address_note_->show();
+    } else {
+        address_note_->hide();
+        address_->show();
+    }
+    enable(copy_, !addresses.empty());
+}
+
+void party_view::choose_game() {
+    const int line = games_.rows->value();
+    const std::vector<companion::game_row> rows = model_.games();
+    if (line > 0 && line <= static_cast<int>(rows.size())) {
+        model_.select_game(rows[static_cast<std::size_t>(line) - 1].port);
+    }
+    refresh();
+}
+
+void party_view::choose_room() {
+    const int line = rooms_.rows->value();
+    const std::vector<companion::room_row> rows = model_.rooms();
+    model_.select_room(line > 0 && line <= static_cast<int>(rows.size())
+                           ? rows[static_cast<std::size_t>(line) - 1].id
+                           : std::string());
+    refresh();
+}
+
+void party_view::choose_peer() {
+    const int line = peers_.rows->value();
+    const std::vector<companion::peer_row> rows = model_.peers();
+    model_.select_peer(line > 0 && line <= static_cast<int>(rows.size())
+                           ? rows[static_cast<std::size_t>(line) - 1].target
+                           : std::string());
+    refresh();
+}
+
+void party_view::copy_address() {
+    const char* address = address_->text();
+    if (address != 0) {
+        Fl::copy(address, static_cast<int>(std::string(address).size()), 1);
+        model_.set_status(std::string("Copied ") + address);
+        refresh();
+    }
+}
+
+void party_view::add_peer() {
+    model_.add_peer(typed_address_->value());
+    adding_ = model_.is_acting();
+    refresh();
+}
+
+void party_view::remove_peer() {
+    offered_address_.clear();
+    model_.remove_peer();
+    refresh();
+}
+
+} // namespace ui
+} // namespace eosr

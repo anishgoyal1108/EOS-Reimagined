@@ -1,0 +1,259 @@
+#include "doctest.h"
+
+#include <chrono>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <FL/Fl.H>
+#include <FL/Fl_Box.H>
+#include <FL/Fl_Button.H>
+#include <FL/Fl_Choice.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Hold_Browser.H>
+#include <FL/Fl_Input.H>
+#include <FL/Fl_Tabs.H>
+
+#include "eos_lobby.h"
+
+#include "common/ids.h"
+#include "core/config.h"
+#include "core/platform.h"
+#include "platform/paths.h"
+#include "ui/party_view.h"
+
+using namespace eosr;
+
+namespace {
+
+const char* const host_name = "@C1Ana & @bCo";
+
+void EOS_CALL ignore_login(const EOS_Connect_LoginCallbackInfo*) {}
+
+void EOS_CALL ignore_lobby(const EOS_Lobby_CreateLobbyCallbackInfo* info) {
+    CHECK(info->ResultCode == EOS_EResult::EOS_Success);
+}
+
+void EOS_CALL count_join(const EOS_Lobby_JoinLobbyAcceptedCallbackInfo* info) {
+    ++*static_cast<int*>(info->ClientData);
+}
+
+// A whole platform, as in a game of its own.
+struct node {
+    sdk_platform sdk;
+    int joins = 0;
+
+    node(const std::string& folder, const std::string& name, u16 discovery_port, u16 dial_port) {
+        resolved_config config;
+        config.data_dir = std::string(EOSR_TEST_PROFILE_DIR) + "/party-" + folder;
+        config.run_dir = config.data_dir;
+        platform::make_directories(config.data_dir);
+        config.display_name = name;
+        config.discovery_ports.first = discovery_port;
+        config.discovery_ports.last = static_cast<u16>(discovery_port + 9);
+        if (dial_port != 0) {
+            config.peer_seeds.push_back(platform::endpoint(platform::ip_loopback, dial_port));
+        }
+        sdk.set_run_config(config);
+        EOS_Platform_Options options = {};
+        options.ApiVersion = EOS_PLATFORM_OPTIONS_API_LATEST;
+        options.ProductId = "party-view";
+        REQUIRE(sdk.create(&options));
+        EOS_Connect_Credentials credentials = {};
+        credentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
+        credentials.Token = "device";
+        credentials.Type = EOS_EExternalCredentialType::EOS_ECT_DEVICEID_ACCESS_TOKEN;
+        EOS_Connect_LoginOptions login = {};
+        login.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST;
+        login.Credentials = &credentials;
+        sdk.connect().login(&login, 0, ignore_login);
+    }
+
+    void host_lobby() {
+        EOS_Lobby_CreateLobbyOptions options = {};
+        options.ApiVersion = EOS_LOBBY_CREATELOBBY_API_LATEST;
+        options.LocalUserId =
+            id_registry::instance().get_product_user_id(sdk.settings().product_user_id());
+        options.MaxLobbyMembers = 4;
+        options.PermissionLevel = EOS_ELobbyPermissionLevel::EOS_LPL_PUBLICADVERTISED;
+        options.BucketId = "bucket";
+        sdk.lobby().create_lobby(&options, 0, ignore_lobby);
+    }
+
+    void listen() {
+        EOS_Lobby_AddNotifyJoinLobbyAcceptedOptions options = {};
+        options.ApiVersion = EOS_LOBBY_ADDNOTIFYJOINLOBBYACCEPTED_API_LATEST;
+        REQUIRE(sdk.lobby().add_notify_join_lobby_accepted(&options, &joins, count_join) !=
+                EOS_INVALID_NOTIFICATIONID);
+    }
+};
+
+companion::party_options without_games() {
+    companion::party_options options;
+    options.ports.clear();
+    return options;
+}
+
+// The view in a window, with its widgets found the way a player finds them.
+struct shown_view {
+    Fl_Double_Window window;
+    ui::party_view* view;
+
+    explicit shown_view(const companion::party_options& options = companion::party_options())
+        : window(900, 560) {
+        view = new ui::party_view(0, 0, 900, 560, 0, options);
+        window.end();
+        window.show();
+    }
+
+    template <class widget>
+    std::vector<widget*> all() const {
+        std::vector<widget*> found;
+        for (int i = 0; i < view->children(); i++) {
+            widget* const child = dynamic_cast<widget*>(view->child(i));
+            if (child != 0) {
+                found.push_back(child);
+            }
+        }
+        return found;
+    }
+
+    Fl_Button* button(const std::string& label) const {
+        const std::vector<Fl_Button*> buttons = all<Fl_Button>();
+        for (std::size_t i = 0; i < buttons.size(); i++) {
+            if (buttons[i]->label() == label) {
+                return buttons[i];
+            }
+        }
+        FAIL("no button " << label);
+        return 0;
+    }
+
+    // The line that holds `text` in any of the lists.
+    bool choose(const std::string& text) const {
+        const std::vector<Fl_Hold_Browser*> lists = all<Fl_Hold_Browser>();
+        for (std::size_t i = 0; i < lists.size(); i++) {
+            for (int line = 1; lists[i]->Fl_Widget::visible() && line <= lists[i]->size(); line++) {
+                if (std::string(lists[i]->text(line)).find(text) != std::string::npos) {
+                    lists[i]->select(line);
+                    lists[i]->do_callback();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool says(const std::string& text) const {
+        const std::vector<Fl_Box*> texts = all<Fl_Box>();
+        for (std::size_t i = 0; i < texts.size(); i++) {
+            if (texts[i]->visible() && texts[i]->label() != 0 &&
+                std::string(texts[i]->label()).find(text) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+template <class predicate>
+bool run(const std::vector<node*>& nodes, predicate done, int max_ms = 15000) {
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(max_ms);
+    while (!done() && std::chrono::steady_clock::now() < deadline) {
+        for (std::size_t i = 0; i < nodes.size(); i++) {
+            nodes[i]->sdk.tick();
+        }
+        Fl::wait(0.001);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return done();
+}
+
+} // namespace
+
+TEST_CASE("without a game the view says so and offers nothing to press") {
+    shown_view shown(without_games());
+    CHECK(run({}, [&]() { return shown.says("No game is running. Start a game"); }));
+    CHECK_FALSE(shown.button("Join")->active());
+    CHECK_FALSE(shown.button("Add address")->active());
+    CHECK_FALSE(shown.button("Remove")->active());
+    CHECK_FALSE(shown.button("Copy")->active());
+}
+
+TEST_CASE("the view asks nothing while its tab is not the chosen one") {
+    Fl_Double_Window window(900, 560);
+    Fl_Tabs tabs(0, 0, 900, 560);
+    Fl_Group first(0, 30, 900, 530, "First");
+    first.end();
+    ui::party_view* const view = new ui::party_view(0, 30, 900, 530, "Party", without_games());
+    tabs.end();
+    window.end();
+    window.show();
+    const auto looked = [&]() {
+        for (int i = 0; i < view->children(); i++) {
+            const char* const label = view->child(i)->label();
+            if (label != 0 && std::string(label).find("No game is running. Start") == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    CHECK_FALSE(run({}, looked, 700));
+    tabs.value(view);
+    CHECK(run({}, looked));
+}
+
+TEST_CASE("every part of the view stays inside it at any size") {
+    shown_view shown(without_games());
+    const int sizes[][2] = {{1040, 560}, {640, 420}, {1600, 1000}};
+    for (std::size_t s = 0; s < 3; s++) {
+        shown.view->resize(20, 30, sizes[s][0], sizes[s][1]);
+        for (int i = 0; i < shown.view->children(); i++) {
+            const Fl_Widget* const child = shown.view->child(i);
+            CHECK(child->x() >= 20);
+            CHECK(child->y() >= 30);
+            CHECK(child->w() >= 40);
+            CHECK(child->h() >= 20);
+            CHECK(child->x() + child->w() <= 20 + sizes[s][0]);
+            CHECK(child->y() + child->h() <= 30 + sizes[s][1]);
+        }
+    }
+}
+
+TEST_CASE("a press on join reaches the game, and names are shown letter for letter") {
+    node host("host", host_name, 46200, 0);
+    node guest("guest", "party-guest", 46210, host.sdk.network().mesh_port());
+    const std::vector<node*> nodes{&host, &guest};
+    guest.listen();
+    host.host_lobby();
+    shown_view shown;
+    REQUIRE(run(nodes, [&]() { return shown.choose("as party-guest"); }));
+    REQUIRE(run(nodes, [&]() { return shown.choose(std::string(host_name) + "\tbucket\t1 of 4"); }));
+    const std::vector<Fl_Hold_Browser*> lists = shown.all<Fl_Hold_Browser>();
+    for (std::size_t i = 0; i < lists.size(); i++) {
+        CHECK(lists[i]->format_char() == 0);
+    }
+
+    REQUIRE(shown.button("Join")->active());
+    shown.button("Join")->do_callback();
+    CHECK(run(nodes, [&]() { return guest.joins == 1; }));
+    CHECK(run(nodes, [&]() { return shown.says("joins @@C1Ana & @@bCo."); }));
+
+    Fl_Choice* const address = shown.all<Fl_Choice>()[0];
+    REQUIRE(run(nodes, [&]() { return address->text() != 0; }));
+    const std::string port = ":" + std::to_string(guest.sdk.network().mesh_port());
+    CHECK(std::string(address->text()).find(port) != std::string::npos);
+
+    REQUIRE(shown.choose(std::string(host_name) + "\tconnected"));
+    REQUIRE(shown.button("Remove")->active());
+    shown.button("Remove")->do_callback();
+    CHECK(run(nodes, [&]() { return guest.sdk.network().peer_count() == 0; }));
+    Fl_Input* const field = shown.all<Fl_Input>()[0];
+    const std::string dialed = "127.0.0.1:" + std::to_string(host.sdk.network().mesh_port());
+    CHECK(run(nodes, [&]() { return field->value() == dialed; }));
+    CHECK(run(nodes, [&]() { return shown.button("Add address")->active() != 0; }));
+    shown.button("Add address")->do_callback();
+    CHECK(run(nodes, [&]() { return guest.sdk.network().peer_count() == 1; }));
+    CHECK(run(nodes, [&]() { return field->size() == 0; }));
+}

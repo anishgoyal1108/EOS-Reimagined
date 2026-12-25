@@ -58,5 +58,22 @@ std::vector<u32> broadcast_addresses() {
     return out;
 }
 
+std::vector<u32> local_addresses() {
+    std::vector<u32> out;
+    ifaddrs* list = 0;
+    if (getifaddrs(&list) != 0) {
+        return out;
+    }
+    for (ifaddrs* iface = list; iface != 0; iface = iface->ifa_next) {
+        if (iface->ifa_addr != 0 && iface->ifa_addr->sa_family == AF_INET &&
+            (iface->ifa_flags & IFF_UP) != 0 && (iface->ifa_flags & IFF_LOOPBACK) == 0) {
+            out.push_back(
+                ntohl(reinterpret_cast<const sockaddr_in*>(iface->ifa_addr)->sin_addr.s_addr));
+        }
+    }
+    freeifaddrs(list);
+    return out;
+}
+
 } // namespace platform
 } // namespace eosr

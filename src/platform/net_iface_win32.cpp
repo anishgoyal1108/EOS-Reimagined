@@ -1,5 +1,7 @@
 #include "platform/net_iface.h"
 
+#include <algorithm>
+
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -9,16 +11,22 @@ namespace platform {
 
 namespace {
 
-// Without any adapter GetAdaptersInfo reports ERROR_NO_DATA, and nothing is added.
-void add_adapter_broadcasts(std::vector<u32>& out) {
+struct adapter_address {
+    u32 ip;
+    u32 mask;
+};
+
+// Without any adapter GetAdaptersInfo reports ERROR_NO_DATA, and the list is empty.
+std::vector<adapter_address> adapter_addresses() {
+    std::vector<adapter_address> out;
     ULONG size = 0;
     if (GetAdaptersInfo(0, &size) != ERROR_BUFFER_OVERFLOW || size == 0) {
-        return;
+        return out;
     }
     std::vector<u8> storage(size);
     IP_ADAPTER_INFO* adapters = reinterpret_cast<IP_ADAPTER_INFO*>(storage.data());
     if (GetAdaptersInfo(adapters, &size) != NO_ERROR) {
-        return;
+        return out;
     }
 
     for (IP_ADAPTER_INFO* adapter = adapters; adapter != 0; adapter = adapter->Next) {
@@ -29,27 +37,24 @@ void add_adapter_broadcasts(std::vector<u32>& out) {
             if (ip == 0 || ip == INADDR_NONE || mask == 0) {
                 continue;
             }
-            const u32 broadcast = ip | ~mask;
-
-            bool known = false;
-            for (std::size_t i = 0; i < out.size(); i++) {
-                if (out[i] == broadcast) {
-                    known = true;
-                    break;
-                }
-            }
-            if (!known) {
-                out.push_back(broadcast);
-            }
+            const adapter_address entry = {ip, mask};
+            out.push_back(entry);
         }
     }
+    return out;
 }
 
 } // namespace
 
 std::vector<u32> broadcast_addresses() {
     std::vector<u32> out;
-    add_adapter_broadcasts(out);
+    const std::vector<adapter_address> adapters = adapter_addresses();
+    for (std::size_t i = 0; i < adapters.size(); i++) {
+        const u32 broadcast = adapters[i].ip | ~adapters[i].mask;
+        if (std::find(out.begin(), out.end(), broadcast) == out.end()) {
+            out.push_back(broadcast);
+        }
+    }
 
     // Added even without an adapter, so the instances on this machine meet offline too.
     const u32 loopback = 0x7f000001u;
@@ -62,6 +67,17 @@ std::vector<u32> broadcast_addresses() {
     }
     if (!has_loopback) {
         out.push_back(loopback);
+    }
+    return out;
+}
+
+std::vector<u32> local_addresses() {
+    std::vector<u32> out;
+    const std::vector<adapter_address> adapters = adapter_addresses();
+    for (std::size_t i = 0; i < adapters.size(); i++) {
+        if ((adapters[i].ip >> 24) != 127) {
+            out.push_back(adapters[i].ip);
+        }
     }
     return out;
 }

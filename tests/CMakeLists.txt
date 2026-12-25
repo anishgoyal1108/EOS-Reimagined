@@ -50,6 +50,7 @@ add_executable(unit_tests
     unit/test_control_protocol.cpp
     unit/test_control_client.cpp
     unit/test_companion_join.cpp
+    unit/test_party_model.cpp
     unit/test_integratedplatform.cpp
     unit/test_friends.cpp
     unit/test_userinfo.cpp
@@ -57,7 +58,7 @@ add_executable(unit_tests
 if(WIN32)
     target_sources(unit_tests PRIVATE unit/test_socket_win32.cpp)
 endif()
-target_link_libraries(unit_tests PRIVATE eosr_core doctest)
+target_link_libraries(unit_tests PRIVATE eosr_core eosr_party doctest)
 target_include_directories(unit_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Absolute, so the keys that these tests write stay in the build tree.
@@ -474,6 +475,12 @@ if(BUILD_MANAGER)
 endif()
 
 if(BUILD_MANAGER)
+    add_executable(party_view_tests unit/main.cpp ui/test_party_view.cpp)
+    target_link_libraries(party_view_tests PRIVATE eosr_party_view eosr_core doctest)
+    target_include_directories(party_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(party_view_tests PRIVATE
+        EOSR_TEST_PROFILE_DIR="${CMAKE_CURRENT_BINARY_DIR}/test-profiles")
+
     add_test(NAME manager_cli_smoke COMMAND eosr_manager_cli version)
     if(Python3_Interpreter_FOUND AND UNIX AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME manager_cli_workflow
@@ -488,13 +495,17 @@ if(BUILD_MANAGER)
     endif()
     if(WIN32)
         add_test(NAME manager_gui_smoke COMMAND eosr_manager --smoke-test)
+        add_test(NAME party_view_tests COMMAND party_view_tests)
     else()
         find_program(XVFB_RUN_EXECUTABLE xvfb-run)
         if(XVFB_RUN_EXECUTABLE)
             add_test(NAME manager_gui_smoke
                      COMMAND ${XVFB_RUN_EXECUTABLE} -a $<TARGET_FILE:eosr_manager> --smoke-test)
+            add_test(NAME party_view_tests
+                     COMMAND ${XVFB_RUN_EXECUTABLE} -a $<TARGET_FILE:party_view_tests>)
         elseif(DEFINED ENV{DISPLAY} AND NOT "$ENV{DISPLAY}" STREQUAL "")
             add_test(NAME manager_gui_smoke COMMAND eosr_manager --smoke-test)
+            add_test(NAME party_view_tests COMMAND party_view_tests)
         endif()
     endif()
 endif()

@@ -1,0 +1,72 @@
+#ifndef EOSR_UI_PARTY_VIEW_H
+#define EOSR_UI_PARTY_VIEW_H
+
+#include <string>
+
+#include <FL/Fl_Group.H>
+
+#include "companion/party_model.h"
+
+class Fl_Box;
+class Fl_Button;
+class Fl_Choice;
+class Fl_Hold_Browser;
+class Fl_Input;
+
+namespace eosr {
+namespace ui {
+
+// The running games, their rooms and players, for any window. Asks only while it is shown.
+class party_view : public Fl_Group {
+public:
+    party_view(int x, int y, int w, int h, const char* label = 0,
+               const companion::party_options& options = companion::party_options());
+    ~party_view();
+
+    void resize(int x, int y, int w, int h);
+
+private:
+    // A list, and the text that stands in its place while it is empty.
+    struct listing {
+        Fl_Box* heading;
+        Fl_Hold_Browser* rows;
+        Fl_Box* note;
+    };
+
+    listing make_listing(const char* heading, const int* columns);
+    void place(const listing& list, int x, int y, int w, int h);
+    void place_children();
+    void tick();
+    void refresh();
+    void refresh_addresses();
+
+    void choose_game();
+    void choose_room();
+    void choose_peer();
+    void copy_address();
+    void add_peer();
+    void remove_peer();
+
+    static void tick_cb(void* self);
+
+    companion::party_model model_;
+    listing games_;
+    listing rooms_;
+    listing peers_;
+    Fl_Button* join_;
+    Fl_Box* address_heading_;
+    Fl_Choice* address_;
+    Fl_Box* address_note_;
+    Fl_Button* copy_;
+    Fl_Input* typed_address_;
+    Fl_Button* add_;
+    Fl_Button* remove_;
+    Fl_Box* status_;
+    bool adding_;
+    std::string offered_address_; // the removed peer that already went into the field
+};
+
+} // namespace ui
+} // namespace eosr
+
+#endif

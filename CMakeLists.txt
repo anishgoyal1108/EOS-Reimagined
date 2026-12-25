@@ -264,6 +264,11 @@ endif()
 eosr_drop_debug_data(eos_shared)
 eosr_apply_warnings(eos_shared)
 
+# What the party view knows and does, without a window.
+add_library(eosr_party STATIC src/companion/party_model.cpp)
+target_link_libraries(eosr_party PUBLIC eosr_control)
+eosr_apply_warnings(eosr_party)
+
 # The companion only speaks the loopback channel; it never links the SDK.
 add_executable(eosr_companion src/companion/main.cpp)
 target_link_libraries(eosr_companion PRIVATE eosr_control)
@@ -296,6 +301,11 @@ if(BUILD_MANAGER)
     set(FLTK_USE_SYSTEM_ZLIB OFF CACHE BOOL "" FORCE)
     set(FLTK_MSVC_RUNTIME_DLL OFF CACHE BOOL "" FORCE)
     add_subdirectory(third_party/fltk EXCLUDE_FROM_ALL)
+
+    # For any window; it knows neither the manager nor the SDK.
+    add_library(eosr_party_view STATIC src/ui/party_view.cpp)
+    target_link_libraries(eosr_party_view PUBLIC eosr_party fltk::fltk)
+    eosr_apply_warnings(eosr_party_view)
 
     add_library(eosr_manager_core STATIC
         src/manager/manager_info.cpp
@@ -387,7 +397,7 @@ if(BUILD_MANAGER)
     target_link_libraries(eosr_manager PRIVATE
         eosr_manager_core
         eosr_manager_platform
-        fltk::fltk
+        eosr_party_view
     )
     set_target_properties(eosr_manager PROPERTIES SKIP_BUILD_RPATH ON INSTALL_RPATH "")
     eosr_apply_warnings(eosr_manager)
@@ -410,7 +420,8 @@ if(BUILD_MANAGER)
     get_target_property(eosr_core_links eosr_core LINK_LIBRARIES)
     get_target_property(eos_shared_links eos_shared LINK_LIBRARIES)
     get_target_property(eosr_mesh_links eosr_mesh LINK_LIBRARIES)
-    if("${eosr_core_links};${eos_shared_links};${eosr_mesh_links}" MATCHES "(^|;)fltk(::|;|$)")
+    get_target_property(eosr_control_links eosr_control LINK_LIBRARIES)
+    if("${eosr_core_links};${eos_shared_links};${eosr_mesh_links};${eosr_control_links}" MATCHES "(^|;)fltk(::|;|$)")
         message(FATAL_ERROR "FLTK must not link into the replacement SDK")
     endif()
 endif()
