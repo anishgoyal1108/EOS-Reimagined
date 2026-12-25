@@ -88,7 +88,7 @@ Fl_Box* make_text(Fl_Align align) {
 
 party_view::party_view(int x, int y, int w, int h, const char* label,
                        const companion::party_options& options)
-    : Fl_Group(x, y, w, h, label), model_(options), adding_(false) {
+    : Fl_Group(x, y, w, h, label), model_(options) {
     platform::net_init();
     box(FL_FLAT_BOX); // clears the old labels before each redraw
     color(paper);
@@ -307,11 +307,12 @@ void party_view::refresh() {
     enable(join_, model_.can_join());
     enable(add_, model_.can_add());
     enable(remove_, model_.can_remove());
-    if (adding_ && !model_.is_acting()) {
-        adding_ = false;
-        if (!model_.status_is_error()) {
+    if (!adding_.empty() && !model_.is_acting()) {
+        // The player may have typed the next address meanwhile.
+        if (!model_.status_is_error() && adding_ == typed_address_->value()) {
             typed_address_->value("");
         }
+        adding_.clear();
     }
     if (model_.last_removed() != offered_address_) {
         offered_address_ = model_.last_removed();
@@ -397,14 +398,14 @@ void party_view::copy_address() {
 }
 
 void party_view::add_peer() {
-    model_.add_peer(typed_address_->value());
-    adding_ = model_.is_acting();
+    if (model_.add_peer(typed_address_->value())) {
+        adding_ = typed_address_->value();
+    }
     refresh();
 }
 
 void party_view::save_address() {
-    model_.save_address(typed_address_->value());
-    if (!model_.status_is_error()) {
+    if (model_.save_address(typed_address_->value())) {
         typed_address_->value("");
     }
     refresh();

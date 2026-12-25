@@ -298,6 +298,34 @@ TEST_CASE("a press on join reaches the game, and names are shown letter for lett
     CHECK(run(nodes, [&]() { return field->size() == 0; }));
 }
 
+TEST_CASE("an address typed while the game answers something else stays in the field") {
+    scripted_game game;
+    byte_writer rooms;
+    put_room(rooms, "r1", control::route_lobby, "c0", "Ana", "one", 1, 4);
+    game.rooms(rooms, 1);
+    game.act(control::cmd_join, true, "accepted");
+    game.act(control::cmd_add_peer, true, "added for this run");
+    shown_view shown(only_game(game));
+    REQUIRE(run(game, [&]() { return shown.choose("Ana\tone\t1 of 4"); }));
+    REQUIRE(shown.button("Join")->active());
+    shown.button("Join")->do_callback();
+    Fl_Input* const field = shown.all<Fl_Input>()[0];
+    field->value("10.1.2.3:7777");
+    field->do_callback();
+    CHECK(shown.says("Add the address again"));
+    REQUIRE(run(game, [&]() { return shown.says("joins Ana."); }));
+    CHECK(std::string(field->value()) == "10.1.2.3:7777");
+    CHECK(game.added.empty());
+
+    field->do_callback();
+    field->value("10.1.2.4:7777");
+    REQUIRE(run(game, [&]() { return shown.says("Added 10.1.2.3:7777"); }));
+    CHECK(std::string(field->value()) == "10.1.2.4:7777");
+    field->do_callback();
+    CHECK(run(game, [&]() { return field->size() == 0; }));
+    CHECK(game.added == std::vector<std::string>{"10.1.2.3:7777", "10.1.2.4:7777"});
+}
+
 TEST_CASE("an address is saved and forgotten with the buttons") {
     companion::party_options options = without_games();
     options.settings = fresh_settings();

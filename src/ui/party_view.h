@@ -68,7 +68,7 @@ private:
     Fl_Button* save_;
     Fl_Button* forget_;
     Fl_Box* status_;
-    bool adding_;
+    std::string adding_; // the text that the game was asked to add, until it answers
     std::string offered_address_; // the removed peer that already went into the field
 };
 

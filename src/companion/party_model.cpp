@@ -665,24 +665,25 @@ bool party_model::can_save() const {
     return options_.settings && options_.settings->problem().empty();
 }
 
-void party_model::save_address(const std::string& typed) {
+bool party_model::save_address(const std::string& typed) {
     const std::string address = trimmed(typed);
     platform::endpoint parsed;
     std::string error;
     if (!can_save()) {
-        return;
+        return false;
     }
     if (!parse_peer_address(address, parsed)) {
         set_status(address.empty() ? "Type the address of the other player first, such as 192.168.1.20:7777"
                                    : no_address, true);
-        return;
+        return false;
     }
     if (!options_.settings->save_peer(address, error)) {
         set_status("The address was not saved: " + display_text(error, 300), true);
-        return;
+        return false;
     }
     sender_.send_again(address);
     set_status("Saved " + address + ". Every game gets it by itself.");
+    return true;
 }
 
 void party_model::forget_address() {
@@ -734,18 +735,23 @@ void party_model::join() {
     }
 }
 
-void party_model::add_peer(const std::string& typed) {
+bool party_model::add_peer(const std::string& typed) {
     const std::string subject = trimmed(typed);
+    if (acting_) {
+        set_status("The game has not answered the last request yet. Add the address again after that.", true);
+        return false;
+    }
     if (!can_add()) {
-        return;
+        return false;
     }
     if (subject.empty()) {
         set_status("Type the address of the other player first, such as 192.168.1.20:7777", true);
-        return;
+        return false;
     }
     const std::string name = subject == last_removed_ ? last_removed_name_ : display_text(subject);
     begin_action(control::cmd_add_peer, subject, name);
     set_status("Adding " + name + "...");
+    return true;
 }
 
 void party_model::remove_peer() {

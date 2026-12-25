@@ -104,9 +104,10 @@ public:
     bool can_forget() const { return can_save() && !selected_saved_.empty(); }
     bool is_acting() const { return acting_; }
     void join();
-    void add_peer(const std::string& typed);
+    // Both are true if the text was taken; otherwise the player still needs it.
+    bool add_peer(const std::string& typed);
+    bool save_address(const std::string& typed);
     void remove_peer();
-    void save_address(const std::string& typed);
     void forget_address();
 
     const std::string& status() const { return status_; }
