@@ -5,6 +5,7 @@
 
 #include "common/crypto.h"
 #include "manager/json.h"
+#include "manager/manager_paths.h"
 #include "manager/manager_state.h"
 
 namespace eosr {
@@ -61,7 +62,7 @@ bool string_member(const json_value& object, const char* name, std::string& out)
     return true;
 }
 
-std::string join_path(const std::string& root, const std::string& relative) {
+std::string artifact_path(const std::string& root, const std::string& relative) {
     if (root.empty()) return relative;
     const bool windows = root.find('\\') != std::string::npos && root.find('/') == std::string::npos;
     const char separator = windows ? '\\' : '/';
@@ -126,7 +127,7 @@ bool parse_release_catalog(const std::string& bytes, const std::string& package_
             kind = eos_binary_kind::linux_x86_64;
         if (kind != eos_binary_kind::unknown) {
             release_artifact artifact;
-            artifact.path = join_path(package_root, path);
+            artifact.path = artifact_path(package_root, path);
             artifact.kind = kind;
             artifact.bytes = static_cast<std::size_t>(size->integer);
             artifact.sha256 = hash;

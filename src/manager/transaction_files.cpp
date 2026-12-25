@@ -11,6 +11,9 @@ const std::size_t io_buffer_size = 64 * 1024;
 
 } // namespace
 
+transaction_file_info::transaction_file_info()
+    : exists(false), regular(false), symlink(false), writable(false), mode(0) {}
+
 bool hash_file(const std::string& path, transaction_filesystem& filesystem, std::string& out) {
     out.clear();
     transaction_handle handle = 0;

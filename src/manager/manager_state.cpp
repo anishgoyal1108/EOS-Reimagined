@@ -3,6 +3,7 @@
 #include <set>
 
 #include "manager/json.h"
+#include "manager/manager_paths.h"
 
 namespace eosr {
 namespace manager {
@@ -277,22 +278,6 @@ bool valid_instance_slug(const std::string& value) {
         }
     }
     return true;
-}
-
-bool manager_absolute_path(const std::string& value) {
-    if (value.empty() || string_has_nul(value)) {
-        return false;
-    }
-    if (value[0] == '/') {
-        return true;
-    }
-    if (value.size() >= 3 && ((value[0] >= 'a' && value[0] <= 'z') ||
-        (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' &&
-        (value[2] == '/' || value[2] == '\\')) {
-        return true;
-    }
-    return value.size() >= 3 && value[0] == '\\' &&
-           (value[1] == '/' || value[1] == '\\');
 }
 
 std::string serialize_manager_index(const manager_index& state) {

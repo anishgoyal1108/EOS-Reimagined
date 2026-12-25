@@ -66,7 +66,6 @@ bool parse_game_state(const std::string& bytes, game_state& out, std::string& er
 
 bool valid_manager_id(const std::string& value);
 bool valid_instance_slug(const std::string& value);
-bool manager_absolute_path(const std::string& value);
 
 } // namespace manager
 } // namespace eosr

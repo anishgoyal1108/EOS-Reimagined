@@ -1,6 +1,7 @@
 #include "manager/operation_log.h"
 
 #include "manager/json.h"
+#include "manager/manager_paths.h"
 #include "manager/manager_state.h"
 #include "manager/transaction_files.h"
 

@@ -6,6 +6,8 @@
 namespace eosr {
 namespace manager {
 
+// A path of Linux or of Windows, whatever system this runs on.
+bool manager_absolute_path(const std::string& value);
 // Joins with the separator that `left` uses itself.
 std::string join_path(const std::string& left, const std::string& right);
 std::string parent_path(const std::string& path);

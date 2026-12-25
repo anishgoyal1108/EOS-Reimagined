@@ -264,6 +264,26 @@ endif()
 eosr_drop_debug_data(eos_shared)
 eosr_apply_warnings(eos_shared)
 
+# The manager's data folder and its safe way to save a file, without the installer.
+add_library(eosr_manager_files STATIC
+    src/manager/json.cpp
+    src/manager/sha256.cpp
+    src/manager/manager_paths.cpp
+    src/manager/transaction_files.cpp
+    src/manager/document_store.cpp)
+if(WIN32)
+    target_sources(eosr_manager_files PRIVATE
+        src/platform/manager_data_win32.cpp
+        src/platform/manager_transactions_win32.cpp
+        src/platform/wide_text_win32.cpp)
+else()
+    target_sources(eosr_manager_files PRIVATE
+        src/platform/manager_data_linux.cpp
+        src/platform/manager_transactions_linux.cpp)
+endif()
+target_link_libraries(eosr_manager_files PUBLIC eosr_mesh)
+eosr_apply_warnings(eosr_manager_files)
+
 # What the party view knows and does, without a window.
 add_library(eosr_party STATIC src/companion/party_model.cpp)
 target_link_libraries(eosr_party PUBLIC eosr_control)
@@ -309,18 +329,14 @@ if(BUILD_MANAGER)
 
     add_library(eosr_manager_core STATIC
         src/manager/manager_info.cpp
-        src/manager/manager_paths.cpp
         src/manager/steam_launch.cpp
         src/manager/vdf.cpp
         src/manager/steam_discovery.cpp
-        src/manager/sha256.cpp
         src/manager/target_inspection.cpp
         src/manager/release_catalog.cpp
-        src/manager/json.cpp
         src/manager/manager_state.cpp
         src/manager/state_store.cpp
         src/manager/install_transaction.cpp
-        src/manager/transaction_files.cpp
         src/manager/configuration_model.cpp
         src/manager/instance_service.cpp
         src/manager/operation_log.cpp
@@ -338,7 +354,7 @@ if(BUILD_MANAGER)
     target_compile_definitions(eosr_manager_core PRIVATE
         "EOSR_MANAGER_BUILD_ID=\"${EOSR_BUILD_ID}\"")
     # The sealed channel of the mesh without the game's message_router.
-    target_link_libraries(eosr_manager_core PUBLIC eosr_mesh)
+    target_link_libraries(eosr_manager_core PUBLIC eosr_manager_files eosr_mesh)
     eosr_apply_warnings(eosr_manager_core)
 
     add_library(eosr_manager_platform STATIC
@@ -348,16 +364,13 @@ if(BUILD_MANAGER)
         target_sources(eosr_manager_platform PRIVATE
             src/platform/proton_paths_win32.cpp
             src/platform/manager_discovery_win32.cpp
-            src/platform/manager_transactions_win32.cpp
             src/platform/manager_runs_win32.cpp
-            src/platform/manager_application_win32.cpp
-            src/platform/wide_text_win32.cpp)
+            src/platform/manager_application_win32.cpp)
         target_link_libraries(eosr_manager_platform PUBLIC advapi32 bcrypt shell32 ole32)
     else()
         target_sources(eosr_manager_platform PRIVATE
             src/platform/proton_paths_linux.cpp
             src/platform/manager_discovery_linux.cpp
-            src/platform/manager_transactions_linux.cpp
             src/platform/manager_runs_linux.cpp
             src/platform/manager_application_linux.cpp)
     endif()

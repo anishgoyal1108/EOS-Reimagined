@@ -4,7 +4,7 @@
 #include <map>
 #include <string>
 
-#include "manager/install_transaction.h"
+#include "manager/transaction_filesystem.h"
 
 namespace eosr {
 namespace platform {

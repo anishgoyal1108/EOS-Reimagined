@@ -5,6 +5,7 @@
 
 #include "common/types.h"
 #include "manager/steam_launch.h"
+#include "platform/manager_data.h"
 
 namespace eosr {
 namespace platform {
@@ -17,10 +18,7 @@ struct manager_action_result {
     std::string detail;
 };
 
-std::string manager_data_root();
 std::string manager_executable_path();
-bool manager_ensure_private_directory(const std::string& path, std::string& error);
-std::string manager_random_id(std::string& error); // 128 random bits as 32 lowercase hex
 std::string manager_utc_now();
 
 manager_action_result manager_launch_steam(const manager::steam_launch_request& request);

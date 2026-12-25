@@ -3,6 +3,22 @@
 namespace eosr {
 namespace manager {
 
+bool manager_absolute_path(const std::string& value) {
+    if (value.empty() || value.find('\0') != std::string::npos) {
+        return false;
+    }
+    if (value[0] == '/') {
+        return true;
+    }
+    if (value.size() >= 3 && ((value[0] >= 'a' && value[0] <= 'z') ||
+        (value[0] >= 'A' && value[0] <= 'Z')) && value[1] == ':' &&
+        (value[2] == '/' || value[2] == '\\')) {
+        return true;
+    }
+    return value.size() >= 3 && value[0] == '\\' &&
+           (value[1] == '/' || value[1] == '\\');
+}
+
 std::string join_path(const std::string& left, const std::string& right) {
     if (left.empty()) return right;
     const bool windows = left.find('\\') != std::string::npos && left.find('/') == std::string::npos;

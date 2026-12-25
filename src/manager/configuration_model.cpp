@@ -2,6 +2,7 @@
 
 #include <set>
 
+#include "manager/manager_paths.h"
 #include "manager/manager_state.h"
 #include "manager/sha256.h"
 #include "manager/transaction_files.h"
