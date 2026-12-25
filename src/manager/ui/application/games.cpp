@@ -90,8 +90,8 @@ void manager_window::refresh_game_detail() {
     stored_game* game = selected_game();
     if (game == 0) {
         game_detail_buffer_->text(
-            "FIRST RUN\n\nDiscover Steam libraries (including Flatpak Steam), or add a game "
-            "folder manually. No game file changes until the final review.");
+            "FIRST RUN\n\nDiscover Steam libraries (including Flatpak Steam),\n"
+            "or add a game folder manually.\n\nNo game file changes until the final review.");
         install_button_->deactivate(); restore_button_->deactivate(); launch_button_->deactivate();
         return;
     }
