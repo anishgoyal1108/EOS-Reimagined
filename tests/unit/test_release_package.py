@@ -30,6 +30,10 @@ class release_package_tests(unittest.TestCase):
         self.windows = self.root / "EOSSDK-Win64-Shipping.dll"
         self.linux.write_bytes(b"linux-artifact")
         self.windows.write_bytes(b"windows-artifact")
+        self.companions = []
+        for name in ("eos-reimagined-companion", "eosr-companion", "EOSReimaginedCompanion.exe"):
+            self.companions.append(self.root / name)
+            self.companions[-1].write_bytes(name.encode("ascii"))
         self.version = "v0.1.0-alpha.1"
         self.revision = "0123456789abcdef0123456789abcdef01234567"
 
@@ -38,21 +42,23 @@ class release_package_tests(unittest.TestCase):
 
     def build(self, output):
         return package_release.build_release(
-            self.version, self.revision, self.linux, self.windows, output
+            self.version, self.revision, self.linux, self.windows, self.companions, output
         )
 
     def test_version_and_revision_are_strict(self):
         with self.assertRaises(package_release.package_error):
             package_release.build_release(
-                "0.1.0-alpha.1", self.revision, self.linux, self.windows, self.root / "bad-version"
+                "0.1.0-alpha.1", self.revision, self.linux, self.windows, self.companions,
+                self.root / "bad-version"
             )
         with self.assertRaises(package_release.package_error):
             package_release.build_release(
-                self.version, "foundation", self.linux, self.windows, self.root / "bad-revision"
+                self.version, "foundation", self.linux, self.windows, self.companions,
+                self.root / "bad-revision"
             )
         with self.assertRaises(package_release.package_error):
             package_release.build_release(
-                self.version + "\n", self.revision, self.linux, self.windows,
+                self.version + "\n", self.revision, self.linux, self.windows, self.companions,
                 self.root / "newline-version"
             )
 
@@ -66,6 +72,55 @@ class release_package_tests(unittest.TestCase):
         with self.assertRaisesRegex(package_release.package_error, "GLIBC_2.36"):
             self.build(self.root / "newer")
 
+    def test_missing_companion_is_refused(self):
+        for index, path in enumerate(self.companions):
+            with self.subTest(name=path.name):
+                before = path.read_bytes()
+                path.unlink()
+                with self.assertRaisesRegex(package_release.package_error, path.name):
+                    self.build(self.root / ("missing-%d" % index))
+                path.write_bytes(before)
+        self.companions.pop()
+        with self.assertRaisesRegex(package_release.package_error, "all 3 companion files"):
+            self.build(self.root / "two")
+
+    def test_unfit_companion_is_refused(self):
+        damage = (
+            (0, binary_fixtures.elf(["libc.so.6"], ["GLIBC_2.38"]), "GLIBC_2.38"),
+            (1, binary_fixtures.elf(["libstdc++.so.6"], [], is_program=True), "needs libstdc"),
+            (2, binary_fixtures.pe([".text", ".debug_info"]), "carries debug data"),
+        )
+        for index, data, reason in damage:
+            with self.subTest(name=self.companions[index].name):
+                before = self.companions[index].read_bytes()
+                self.companions[index].write_bytes(data)
+                with self.assertRaisesRegex(package_release.package_error, reason):
+                    self.build(self.root / ("unfit-%d" % index))
+                self.companions[index].write_bytes(before)
+
+    def test_companions_lie_beside_the_archives(self):
+        output = self.root / "dist"
+        self.build(output)
+        manifest = json.loads((output / "release-manifest.json").read_text())
+        sums = (output / "SHA256SUMS.txt").read_text()
+        for path, platform in zip(self.companions, ("linux", "linux", "windows")):
+            self.assertEqual((output / path.name).read_bytes(), path.read_bytes())
+            self.assertIn("%s  %s\n" % (package_release.sha256_file(path), path.name), sums)
+            self.assertIn((path.name, platform),
+                          [(asset["name"], asset["platform"]) for asset in manifest["assets"]])
+
+    def test_release_without_a_companion_fails_verification(self):
+        output = self.root / "dist"
+        self.build(output)
+        manifest = json.loads((output / "release-manifest.json").read_text())
+        dropped = manifest["assets"].pop()["name"]
+        (output / "release-manifest.json").write_text(json.dumps(manifest))
+        lines = (output / "SHA256SUMS.txt").read_text().splitlines(True)
+        (output / "SHA256SUMS.txt").write_text(
+            "".join(line for line in lines if dropped not in line))
+        with self.assertRaisesRegex(package_release.package_error, "companion files"):
+            package_release.verify_release(output)
+
     def test_archives_are_complete_and_self_describing(self):
         output = self.root / "dist"
         self.build(output)
@@ -74,7 +129,7 @@ class release_package_tests(unittest.TestCase):
         manifest = json.loads((output / "release-manifest.json").read_text())
         self.assertEqual(manifest["version"], self.version)
         self.assertEqual(manifest["commit"], self.revision)
-        self.assertEqual(len(manifest["assets"]), 2)
+        self.assertEqual(len(manifest["assets"]), 5)
 
         linux_name = "eos-reimagined-%s-linux-x86_64" % self.version
         with tarfile.open(output / (linux_name + ".tar.gz"), "r:gz") as archive:
@@ -93,8 +148,7 @@ class release_package_tests(unittest.TestCase):
             self.assertFalse(any(name.startswith("/") or "../" in name for name in names))
 
         sums = (output / "SHA256SUMS.txt").read_text().splitlines()
-        self.assertEqual(len(sums), 2)
-        self.assertTrue(all("  eos-reimagined-" in line for line in sums))
+        self.assertEqual(len(sums), 5)
 
     def test_same_inputs_produce_identical_packages(self):
         first = self.root / "first"

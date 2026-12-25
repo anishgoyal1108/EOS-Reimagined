@@ -23,4 +23,11 @@ python3 tools/alpha_runner.py restore --sdk "/path/to/Game/.../EOSSDK-Win64-Ship
 
 Every player must use the same game version and EOS Reimagined build on the same LAN. Start with the
 game's own host and server/lobby browser. If the game can be joined only through an overlay invitation, use
-the companion, a separate command-line program beside the archives of the release: https://anishgoyal1108.github.io/EOS-Reimagined/users/games.html
+the companion. It is not in this archive. The release has it as files of their own, and the manager's
+archives hold the same files:
+
+- `EOSReimaginedCompanion.exe` for Windows: a window, or a command line if you give it arguments.
+- `eos-reimagined-companion` for Linux: the window, also for games under Proton.
+- `eosr-companion` for Linux: the command line.
+
+How to use it: https://github.com/anishgoyal1108/EOS-Reimagined/blob/main/wiki/users/games.qmd

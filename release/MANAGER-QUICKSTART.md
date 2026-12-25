@@ -6,6 +6,18 @@ Ubuntu 22.04 and on anything newer (glibc 2.35), and the manager needs a desktop
 Keep the executable, `MANIFEST.json`, and the `artifacts` directory together: the manager verifies the
 exact packaged SDK artifact before enabling Install.
 
+## What lies in this folder
+
+- `EOSReimaginedManager.exe` or `eos-reimagined-manager`: the manager.
+- `EOSReimaginedCompanion.exe` on Windows: the companion, which joins another player for you. A double
+  click opens its window; with arguments it is a command-line program.
+- `eos-reimagined-companion` and `eosr-companion` on Linux: the companion's window and its command line.
+- `artifacts`: the EOS Reimagined files that the manager puts into a game.
+- `MANIFEST.json`: the name, size and hash of every file here. `licenses`: the licenses of the parts used.
+
+The companion needs no other file and works without the manager, wherever you put it. The manager's
+**Party** tab shows the same view.
+
 ## Add, install, and launch a Steam game
 
 1. Close the game. Start the manager and choose **Discover Steam**. Native and Flatpak Steam

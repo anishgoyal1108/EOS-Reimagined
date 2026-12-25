@@ -51,6 +51,14 @@ jobs:
           name: eosr-manager-linux
           path: build/eos-reimagined-manager
           if-no-files-found: error
+      - name: Upload Linux companions
+        uses: actions/upload-artifact@v4
+        with:
+          name: eosr-companion-linux
+          path: |
+            build/eos-reimagined-companion
+            build/eosr-companion
+          if-no-files-found: error
 
   windows-cross:
     name: Windows manager + SDK (MinGW-w64 + Wine)
@@ -85,6 +93,12 @@ jobs:
         with:
           name: eosr-manager-windows
           path: build-win/EOSReimaginedManager.exe
+          if-no-files-found: error
+      - name: Upload Windows companion
+        uses: actions/upload-artifact@v4
+        with:
+          name: eosr-companion-windows
+          path: build-win/EOSReimaginedCompanion.exe
           if-no-files-found: error
 
   windows-msvc:
@@ -172,6 +186,14 @@ jobs:
         with:
           name: EOSSDK-Win64-Shipping
           path: raw/windows-sdk
+      - uses: actions/download-artifact@v4
+        with:
+          name: eosr-companion-linux
+          path: raw/linux-companions
+      - uses: actions/download-artifact@v4
+        with:
+          name: eosr-companion-windows
+          path: raw/windows-companion
       - name: Build and verify deterministic archives
         run: >-
           python3 tools/package_manager.py build
@@ -181,6 +203,9 @@ jobs:
           --windows-manager raw/windows-manager/EOSReimaginedManager.exe
           --linux-sdk raw/linux-sdk/libEOSSDK-Linux-Shipping.so
           --windows-sdk raw/windows-sdk/EOSSDK-Win64-Shipping.dll
+          --linux-companion-window raw/linux-companions/eos-reimagined-companion
+          --linux-companion raw/linux-companions/eosr-companion
+          --windows-companion raw/windows-companion/EOSReimaginedCompanion.exe
           --output dist-manager
       - name: Install packaged-binary smoke dependencies
         run: |
@@ -188,13 +213,17 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libfontconfig1 libx11-6 libxcursor1 libxext6 libxfixes3 libxft2 libxinerama1 \
             libxrender1 unzip wine wine64 xvfb
-      - name: Smoke packaged Linux and Windows managers
+      - name: Smoke packaged Linux and Windows programs
         run: |
           mkdir extracted
           tar -xzf dist-manager/eos-reimagined-manager-v0.1.0-alpha.1-linux-x86_64.tar.gz -C extracted
           unzip -q dist-manager/eos-reimagined-manager-v0.1.0-alpha.1-windows-x86_64.zip -d extracted
-          xvfb-run -a extracted/eos-reimagined-manager-v0.1.0-alpha.1-linux-x86_64/eos-reimagined-manager --smoke-test
-          xvfb-run -a wine extracted/eos-reimagined-manager-v0.1.0-alpha.1-windows-x86_64/EOSReimaginedManager.exe --smoke-test
+          for program in eos-reimagined-manager eos-reimagined-companion; do
+            xvfb-run -a extracted/eos-reimagined-manager-v0.1.0-alpha.1-linux-x86_64/$program --smoke-test
+          done
+          for program in EOSReimaginedManager.exe EOSReimaginedCompanion.exe; do
+            xvfb-run -a wine extracted/eos-reimagined-manager-v0.1.0-alpha.1-windows-x86_64/$program --smoke-test
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: eosr-manager-packages

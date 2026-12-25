@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and verify the two deterministic EOS Reimagined alpha release archives."""
+"""Build and verify the two deterministic release archives and the companion files beside them."""
 
 import argparse
 import gzip
@@ -42,6 +42,14 @@ COMMON_FILES = (
 )
 
 
+# name, platform, option
+COMPANIONS = (
+    ("eos-reimagined-companion", "linux", "linux_companion_window"),
+    ("eosr-companion", "linux", "linux_companion"),
+    ("EOSReimaginedCompanion.exe", "windows", "windows_companion"),
+)
+
+
 class package_error(Exception):
     pass
 
@@ -69,15 +77,19 @@ def _write_new(path, data):
         raise package_error("cannot write %s: %s" % (Path(path).name, exc))
 
 
-def _validate_inputs(version, revision, linux, windows):
+def _validate_inputs(version, revision, linux, windows, companions):
     if not VERSION_RE.fullmatch(version):
         raise package_error("version must match vMAJOR.MINOR.PATCH-alpha.NUMBER")
     if not REVISION_RE.fullmatch(revision):
         raise package_error("revision must be a full 40-character lowercase Git SHA")
-    for path, expected in (
+    if len(companions) != len(COMPANIONS):
+        raise package_error("the release needs all %d companion files" % len(COMPANIONS))
+    expected_files = [
         (Path(linux), "libEOSSDK-Linux-Shipping.so"),
         (Path(windows), "EOSSDK-Win64-Shipping.dll"),
-    ):
+    ]
+    expected_files += [(path, name) for path, (name, _, _) in zip(companions, COMPANIONS)]
+    for path, expected in expected_files:
         if not path.is_file() or path.name != expected:
             raise package_error("missing canonical release artifact: %s" % expected)
         for problem in check_binaries.problems(path.read_bytes()) or []:
@@ -153,10 +165,11 @@ def _write_zip(path, root_name, entries):
         raise package_error("cannot build %s: %s" % (Path(path).name, exc))
 
 
-def build_release(version, revision, linux_path, windows_path, output_dir):
+def build_release(version, revision, linux_path, windows_path, companion_paths, output_dir):
     linux = Path(linux_path).resolve()
     windows = Path(windows_path).resolve()
-    _validate_inputs(version, revision, linux, windows)
+    companions = [Path(path).resolve() for path in companion_paths]
+    _validate_inputs(version, revision, linux, windows, companions)
     output = Path(output_dir).resolve()
     try:
         output.mkdir(parents=True)
@@ -172,13 +185,18 @@ def build_release(version, revision, linux_path, windows_path, output_dir):
     try:
         _write_tar(linux_archive, linux_root, _entries(version, revision, "linux", linux))
         _write_zip(windows_archive, windows_root, _entries(version, revision, "windows", windows))
+        files = [(linux_archive, "linux"), (windows_archive, "windows")]
+        for source, (name, platform, _) in zip(companions, COMPANIONS):
+            _write_new(output / name, source.read_bytes())
+            (output / name).chmod(0o755)
+            files.append((output / name, platform))
         assets = []
-        for archive, platform in ((linux_archive, "linux"), (windows_archive, "windows")):
+        for path, platform in files:
             assets.append({
-                "name": archive.name,
+                "name": path.name,
                 "platform": platform,
-                "bytes": archive.stat().st_size,
-                "sha256": sha256_file(archive),
+                "bytes": path.stat().st_size,
+                "sha256": sha256_file(path),
             })
         manifest = {
             "schema_version": SCHEMA_VERSION,
@@ -287,13 +305,17 @@ def verify_release(output_dir):
         manifest.get("schema_version") != SCHEMA_VERSION or
         not VERSION_RE.fullmatch(str(manifest.get("version", ""))) or
         not REVISION_RE.fullmatch(str(manifest.get("commit", ""))) or
-        not isinstance(manifest.get("assets"), list) or
-        len(manifest["assets"]) != 2
+        not isinstance(manifest.get("assets"), list)
     ):
         raise package_error("release manifest does not match schema version 1")
 
+    version = manifest["version"]
+    linux_root = "eos-reimagined-%s-linux-x86_64" % version
+    windows_root = "eos-reimagined-%s-windows-x86_64" % version
+    expected_assets = [(linux_root + ".tar.gz", "linux"), (windows_root + ".zip", "windows")]
+    expected_assets += [(name, platform) for name, platform, _ in COMPANIONS]
     expected_sums = []
-    platforms = set()
+    found_assets = []
     for asset in manifest["assets"]:
         if not isinstance(asset, dict):
             raise package_error("release manifest contains an invalid asset")
@@ -304,9 +326,9 @@ def verify_release(output_dir):
         if asset.get("bytes") != path.stat().st_size or asset.get("sha256") != sha256_file(path):
             raise package_error("release asset failed size or SHA-256 verification: %s" % name)
         expected_sums.append("%s  %s" % (asset["sha256"], name))
-        platforms.add(asset.get("platform"))
-    if platforms != {"linux", "windows"}:
-        raise package_error("release manifest must contain one Linux and one Windows asset")
+        found_assets.append((name, asset.get("platform")))
+    if found_assets != expected_assets:
+        raise package_error("release manifest must name both archives and the companion files")
 
     try:
         sums = (output / "SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
@@ -315,9 +337,6 @@ def verify_release(output_dir):
     if sums != expected_sums:
         raise package_error("SHA256SUMS.txt does not match the release manifest")
 
-    version = manifest["version"]
-    linux_root = "eos-reimagined-%s-linux-x86_64" % version
-    windows_root = "eos-reimagined-%s-windows-x86_64" % version
     _verify_tar(output / (linux_root + ".tar.gz"), linux_root, manifest)
     _verify_zip(output / (windows_root + ".zip"), windows_root, manifest)
     return manifest
@@ -331,6 +350,8 @@ def _build_parser():
     build.add_argument("--revision", required=True)
     build.add_argument("--linux", required=True)
     build.add_argument("--windows", required=True)
+    for _, _, option in COMPANIONS:
+        build.add_argument("--" + option.replace("_", "-"), required=True)
     build.add_argument("--out", required=True)
     verify = sub.add_parser("verify")
     verify.add_argument("directory")
@@ -342,7 +363,8 @@ def main(argv=None):
     try:
         if args.operation == "build":
             output = build_release(
-                args.version, args.revision, args.linux, args.windows, args.out
+                args.version, args.revision, args.linux, args.windows,
+                [getattr(args, option) for _, _, option in COMPANIONS], args.out
             )
             print("release packages: %s" % output)
         else:

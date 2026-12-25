@@ -62,51 +62,56 @@ def _verify_elf_has_no_runtime_path(data):
     if not data.startswith(b"\x7fELF"):
         return
     if len(data) < 64 or data[4] != 2 or data[5] not in (1, 2):
-        raise package_error("Linux manager is not a valid ELF64 executable")
+        raise package_error("Linux program is not a valid ELF64 executable")
     endian = "<" if data[5] == 1 else ">"
     try:
         header = struct.unpack_from(endian + "HHIQQQIHHHHHH", data, 16)
     except struct.error as exc:
-        raise package_error("Linux manager has a truncated ELF header") from exc
+        raise package_error("Linux program has a truncated ELF header") from exc
     if header[1] != 62 or header[2] != 1:
-        raise package_error("Linux manager is not an x86_64 ELF executable")
+        raise package_error("Linux program is not an x86_64 ELF executable")
     program_offset = header[4]
     program_size = header[8]
     program_count = header[9]
     if program_size < 56 or program_count > 1024 or \
        program_offset + program_size * program_count > len(data):
-        raise package_error("Linux manager has an invalid ELF program table")
+        raise package_error("Linux program has an invalid ELF program table")
     for index in range(program_count):
         offset = program_offset + index * program_size
         try:
             program = struct.unpack_from(endian + "IIQQQQQQ", data, offset)
         except struct.error as exc:
-            raise package_error("Linux manager has a truncated ELF program entry") from exc
+            raise package_error("Linux program has a truncated ELF program entry") from exc
         if program[0] != 2:  # PT_DYNAMIC
             continue
         dynamic_offset = program[2]
         dynamic_size = program[5]
         if dynamic_size % 16 != 0 or dynamic_offset + dynamic_size > len(data):
-            raise package_error("Linux manager has an invalid ELF dynamic table")
+            raise package_error("Linux program has an invalid ELF dynamic table")
         for entry in range(dynamic_offset, dynamic_offset + dynamic_size, 16):
             tag, _ = struct.unpack_from(endian + "qQ", data, entry)
             if tag in (15, 29):  # DT_RPATH / DT_RUNPATH
-                raise package_error("Linux manager contains a runtime library search path")
+                raise package_error("Linux program contains a runtime library search path")
             if tag == 0:  # DT_NULL
                 break
 
 
-def _validate_inputs(version, revision, linux_manager, windows_manager, linux_sdk, windows_sdk):
+def _validate_inputs(version, revision, linux_manager, windows_manager, linux_sdk, windows_sdk,
+                     companions):
     if not package_release.VERSION_RE.fullmatch(version):
         raise package_error("version must match vMAJOR.MINOR.PATCH-alpha.NUMBER")
     if not package_release.REVISION_RE.fullmatch(revision):
         raise package_error("revision must be a full 40-character lowercase Git SHA")
-    expected = (
+    if len(companions) != len(package_release.COMPANIONS):
+        raise package_error("the manager packages need all %d companion files"
+                            % len(package_release.COMPANIONS))
+    expected = [
         (linux_manager, "eos-reimagined-manager"),
         (windows_manager, "EOSReimaginedManager.exe"),
         (linux_sdk, "libEOSSDK-Linux-Shipping.so"),
         (windows_sdk, "EOSSDK-Win64-Shipping.dll"),
-    )
+    ]
+    expected += [(path, name) for path, (name, _, _) in zip(companions, package_release.COMPANIONS)]
     for path, name in expected:
         path = Path(path)
         if not path.is_file() or path.name != name:
@@ -119,8 +124,11 @@ def _validate_inputs(version, revision, linux_manager, windows_manager, linux_sd
             raise package_error("manager package input is missing: %s" % path.relative_to(ROOT))
 
 
-def _payload(platform, linux_manager, windows_manager, linux_sdk, windows_sdk):
+def _payload(platform, linux_manager, windows_manager, linux_sdk, windows_sdk, companions):
     values = list(COMMON_FILES)
+    values.extend((name, path, 0o755)
+                  for path, (name, system, _) in zip(companions, package_release.COMPANIONS)
+                  if system == platform)
     if platform == "linux":
         values.extend((
             ("eos-reimagined-manager", linux_manager, 0o755),
@@ -137,6 +145,8 @@ def _payload(platform, linux_manager, windows_manager, linux_sdk, windows_sdk):
 
 def _required_modes(platform):
     modes = {relative: mode for relative, _, mode in COMMON_FILES}
+    modes.update({name: 0o755 for name, system, _ in package_release.COMPANIONS
+                  if system == platform})
     if platform == "linux":
         modes.update({
             "eos-reimagined-manager": 0o755,
@@ -153,8 +163,9 @@ def _required_modes(platform):
     return modes
 
 
-def _entries(version, revision, platform, linux_manager, windows_manager, linux_sdk, windows_sdk):
-    payload = _payload(platform, linux_manager, windows_manager, linux_sdk, windows_sdk)
+def _entries(version, revision, platform, linux_manager, windows_manager, linux_sdk, windows_sdk,
+             companions):
+    payload = _payload(platform, linux_manager, windows_manager, linux_sdk, windows_sdk, companions)
     manifest = {
         "schema_version": SCHEMA_VERSION,
         "version": version,
@@ -169,12 +180,14 @@ def _entries(version, revision, platform, linux_manager, windows_manager, linux_
 
 
 def build_manager_release(version, revision, linux_manager_path, windows_manager_path,
-                          linux_sdk_path, windows_sdk_path, output_dir):
+                          linux_sdk_path, windows_sdk_path, companion_paths, output_dir):
     linux_manager = Path(linux_manager_path).resolve()
     windows_manager = Path(windows_manager_path).resolve()
     linux_sdk = Path(linux_sdk_path).resolve()
     windows_sdk = Path(windows_sdk_path).resolve()
-    _validate_inputs(version, revision, linux_manager, windows_manager, linux_sdk, windows_sdk)
+    companions = [Path(path).resolve() for path in companion_paths]
+    _validate_inputs(version, revision, linux_manager, windows_manager, linux_sdk, windows_sdk,
+                     companions)
 
     output = Path(output_dir).resolve()
     try:
@@ -192,12 +205,12 @@ def build_manager_release(version, revision, linux_manager_path, windows_manager
         package_release._write_tar(
             linux_archive, linux_root,
             _entries(version, revision, "linux", linux_manager, windows_manager,
-                     linux_sdk, windows_sdk),
+                     linux_sdk, windows_sdk, companions),
         )
         package_release._write_zip(
             windows_archive, windows_root,
             _entries(version, revision, "windows", linux_manager, windows_manager,
-                     linux_sdk, windows_sdk),
+                     linux_sdk, windows_sdk, companions),
         )
         assets = []
         for archive, platform in ((linux_archive, "linux"), (windows_archive, "windows")):
@@ -280,10 +293,10 @@ def _verify_embedded(files, manifest_bytes, platform, archive_modes=None):
     if seen != expected_paths:
         raise package_error("embedded manager manifest omits an archive member")
     if platform == "linux":
-        manager = files.get("eos-reimagined-manager")
-        if manager is None:
-            raise package_error("Linux manager archive omits its executable")
-        _verify_elf_has_no_runtime_path(manager)
+        _verify_elf_has_no_runtime_path(files["eos-reimagined-manager"])
+        for name, system, _ in package_release.COMPANIONS:
+            if system == platform:
+                _verify_elf_has_no_runtime_path(files[name])
     return manifest
 
 
@@ -386,6 +399,8 @@ def main(argv=None):
     build.add_argument("--windows-manager", required=True)
     build.add_argument("--linux-sdk", required=True)
     build.add_argument("--windows-sdk", required=True)
+    for _, _, option in package_release.COMPANIONS:
+        build.add_argument("--" + option.replace("_", "-"), required=True)
     build.add_argument("--output", required=True)
     verify = sub.add_parser("verify")
     verify.add_argument("output")
@@ -394,6 +409,8 @@ def main(argv=None):
         if args.command == "build":
             build_manager_release(args.version, args.revision, args.linux_manager,
                                   args.windows_manager, args.linux_sdk, args.windows_sdk,
+                                  [getattr(args, option)
+                                   for _, _, option in package_release.COMPANIONS],
                                   args.output)
         else:
             verify_manager_release(args.output)

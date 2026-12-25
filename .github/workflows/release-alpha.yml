@@ -86,7 +86,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: build/libEOSSDK-Linux-Shipping.so
+          path: |
+            build/libEOSSDK-Linux-Shipping.so
+            build/eos-reimagined-companion
+            build/eosr-companion
           if-no-files-found: error
           retention-days: 14
 
@@ -105,20 +108,20 @@ jobs:
       - name: Install MinGW-w64 and Wine
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mingw-w64 wine wine64
+          sudo apt-get install -y --no-install-recommends mingw-w64 wine wine64 xvfb
       - name: Configure
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
           RELEASE_REVISION: ${{ needs.validate.outputs.revision }}
         run: >-
-          cmake -S . -B build-win -DCMAKE_BUILD_TYPE=Release
+          cmake -S . -B build-win -DCMAKE_BUILD_TYPE=Release -DBUILD_MANAGER=ON
           -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-w64.cmake
           "-DEOSR_VERSION=$RELEASE_VERSION"
           "-DEOSR_BUILD_REVISION=$RELEASE_REVISION"
       - name: Build
         run: cmake --build build-win --parallel
       - name: Test under Wine
-        run: ctest --test-dir build-win --output-on-failure
+        run: xvfb-run -a ctest --test-dir build-win --output-on-failure
       - name: Verify runtime build identity
         env:
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
@@ -138,7 +141,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: build-win/EOSSDK-Win64-Shipping.dll
+          path: |
+            build-win/EOSSDK-Win64-Shipping.dll
+            build-win/EOSReimaginedCompanion.exe
           if-no-files-found: error
           retention-days: 14
 
@@ -211,6 +216,9 @@ jobs:
           --revision "$REVISION"
           --linux raw/linux/libEOSSDK-Linux-Shipping.so
           --windows raw/windows/EOSSDK-Win64-Shipping.dll
+          --linux-companion-window raw/linux/eos-reimagined-companion
+          --linux-companion raw/linux/eosr-companion
+          --windows-companion raw/windows/EOSReimaginedCompanion.exe
           --out dist
       - name: Verify release archives
         run: python3 tools/package_release.py verify dist

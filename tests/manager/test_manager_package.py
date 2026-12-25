@@ -45,6 +45,10 @@ class manager_package_tests(unittest.TestCase):
         self.windows_manager.write_bytes(b"windows manager")
         self.linux_sdk.write_bytes(b"linux sdk")
         self.windows_sdk.write_bytes(b"windows sdk")
+        self.companions = []
+        for name in ("eos-reimagined-companion", "eosr-companion", "EOSReimaginedCompanion.exe"):
+            self.companions.append(self.root / name)
+            self.companions[-1].write_bytes(name.encode("ascii"))
         self.version = "v0.1.0-alpha.1"
         self.revision = "0123456789abcdef0123456789abcdef01234567"
 
@@ -54,7 +58,7 @@ class manager_package_tests(unittest.TestCase):
     def build(self, output):
         return package_manager.build_manager_release(
             self.version, self.revision, self.linux_manager, self.windows_manager,
-            self.linux_sdk, self.windows_sdk, output
+            self.linux_sdk, self.windows_sdk, self.companions, output
         )
 
     def test_packages_are_manifested_and_contain_no_development_runtime(self):
@@ -108,18 +112,56 @@ class manager_package_tests(unittest.TestCase):
         with self.assertRaises(package_manager.package_error):
             package_manager.build_manager_release(
                 self.version, self.revision, self.linux_manager, wrong, self.linux_sdk,
-                self.windows_sdk, self.root / "wrong-package"
+                self.windows_sdk, self.companions, self.root / "wrong-package"
             )
 
-    def test_linux_manager_with_runtime_search_path_is_rejected(self):
-        for tag in (15, 29):  # DT_RPATH / DT_RUNPATH
-            with self.subTest(tag=tag):
-                self.linux_manager.write_bytes(elf64_with_dynamic_tag(tag))
-                with self.assertRaisesRegex(package_manager.package_error, "search path"):
-                    self.build(self.root / ("runtime-path-%d" % tag))
+    def test_missing_companion_is_refused(self):
+        for index, path in enumerate(self.companions):
+            with self.subTest(name=path.name):
+                before = path.read_bytes()
+                path.unlink()
+                with self.assertRaisesRegex(package_manager.package_error, path.name):
+                    self.build(self.root / ("missing-%d" % index))
+                path.write_bytes(before)
+        self.companions.pop()
+        with self.assertRaisesRegex(package_manager.package_error, "all 3 companion files"):
+            self.build(self.root / "two")
+
+    def test_companions_lie_beside_the_manager(self):
+        output = self.build(self.root / "dist")
+        linux_root = "eos-reimagined-manager-%s-linux-x86_64" % self.version
+        with tarfile.open(output / (linux_root + ".tar.gz"), "r:gz") as archive:
+            linux = {name[len(linux_root) + 1:] for name in archive.getnames()}
+            manifest = json.loads(archive.extractfile(linux_root + "/MANIFEST.json").read())
+            for path in self.companions[:2]:
+                member = archive.getmember(linux_root + "/" + path.name)
+                self.assertEqual(member.mode, 0o755)
+                self.assertEqual(archive.extractfile(member).read(), path.read_bytes())
+                self.assertIn(path.name, [record["path"] for record in manifest["files"]])
+        self.assertNotIn("EOSReimaginedCompanion.exe", linux)
+
+        windows_root = "eos-reimagined-manager-%s-windows-x86_64" % self.version
+        with zipfile.ZipFile(output / (windows_root + ".zip")) as archive:
+            windows = {name[len(windows_root) + 1:] for name in archive.namelist()}
+            manifest = json.loads(archive.read(windows_root + "/MANIFEST.json"))
+            self.assertEqual(archive.read(windows_root + "/EOSReimaginedCompanion.exe"),
+                             self.companions[2].read_bytes())
+        self.assertIn("EOSReimaginedCompanion.exe",
+                      [record["path"] for record in manifest["files"]])
+        self.assertFalse(windows & {"eos-reimagined-companion", "eosr-companion"})
+
+    def test_linux_program_with_runtime_search_path_is_rejected(self):
+        for path in (self.linux_manager, *self.companions[:2]):
+            before = path.read_bytes()
+            for tag in (15, 29):  # DT_RPATH / DT_RUNPATH
+                with self.subTest(name=path.name, tag=tag):
+                    path.write_bytes(elf64_with_dynamic_tag(tag))
+                    with self.assertRaisesRegex(package_manager.package_error, "search path"):
+                        self.build(self.root / ("runtime-path-%s-%d" % (path.name, tag)))
+            path.write_bytes(before)
 
     def test_windows_file_with_debug_data_is_refused(self):
-        for path in (self.windows_manager, self.windows_sdk):
+        for path in (self.windows_manager, self.windows_sdk, self.companions[2]):
             with self.subTest(name=path.name):
                 before = path.read_bytes()
                 path.write_bytes(binary_fixtures.pe([".text", ".debug_info"]))
@@ -128,7 +170,7 @@ class manager_package_tests(unittest.TestCase):
                 path.write_bytes(before)
 
     def test_linux_file_for_a_newer_linux_is_refused(self):
-        for path in (self.linux_manager, self.linux_sdk):
+        for path in (self.linux_manager, self.linux_sdk, *self.companions[:2]):
             with self.subTest(name=path.name):
                 before = path.read_bytes()
                 path.write_bytes(binary_fixtures.elf(["libc.so.6"], ["GLIBC_2.38"]))
