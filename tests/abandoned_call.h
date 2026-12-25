@@ -4,6 +4,8 @@
 #include <atomic>
 #include <chrono>
 #include <csetjmp>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <thread>
@@ -60,6 +62,36 @@ inline bool ends_on_another_thread(const std::function<void()>& work) {
     }
     return ended->load();
 }
+
+// Ends the test program with a message when a case is stuck, because stuck threads cannot be joined.
+class stuck_guard {
+public:
+    explicit stuck_guard(const char* what)
+        : what_(what), ended_(false), thread_([this]() { watch(); }) {}
+
+    ~stuck_guard() {
+        ended_.store(true);
+        thread_.join();
+    }
+
+private:
+    void watch() {
+        const std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (!ended_.load()) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                std::fprintf(stderr, "stuck: %s\n", what_);
+                std::fflush(stderr);
+                std::_Exit(1);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+
+    const char* what_;
+    std::atomic<bool> ended_;
+    std::thread thread_; // last, because it uses the others
+};
 
 } // namespace eosr_tests
 

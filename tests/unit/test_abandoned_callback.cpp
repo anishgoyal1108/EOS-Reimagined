@@ -1,7 +1,11 @@
 #include "doctest.h"
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "abandoned_call.h"
@@ -190,6 +194,57 @@ TEST_CASE("a tick that was unwound past its catches is finished by the next call
     const std::vector<int> expected = {0, 1};
     CHECK(g_order == expected);
     CHECK(ends_on_another_thread([]() { platform_destroy(); }));
+}
+
+namespace {
+
+std::atomic<bool> g_inside(false);
+std::atomic<bool> g_removing(false);
+
+void EOS_CALL throw_while_removed(const void*) {
+    g_inside.store(true);
+    while (!g_removing.load()) {
+        std::this_thread::yield();
+    }
+    // The other thread waits for this handler from here on.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    g_inside.store(false);
+    throw std::runtime_error("the game's handler");
+}
+
+} // namespace
+
+TEST_CASE("a removal waits for a handler without the gate, also inside a nested call") {
+    live_platform live("removed-while-throwing");
+    callback_manager& callbacks = live.platform->callbacks();
+    counting_owner owner;
+    callbacks.register_callbacks(&owner);
+    const EOS_NotificationId id =
+        callbacks.add_notification(&owner, result_for(throw_while_removed));
+    REQUIRE(callbacks.queue_notification(&owner, id, callbacks.clone_notification(&owner, id)));
+    g_inside.store(false);
+    g_removing.store(false);
+    const eosr_tests::stuck_guard guard("a removal while the handler throws");
+    bool inside_at_return = true;
+    std::thread remover([&]() {
+        while (!g_inside.load()) {
+            std::this_thread::yield();
+        }
+        {
+            platform_lease outer = platform_acquire_current();
+            platform_lease inner = platform_acquire_current();
+            g_removing.store(true);
+            callbacks.remove_notification(&owner, id);
+            inner = platform_lease();
+        }
+        inside_at_return = g_inside.load();
+    });
+    CHECK_THROWS_AS(live.tick(), std::runtime_error);
+    remover.join();
+    CHECK_FALSE(inside_at_return);
+    CHECK(owner.freed == 2);
+    CHECK(live.tick());
+    callbacks.unregister_callbacks(&owner);
 }
 
 TEST_CASE("a log callback that leaves inside a tick gives the platform back to every thread") {

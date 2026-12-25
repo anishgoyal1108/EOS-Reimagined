@@ -242,6 +242,51 @@ void EOS_CALL leave_while_released(const EOS_Connect_LoginCallbackInfo* info) {
     eosr_tests::leave_call();
 }
 
+// A handler of the login status that another thread removes while it runs.
+struct removed_elsewhere {
+    explicit removed_elsewhere(runtime_session& with)
+        : session(with), id(EOS_INVALID_NOTIFICATIONID), asks(false), leaves(false), calls(0),
+          removing(false), inside(false), removed(false), inside_at_return(false) {}
+
+    void remove() {
+        while (!inside.load()) {
+            std::this_thread::yield();
+        }
+        removing.store(true);
+        session.api.remove_login_status(session.connect, id);
+        inside_at_return.store(inside.load());
+        removed.store(true);
+    }
+
+    runtime_session& session;
+    EOS_NotificationId id;
+    bool asks;   // the handler calls the SDK too
+    bool leaves; // the handler never returns
+    std::atomic<int> calls;
+    std::atomic<bool> removing;
+    std::atomic<bool> inside;
+    std::atomic<bool> removed;
+    std::atomic<bool> inside_at_return;
+};
+
+void EOS_CALL run_while_removed(const EOS_Connect_LoginStatusChangedCallbackInfo* info) {
+    removed_elsewhere& state = *static_cast<removed_elsewhere*>(info->ClientData);
+    ++state.calls;
+    state.inside.store(true);
+    while (!state.removing.load()) {
+        std::this_thread::yield();
+    }
+    // The other thread waits in RemoveNotify from here on.
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    if (state.asks) {
+        state.session.api.logged_in_count(state.session.connect);
+    }
+    if (state.leaves) {
+        eosr_tests::leave_call();
+    }
+    state.inside.store(false);
+}
+
 std::vector<std::string> g_log;
 bool g_leave_log = false;
 
@@ -282,11 +327,11 @@ bool tick_returns(runtime_session& session) {
     return eosr_tests::returns([&]() { session.api.tick(session.platform); });
 }
 
-EOS_NotificationId watch_login_status(runtime_session& session, int* calls,
+EOS_NotificationId watch_login_status(runtime_session& session, void* client_data,
                                       EOS_Connect_OnLoginStatusChangedCallback handler) {
     EOS_Connect_AddNotifyLoginStatusChangedOptions options = {};
     options.ApiVersion = EOS_CONNECT_ADDNOTIFYLOGINSTATUSCHANGED_API_LATEST;
-    return session.api.add_login_status(session.connect, &options, calls, handler);
+    return session.api.add_login_status(session.connect, &options, client_data, handler);
 }
 
 void EOS_CALL ignore_presence_changed(
@@ -576,6 +621,54 @@ TEST_CASE("the tick after a notification handler that never returned delivers wh
     // An unregister waits for a handler that runs; this one runs no more.
     CHECK(eosr_tests::ends_on_another_thread(
         [&]() { session.api.remove_login_status(session.connect, id); }));
+}
+
+TEST_CASE("RemoveNotify on another thread waits for a handler that runs and holds up nobody") {
+    runtime_session session("runtime-removed-elsewhere");
+    removed_elsewhere state(session);
+    SUBCASE("the handler only returns") {}
+    SUBCASE("the handler calls the SDK") { state.asks = true; }
+    const eosr_tests::stuck_guard guard("RemoveNotify while the handler runs");
+    state.id = watch_login_status(session, &state, run_while_removed);
+    REQUIRE(state.id != EOS_INVALID_NOTIFICATIONID);
+    int later = 0;
+    EOS_Connect_LoginOptions login = session.login_options();
+    session.api.login(session.connect, &login, &later, count_login);
+
+    std::thread remover([&]() { state.remove(); });
+    while (!state.removed.load()) {
+        session.api.tick(session.platform);
+    }
+    remover.join();
+    CHECK_FALSE(state.inside_at_return.load());
+    session.api.login(session.connect, &login, &later, count_login);
+    for (int tick = 0; tick < 5; ++tick) {
+        session.api.tick(session.platform);
+    }
+    CHECK(later == 2);
+    CHECK(state.calls.load() == 1);
+}
+
+TEST_CASE("RemoveNotify on another thread goes on once the handler is known to be gone") {
+    runtime_session session("runtime-removed-abandoned");
+    removed_elsewhere state(session);
+    state.leaves = true;
+    const eosr_tests::stuck_guard guard("RemoveNotify while the handler never returns");
+    state.id = watch_login_status(session, &state, run_while_removed);
+    REQUIRE(state.id != EOS_INVALID_NOTIFICATIONID);
+    int later = 0;
+    EOS_Connect_LoginOptions login = session.login_options();
+    session.api.login(session.connect, &login, &later, count_login);
+
+    std::thread remover([&]() { state.remove(); });
+    while (tick_returns(session)) {
+    }
+    CHECK_FALSE(state.removed.load());
+    CHECK(tick_returns(session));
+    remover.join();
+    CHECK(tick_returns(session));
+    CHECK(later == 1);
+    CHECK(state.calls.load() == 1);
 }
 
 TEST_CASE("a handler that called Tick and never returned is told from one that still runs") {

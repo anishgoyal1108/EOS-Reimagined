@@ -6,6 +6,7 @@
 #include <functional>
 #include <limits>
 #include <utility>
+#include <vector>
 
 #ifdef _MSC_VER
 #include <intrin.h>
@@ -66,6 +67,10 @@ thread_local std::unique_lock<std::recursive_mutex>* tick_execution_gate = 0;
 thread_local platform_generation* tick_generation = 0;
 // A frame of the tick that is above everything the tick calls now; null once the tick was unwound.
 thread_local const void* tick_frame = 0;
+// The leases of this thread, which a log callback of the game can nest. Zero while a delegate runs.
+thread_local std::size_t gates_held = 0;
+// A plain pointer, because a thread_local with a destructor keeps the library loaded.
+thread_local std::vector<std::function<void()> >* waits_outside_gate = 0;
 
 const std::size_t platform_quarantine_limit = 64;
 
@@ -100,6 +105,7 @@ void finish_abandoned_tick(const void* here) {
     tick_execution_gate = 0;
     tick_generation = 0;
     tick_frame = 0;
+    gates_held = 0;
 
     std::string handler;
     {
@@ -210,9 +216,33 @@ platform_lease::platform_lease(
     const std::shared_ptr<platform_generation>& generation,
     std::unique_lock<std::recursive_mutex> gate)
     : generation_(generation), gate_(std::move(gate)) {
+    if (gate_.owns_lock()) {
+        ++gates_held;
+    }
 }
 
 platform_lease::~platform_lease() {
+    give_back();
+}
+
+void platform_lease::give_back() {
+    if (!gate_.owns_lock()) {
+        return;
+    }
+    gate_.unlock();
+    // Already zero under a log callback that went on after a tick it had started was left for good.
+    if (gates_held != 0) {
+        --gates_held;
+    }
+    if (gates_held != 0 || waits_outside_gate == 0) {
+        return;
+    }
+    const std::unique_ptr<std::vector<std::function<void()> > > waits(waits_outside_gate);
+    waits_outside_gate = 0;
+    // generation_ is still set, so what they wait on lives.
+    for (std::size_t i = 0; i < waits->size(); ++i) {
+        (*waits)[i]();
+    }
 }
 
 platform_lease::platform_lease(platform_lease&& other)
@@ -221,6 +251,7 @@ platform_lease::platform_lease(platform_lease&& other)
 
 platform_lease& platform_lease::operator=(platform_lease&& other) {
     if (this != &other) {
+        give_back();
         gate_ = std::move(other.gate_);
         generation_ = std::move(other.generation_);
     }
@@ -278,7 +309,7 @@ platform_tick_scope::~platform_tick_scope() {
 
 platform_external_callback_scope::platform_external_callback_scope()
     : gate_(tick_execution_gate), generation_(tick_generation), tick_frame_(tick_frame),
-      admitted_(true), unlocked_(false) {
+      gates_held_(gates_held), admitted_(true), unlocked_(false) {
     if (gate_ != 0 && generation_ != 0 && gate_->owns_lock()) {
         {
             std::lock_guard<std::mutex> lock(generation_->external_callback_mutex);
@@ -293,6 +324,7 @@ platform_external_callback_scope::platform_external_callback_scope()
         unlocked_ = true;
         tick_execution_gate = 0;
         tick_frame = EOSR_STACK_POSITION();
+        gates_held = 0;
     }
 }
 
@@ -301,6 +333,7 @@ platform_external_callback_scope::~platform_external_callback_scope() {
         gate_->lock();
         tick_execution_gate = gate_;
         tick_frame = tick_frame_;
+        gates_held = gates_held_;
         // Release may still be waiting for the gate, but no later delegate may see its ClientData.
         if (generation_->retiring.load()) {
             bool expected = false;
@@ -316,6 +349,17 @@ platform_external_callback_scope::~platform_external_callback_scope() {
             }
         }
     }
+}
+
+void platform_wait_outside_gate(const std::function<void()>& wait) {
+    if (gates_held == 0) {
+        wait();
+        return;
+    }
+    if (waits_outside_gate == 0) {
+        waits_outside_gate = new std::vector<std::function<void()> >();
+    }
+    waits_outside_gate->push_back(wait);
 }
 
 sdk_client& global_client() {

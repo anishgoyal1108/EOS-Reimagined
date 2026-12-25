@@ -79,6 +79,7 @@ void callback_manager::remove_notification(i_run_callback* owner, EOS_Notificati
     notification_state_ptr removed_state;
     std::string event;
     std::string token;
+    bool running = false;
     {
         std::unique_lock<std::recursive_mutex> lock(mutex_);
         while (clearing_) {
@@ -120,13 +121,20 @@ void callback_manager::remove_notification(i_run_callback* owner, EOS_Notificati
             queued_notifications_, state, discarded, id, state->callback_generation);
         remove_results_for_owner_locked(
             notifications_in_flight_, state, discarded, id, state->callback_generation);
-        wait_until_notification_idle_locked(lock, removed_state);
+        running = removed_state->active_calls > notification_calls_on_this_thread(removed_state);
         reserve_owner_calls_locked(discarded);
     }
     free_reserved_results(discarded);
     if (!token.empty()) {
         global_tracer().record_notify(event, "remove", token,
                                       std::vector<trace_field>());
+    }
+    if (running) {
+        // The handler on the other thread needs the gate for its own calls and to return.
+        platform_wait_outside_gate([this, removed_state]() {
+            std::unique_lock<std::recursive_mutex> lock(mutex_);
+            wait_until_notification_idle_locked(lock, removed_state);
+        });
     }
 }
 

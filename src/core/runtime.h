@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 
@@ -38,6 +39,8 @@ private:
     friend void platform_finish_deferred_destroy(platform_lease& lease);
     friend class platform_tick_scope;
 
+    void give_back();
+
     std::shared_ptr<platform_generation> generation_;
     std::unique_lock<std::recursive_mutex> gate_;
 };
@@ -69,9 +72,13 @@ private:
     std::unique_lock<std::recursive_mutex>* gate_;
     platform_generation* generation_;
     const void* tick_frame_;
+    std::size_t gates_held_;
     bool admitted_;
     bool unlocked_;
 };
+
+// Runs `wait` once this thread holds no gate: at once, or when its ABI call has given the gate back.
+void platform_wait_outside_gate(const std::function<void()>& wait);
 
 sdk_client& global_client();
 
