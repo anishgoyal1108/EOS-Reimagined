@@ -90,6 +90,13 @@ console that it was called from. `cmd` and PowerShell do not wait for such a pro
 may come after the next prompt. In a batch file, or with `| more`, they wait. A build without the manager
 has the command line only.
 
+A column is as wide as its longest text, and width that is left over is shared among the columns. If a row is still
+wider than its list, the list can be scrolled sideways. A message that is too tall for its box is shown as rows that
+can be scrolled. The status line has room for two lines; a longer text is whole in its tooltip.
+
+The view has one request of the player under way at a time. Enter in the address field sends nothing while a join
+is not answered yet: the status line says so, and the address stays in the field.
+
 ## Saved addresses
 
 The window and the Party tab keep `companion.json` in the
@@ -106,12 +113,15 @@ The window and the Party tab keep `companion.json` in the
 - A saved address stays right only if that player has set `mesh_port`. Without it their port changes with each start.
 - An address without a name gets the name of the first player who is met there.
 - `last_game` is the product name of the game that was chosen last. It is shown first if it runs.
-- At most 16 addresses are saved, as many as a game connects to.
+- At most 16 addresses are saved, as many as a game connects to. If the file holds more, the first 16 are used and
+  the list says how many are not. A save leaves those in the file, and they move up when others are forgotten.
 
 The file is written beside itself and then renamed over the old one, so a program that is killed leaves the old
-file or the new one, and at most a leftover `companion.json.eosr-stage-...`. Each change reads the file again
-first and keeps members that it does not know. A file that cannot be read, or has another version, is named in
-the window and never written over.
+file or the new one. Each time it is killed during a save, a `companion.json.eosr-stage-...` can stay beside the
+file. Nothing removes these; they can be deleted while no window is open. Each change reads the file again first
+and keeps members that it does not know. A file that cannot be read, or has another version, is named in the window
+and never written over. A save is tried five times; after that the status line says whether the file cannot be
+written or another program changed it each time.
 
 ## Limits
 
